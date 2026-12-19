@@ -1,0 +1,12 @@
+[package]
+name = "dotodo-win-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dotodo-protocol = { path = "../../DoToDo-shared/crates/dotodo-protocol" }
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true

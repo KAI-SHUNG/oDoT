@@ -99,6 +99,33 @@ foreach ($sub in @("service", "scheduler", "notify")) {
     }
 }
 
+# 6. DoToDo-win layer boundary checks
+$winUiToml = Join-Path $RootDir "DoToDo-win\ui\Cargo.toml"
+if (Test-Path $winUiToml) {
+    Test-Forbidden "win-ui-deps" "\b(dotodo-client|reqwest|rusqlite|keyring|tauri)\b" @($winUiToml)
+}
+
+$winPureFiles = @(
+    (Join-Path $RootDir "DoToDo-win\src-tauri\src\island\state_machine.rs"),
+    (Join-Path $RootDir "DoToDo-win\src-tauri\src\island\geometry.rs"),
+    (Join-Path $RootDir "DoToDo-win\src-tauri\src\core\history.rs"),
+    (Join-Path $RootDir "DoToDo-win\ui\src\keymap.rs")
+)
+Test-Forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" $winPureFiles
+
+$winViewsDir = Join-Path $RootDir "DoToDo-win\ui\src\views"
+if (Test-Path $winViewsDir) {
+    $views = Get-ChildItem $winViewsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "win-views-boundary" "dotodo_client|reqwest::|local_storage|session_storage|<svg" $views
+    foreach ($v in $views) {
+        $lineCount = (Get-Content -LiteralPath $v).Count
+        if ($lineCount -gt 250) {
+            Write-Host "ERROR [win-views-size]: $v has $lineCount lines (limit 250)"
+            $script:Failed = $true
+        }
+    }
+}
+
 if ($script:Failed) {
     Write-Host "Decoupling check FAILED."
     exit 1

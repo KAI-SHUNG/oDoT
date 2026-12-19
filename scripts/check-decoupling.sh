@@ -87,6 +87,30 @@ for dir in service scheduler notify; do
   fi
 done
 
+# 6. DoToDo-win layer boundary checks
+if [ -f "$ROOT_DIR/DoToDo-win/ui/Cargo.toml" ]; then
+  check_forbidden "win-ui-deps" "\b(dotodo-client|reqwest|rusqlite|keyring|tauri)\b" \
+    "$ROOT_DIR/DoToDo-win/ui/Cargo.toml"
+fi
+
+check_forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
+  "$ROOT_DIR/DoToDo-win/src-tauri/src/island/state_machine.rs" \
+  "$ROOT_DIR/DoToDo-win/src-tauri/src/island/geometry.rs" \
+  "$ROOT_DIR/DoToDo-win/src-tauri/src/core/history.rs" \
+  "$ROOT_DIR/DoToDo-win/ui/src/keymap.rs"
+
+if [ -d "$ROOT_DIR/DoToDo-win/ui/src/views" ]; then
+  mapfile -t WIN_VIEWS < <(find "$ROOT_DIR/DoToDo-win/ui/src/views" -name "*.rs")
+  check_forbidden "win-views-boundary" "dotodo_client|reqwest::|local_storage|session_storage|<svg" "${WIN_VIEWS[@]}"
+  for f in "${WIN_VIEWS[@]}"; do
+    lines=$(wc -l < "$f")
+    if [ "$lines" -gt 250 ]; then
+      echo "ERROR [win-views-size]: $f has $lines lines (limit 250)"
+      FAILED=1
+    fi
+  done
+fi
+
 if [ "$FAILED" -ne 0 ]; then
   echo "Decoupling check FAILED."
   exit 1
