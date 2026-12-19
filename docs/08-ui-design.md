@@ -25,7 +25,7 @@
   color-scheme: light dark;
 
   /* 色彩（浅色默认） */
-  --bg-canvas: #f1f3f6;
+  --bg-canvas: #f1f2f8;
   --bg-card: #ffffff;
   --bg-input: #f8fafc;
   --bg-hover: #f5f8fc;
@@ -57,7 +57,7 @@
   --radius-control: 8px;
   --radius-row: 7px;
   --radius-pill: 999px;
-  --shadow-card: 0 4px 18px #22304a06;
+  --shadow-card: none;
   --shadow-popover: 0 6px 22px #22304a16;
 
   /* 尺寸与间距（Web 默认；Win 浮窗通过 .density-compact 覆盖） */
@@ -75,24 +75,27 @@
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --dur-fast: 140ms;
   --dur-panel: 180ms;
+
+  /* 字体 */
+  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-/* 暗色模式：显式选择 data-theme="dark" 或“跟随系统”且系统为深色 */
+/* 暗色模式：显式选择 data-theme="dark" 或“跟随系统”且系统为深色（纯黑画布 + 中性灰黑卡片） */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0f141c;
-  --bg-card: #181f2a;
-  --bg-input: #121822;
-  --bg-hover: #1f2836;
-  --bg-subtle: #1b2432;
-  --bg-accent-soft: #1a2d4a;
-  --bg-danger-soft: #311b1e;
-  --bg-event-soft: #17263d;
+  --bg-canvas: #010101;
+  --bg-card: #1c1c1e;
+  --bg-input: #141416;
+  --bg-hover: #262629;
+  --bg-subtle: #242426;
+  --bg-accent-soft: #1a2433;
+  --bg-danger-soft: #2c1618;
+  --bg-event-soft: #242426;
 
-  --text-primary: #eef2f7;
-  --text-body: #d3dbe6;
-  --text-secondary: #a7b5c8;
-  --text-muted: #8292a8;
+  --text-primary: #f5f5f7;
+  --text-body: #d4d4d8;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
   --text-accent: #5ba4ff;
   --text-danger: #f06a6a;
   --text-success: #4cc38a;
@@ -101,32 +104,32 @@
   --accent-hover: #4c9bff;
   --accent-ring: #2f89f880;
 
-  --border-card: #263142;
-  --border-control: #2e3b4e;
-  --border-control-hover: #465b78;
-  --border-divider: #222c3c;
-  --border-row: #202a38;
+  --border-card: transparent;
+  --border-control: #323236;
+  --border-control-hover: #48484a;
+  --border-divider: #2c2c2e;
+  --border-row: #28282a;
 
-  --shadow-card: 0 4px 18px #00000038;
-  --shadow-popover: 0 8px 26px #00000059;
+  --shadow-card: none;
+  --shadow-popover: 0 8px 26px #00000070;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg-canvas: #0f141c;
-    --bg-card: #181f2a;
-    --bg-input: #121822;
-    --bg-hover: #1f2836;
-    --bg-subtle: #1b2432;
-    --bg-accent-soft: #1a2d4a;
-    --bg-danger-soft: #311b1e;
-    --bg-event-soft: #17263d;
+    --bg-canvas: #010101;
+    --bg-card: #1c1c1e;
+    --bg-input: #141416;
+    --bg-hover: #262629;
+    --bg-subtle: #242426;
+    --bg-accent-soft: #1a2433;
+    --bg-danger-soft: #2c1618;
+    --bg-event-soft: #242426;
 
-    --text-primary: #eef2f7;
-    --text-body: #d3dbe6;
-    --text-secondary: #a7b5c8;
-    --text-muted: #8292a8;
+    --text-primary: #f5f5f7;
+    --text-body: #d4d4d8;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
     --text-accent: #5ba4ff;
     --text-danger: #f06a6a;
     --text-success: #4cc38a;
@@ -135,20 +138,28 @@
     --accent-hover: #4c9bff;
     --accent-ring: #2f89f880;
 
-    --border-card: #263142;
-    --border-control: #2e3b4e;
-    --border-control-hover: #465b78;
-    --border-divider: #222c3c;
-    --border-row: #202a38;
+    --border-card: transparent;
+    --border-control: #323236;
+    --border-control-hover: #48484a;
+    --border-divider: #2c2c2e;
+    --border-row: #28282a;
 
-    --shadow-card: 0 4px 18px #00000038;
-    --shadow-popover: 0 8px 26px #00000059;
+    --shadow-card: none;
+    --shadow-popover: 0 8px 26px #00000070;
   }
 }
 
-/* Windows 透明浮窗紧凑模式覆盖 */
+/* Windows 顶部灵动岛紧凑润毛玻璃覆盖
+ * --glass-alpha 由 Win 端写入（默认 0.52，范围 0.32–0.76）；--glass-veil 为额外叠加的白色半透明隔色蒙版，柔和隔离背后高饱和颜色（见 docs/06-win.md §6）。
+ * --glass-text-*：高通透润毛玻璃上的专用高对比度文字色；灵动岛内禁用 --text-muted。 */
 .density-compact {
-  --bg-card: rgba(255, 255, 255, var(--panel-alpha, 0.88));
+  --bg-card: rgba(255, 255, 255, var(--glass-alpha, 0.52));
+  --glass-veil: rgba(255, 255, 255, 0.16);
+  --glass-text-primary: #162130;
+  --glass-text-meta: #314359;
+  --glass-text-danger: #9f2929;
+  --glass-text-accent: #0c55bd;
+  --glass-text-success: #1b5e3b;
   --row-min-h: 36px;
   --control-min-h: 32px;
   --input-min-h: 36px;
@@ -158,8 +169,27 @@
 }
 
 :root[data-theme="dark"] .density-compact {
-  --bg-card: rgba(24, 31, 42, var(--panel-alpha, 0.86));
-  --shadow-card: 0 12px 32px #00000066;
+  --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
+  --glass-veil: rgba(255, 255, 255, 0.07);
+  --shadow-card: 0 14px 36px #00000070;
+  --glass-text-primary: #f5f7fb;
+  --glass-text-meta: #ccd5e3;
+  --glass-text-danger: #ff9494;
+  --glass-text-accent: #7cbaff;
+  --glass-text-success: #7fdcab;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .density-compact {
+    --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
+    --glass-veil: rgba(255, 255, 255, 0.07);
+    --shadow-card: 0 14px 36px #00000070;
+    --glass-text-primary: #f5f7fb;
+    --glass-text-meta: #ccd5e3;
+    --glass-text-danger: #ff9494;
+    --glass-text-accent: #7cbaff;
+    --glass-text-success: #7fdcab;
+  }
 }
 ```
 
@@ -167,9 +197,9 @@
 
 - **三档切换**：设置页提供 `跟随系统（默认）` / `浅色` / `深色`，按设备本地保存（不同设备可独立设置）。
 - **无闪烁首屏**：Web 端在 `index.html` `<head>` 执行极小同步脚本读取本地偏好并立即设置 `html[data-theme]`（脚本哈希由 `dotodo-web-host` 自动加入 CSP），避免暗色模式下首屏闪白。
-- **系统栏同步**：切换主题时同步更新 `<meta name="theme-color">`（浅色 `#f1f3f6` / 深色 `#0f141c`），确保 iOS Safari 与主屏幕 PWA 状态栏/顶部安全区无缝融合；Windows 端同步切换亚克力/Mica 暗色材质。
+- **系统栏同步**：切换主题时同步更新 `<meta name="theme-color">`（浅色 `#f1f2f8` / 深色 `#010101`），确保 iOS Safari 与主屏幕 PWA 状态栏/顶部安全区无缝融合；Windows 端同步切换亚克力/Mica 暗色材质。
 - **完成 / 全部页面画布**：通过 `html[data-surface="plain"]` 切换基底色，亮色 `#FFFFFF`、暗色 `#010101`；其余页面继续使用 `--bg-canvas`。首屏同步脚本按路径预置该属性，避免浅色下先闪灰再变白。
-- **对比度保障**：暗色下主文 `#eef2f7` 在 `#181f2a` 上对比度 > 13:1，辅助时间 `#8292a8` 对比度 > 5.0:1，逾期红 `#f06a6a` 对比度 > 5.4:1，均满足 WCAG AA。
+- **对比度保障**：暗色下主文 `#f5f5f7` 在 `#1c1c1e` 上对比度约 15.6:1，次文 `#a1a1aa` 约 6.6:1，逾期红 `#f06a6a` 约 5.7:1，满足 WCAG AA；**辅助色 `--text-muted`（`#71717a`）仅约 3.5:1，只允许用于占位符、禁用态等非关键信息**，时间/日期等需阅读的文字应使用 `--text-secondary`。Windows 顶部灵动岛采用高通透润毛玻璃，配套 `--glass-text-*` 与极轻保护光晕，见 [06-win §6](06-win.md)。
 
 ## 3. 核心页面线框图
 
@@ -304,30 +334,40 @@ Windows 首次登录卡片多一个“服务器地址”输入框（放在密码
 - 日期开关默认遵循当前所在视图（在“今天”中打开默认开启并填今天；在“收件箱”中默认关闭，即无日期）；切换为“日程”时自动打开日期开关。
 - 所有输入字体 ≥ 16px，按钮触控区 ≥ 44×44px；日期与时间控件调用原生 `<input type="date">` / `<input type="time">`。
 
-### 3.4 Windows 透明浮窗布局（宽 360px，紧凑模式）
+### 3.4 Windows 顶部灵动岛与托盘静默主体
+
+交互式效果图：[`docs/assets/win-overlay-mockup.html`](assets/win-overlay-mockup.html)；详细状态机、形变方案与快捷键见 [06-win](06-win.md)。
+
+**顶部灵动岛 · 胶囊态**（始终显示，顶部居中 `268 × 30px`，`border-radius: 15px`，很透很润毛玻璃）：
 
 ```text
-╭────────────────────────────────────────╮ ← 圆角 14px，半透明白 + 亚克力模糊
-│ ⋮⋮ 今天 12/12       [📌] [🌐] [⚙] [×] │ ← 标题栏（可拖动；图钉切换固定）
-├────────────────────────────────────────┤
-│ [待办|日程] 快速记一笔，回车保存…      │ ← 紧凑输入框，唤起即聚焦
-├────────────────────────────────────────┤
-│ [今天 4]  [即将]  [收件箱 6]           │ ← 轻量分段切换
-├────────────────────────────────────────┤
-│ ○ 提交报销单                 昨天(红)  │
-│ ▌ 14:00 牙医                 🔔13:00   │ ← 日程用左侧 3px 蓝竖条区分
-│ ○ 交周报                       18:00   │
-│ ○ 取快递                        今天   │
-│ ▸ 已完成 (2)                           │
-├────────────────────────────────────────┤
-│ ● 已同步 · Ctrl+Alt+Space 隐藏         │ ← 极细状态栏 24px
-╰────────────────────────────────────────╯
+╭────────────────────────────────────╮ ← 极透润毛玻璃 + 顶部高光折射边
+│ ● 20:22 · 逾期：提交报销单        6 │ ← 状态点 + 时间 + 最紧急摘要 + 今明计数
+╰────────────────────────────────────╯
 ```
 
-- **待办 vs 日程视觉区分**：
-  - 待办：左侧圆形复选框（18px，悬停蓝描边，勾选后蓝底白勾 + 删除线 + 淡出）。
-  - 日程：左侧 3px 宽圆角蓝竖条（`#1875ea`），行内显式展示时间段（`14:00–15:00`），避免把日程误当成需要“勾选”的普通待办（仍可在详情中标记完成或直接归档）。
-- **快速添加条（`Ctrl+Alt+N`）**：单独一条 560px 宽的悬浮白卡片，仅输入框 + 实时解析胶囊，回车即保存并淡出，零视觉干扰。
+**顶部灵动岛 · 展开态**（按 `Win+/` 从胶囊弹性扩展为圆角矩形 `384 × 自适应`，`border-radius: 22px`）：
+
+```text
+╭──────────────────────────────────────────╮ ← 弹性过渡动画，圆角弧度与胶囊连贯
+│ ┌──────────────────────────────────────┐ │
+│ │ 快速添加今日/明日待办，回车保存…     │ │ ← 展开即光标进入输入框
+│ └──────────────────────────────────────┘ │
+│ 今天                                     │ ← 仅列出今日（含逾期）与明日待办
+│ ○ 提交报销单                      昨天(红)│
+│ ○ 交周报                            18:00│
+│ ▌ 读书会                       20:00–21:00│ ← 日程用左侧 3px 蓝竖条
+│ ──────────────────────────────────────── │
+│ 明天                                     │
+│ ▌ 周会                         10:00–11:00│
+│ ○ 交水电费                           明天│
+╰──────────────────────────────────────────╯
+```
+
+- **严格零多余按钮**：展开后的灵动岛内仅保留顶部输入框与“今天 / 明天”列表，**不允许放置“全部”“完成”“设置”“图钉”“锁定”“关闭”等任何其他按钮**。
+- **操作与反馈**：`↓` 进入列表选中条目后，支持 `Space` 完成、`Enter` 行内编辑、`Delete` 删除、**`Ctrl+Z` 撤销、`Ctrl+Y` 重做**；按 `Esc`、再按 `Win+/` 或**点击外部失焦**均立即弹性收折回胶囊（按键退出归还原焦点，点击外部失焦不抢走新点击窗口的焦点）。
+- **隔色蒙版与文字色**：灵动岛在亚克力毛玻璃上额外叠一层白色半透明蒙版（`--glass-veil`）轻微隔离背后杂色，文字统一使用 `--glass-text-*` 与极轻保护光晕（`text-shadow`），不使用 `--text-muted`。
+- **托盘静默主体（`Win+Shift+/` 唤出）**：平时静默隐藏于托盘，唤出后采用与 [§3.3 移动端布局](#33-ios--移动端布局-640px) 一致的竖屏卡片窗口（`420 × 760`），承载“今天 / 明天”“完成”“全部”“回收站”“⊕ 新提醒事项”与设置页；关闭窗口仅隐藏回托盘。
 
 ## 4. 关键组件与交互细节
 

@@ -1,8 +1,11 @@
-# 06 · DoToDo-win 设计（Windows 透明浮窗）
+# 06 · DoToDo-win 设计（Windows 灵动岛浮窗 + 托盘静默主体）
 
-`DoToDo-win` 是一个常驻托盘的 Windows 客户端：一个**透明、无边框、置顶**的浮动面板，可通过**全局快捷键**或**鼠标移到屏幕边缘悬停**唤起；同时作为一个**桌面通知通道**接收服务端推送的提醒并弹出 Windows Toast。
+`DoToDo-win` 是一个**静默常驻系统托盘**的 Windows 客户端，由两部分组成：
 
-它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `DoToDo-shared` 中的协议、客户端与 UI 组件。
+1. **顶部灵动岛（`island`）**：屏幕顶部始终显示一条**很透很润的毛玻璃微胶囊**；按下全局快捷键 **`Win+/`** 时，以灵动岛风格的弹性过渡动画，从胶囊平滑扩展为圆角弧度一致的矩形，光标直接进入顶部输入框，下方仅列出**今日与明日**所有待办（**无任何多余按钮**），全程键盘完成添加、完成、撤销/重做与 `Esc` 收折。
+2. **托盘静默主体（`main`）**：应用全程在系统托盘静默运行，**平时不显示主体窗口**；仅在按下第二个全局快捷键（默认 **`Win+Shift+/`**）或点击托盘时才显示主体，界面参考手机端卡片布局（见 [08-ui-design §3.3](08-ui-design.md)），承载“完成 / 全部 / 回收站 / 完整新建编辑 / 设置”。
+
+它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `DoToDo-shared` 中的协议、客户端与 UI 组件。同时作为桌面通知通道接收服务端推送并弹出 Windows Toast。
 
 ## 1. 进程内架构
 
@@ -12,18 +15,17 @@ flowchart LR
     API["core::api<br/>dotodo-client + 令牌"]
     CRED["core::credential<br/>Windows 凭据管理器"]
     SYNC["core::sync + sse<br/>增量同步 / 事件流"]
-    STORE["core::store<br/>内存条目 + rev"]
+    STORE["core::store<br/>内存条目 + rev + 撤销/重做栈"]
     CACHE["core::cache<br/>本地快照 SQLite"]
-    OVL["overlay::controller<br/>显示状态机"]
-    WATCH["overlay::watcher<br/>光标轮询线程"]
-    HK["overlay::hotkeys<br/>全局快捷键"]
+    ISL["island::controller<br/>灵动岛状态机与窗口几何"]
+    FS["island::watcher<br/>全屏检测（可选）"]
+    HK["hotkeys<br/>全局快捷键 Win+/ · Win+Shift+/"]
     TOAST["notify::toast<br/>WinRT Toast"]
-    TRAY["tray"]
+    TRAY["tray<br/>静默托盘"]
   end
   subgraph UI["WebView2（ui，Leptos + dotodo-ui）"]
-    V1["浮窗视图"]
-    V2["快速添加视图"]
-    V3["设置 / 登录视图"]
+    V1["灵动岛视图（island）"]
+    V2["主体视图（main，参考手机端）"]
   end
   SERVER[("dotodo-server")]
 
@@ -33,14 +35,15 @@ flowchart LR
   SYNC <--> SERVER
   SYNC --> STORE --> CACHE
   SYNC --> TOAST
-  WATCH --> OVL
-  HK --> OVL
-  TRAY --> OVL
+  FS --> ISL
+  HK --> ISL
+  HK --> TRAY
+  TRAY --> ISL
 ```
 
 **职责划分**：
 
-- **Rust 核心**拥有一切“有副作用”的能力：网络、令牌、SSE、缓存、窗口控制、光标检测、快捷键、Toast、托盘。
+- **Rust 核心**拥有一切“有副作用”的能力：网络、令牌、SSE、缓存、操作撤销/重做编排、窗口显隐与尺寸控制、全屏检测、全局快捷键、Toast、系统托盘。
 - **WebView 前端**只负责渲染与交互，通过 Tauri `invoke` 调用核心暴露的命令；它**不直接持有令牌、不直接访问网络**（`tauri.conf.json` 的 CSP 禁止外部 `connect-src`）。
 - 前端复用 `dotodo-ui` 组件，通过实现 `dotodo_ui::Backend` trait 的 `TauriBackend`（底层是 `invoke`）获取数据——与网页端的 `HttpBackend` 对称。
 
@@ -48,145 +51,130 @@ flowchart LR
 
 | 标签 | 用途 | 关键属性 |
 | --- | --- | --- |
-| `overlay` | 主浮窗面板 | `transparent: true`、`decorations: false`、`alwaysOnTop: true`、`skipTaskbar: true`、`shadow: false`、`resizable: false`、`focus: false`、初始 `visible: false`；默认 360 × 自适应高度（≤ 工作区 80%） |
-| `quick` | 快速添加条（类似 Spotlight） | 透明、无边框、置顶、居中于光标所在屏幕上方 1/3；560×72；失焦自动隐藏 |
-| `settings` | 设置 / 首次登录 | 普通带标题栏窗口，640×560，按需创建、关闭即销毁 |
+| `island` | 顶部灵动岛（胶囊 ⇄ 展开矩形） | `transparent: true`、`decorations: false`、`alwaysOnTop: true`、`skipTaskbar: true`、`shadow: false`、`resizable: false`、`focus: false`；**启动后始终显示**于屏幕顶部居中；收起态 `268 × 30`（逻辑像素），展开态 `384 × 自适应`（≤ 工作区 65%） |
+| `main` | 托盘静默主体（参考手机端界面） | 默认**隐藏**（不出现在任务栏，仅静默驻留托盘）；普通窗口 `420 × 760`（可调大小，最小 `360 × 560`）；按第二快捷键或点托盘显示，点关闭按钮仅隐藏回托盘；首次未登录时自动弹出显示登录页 |
 
-## 3. 显示模式与状态机
+## 3. 顶部灵动岛行为与形变动画
 
-### 3.1 三种模式（托盘菜单或设置中切换）
+效果图见 [`docs/assets/win-overlay-mockup.html`](assets/win-overlay-mockup.html)（浏览器直接打开，可交互体验弹性形变、通透毛玻璃、今明待办、撤销/重做与手机端主体）。
 
-| 模式 | 行为 | 适合 |
-| --- | --- | --- |
-| **自动隐藏（默认）** | 平时完全不可见；鼠标在停靠边缘悬停或按快捷键时滑出；鼠标离开后自动收起 | 不想占屏幕 |
-| **固定** | 常驻在屏幕固定位置、始终置顶，可拖动标题区调整位置；可选“空闲半透明”与“鼠标穿透” | 大屏、想随时看到今日清单 |
-| **仅快捷键** | 关闭悬停热区，只能用快捷键/托盘唤起 | 边缘常被误触的用户 |
-
-### 3.2 状态机
+### 3.1 灵动岛状态机
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Hidden
-  Hidden --> Peek: 边缘悬停 ≥ dwell（不抢焦点）
-  Hidden --> Active: 快捷键 / 托盘单击（获取焦点）
-  Peek --> Active: 在面板内点击
-  Peek --> Hidden: 光标离开 ≥ collapse_delay
-  Active --> Hidden: Esc / 快捷键 / 失焦且光标离开
-  Active --> Pinned: 点击图钉
-  Peek --> Pinned: 点击图钉
-  Pinned --> Active: 取消图钉（光标在内）
-  Pinned --> Hidden: 取消图钉（光标在外）
-  Pinned --> Ghost: 空闲 + 开启鼠标穿透
-  Ghost --> Pinned: Ctrl + 悬停面板 / 快捷键
+  [*] --> Collapsed
+  Collapsed --> Expanded: 全局快捷键 Win+/ 或点击胶囊（记录原前台窗口 → 扩宿主窗口 → 弹性展开 → 聚焦输入框）
+  Expanded --> Collapsed: Esc / 再按 Win+/（弹性收折 → 缩回胶囊 → 归还原前台窗口焦点）
+  Expanded --> Collapsed: 点击外部 / 窗口失焦（弹性收折 → 缩回胶囊，不抢回焦点）
+  Collapsed --> FullscreenHidden: 前台进入全屏且开启 hide_on_fullscreen
+  FullscreenHidden --> Collapsed: 退出全屏
 ```
 
-| 状态 | 可见 | 置顶 | 鼠标穿透 | 拥有焦点 |
-| --- | :---: | :---: | :---: | :---: |
-| Hidden | ✗ | — | — | ✗ |
-| Peek（悬停预览） | ✓ | ✓ | ✗ | ✗（`SW_SHOWNOACTIVATE`，不打断当前输入） |
-| Active（激活） | ✓ | ✓ | ✗ | ✓（自动聚焦快速添加输入框） |
-| Pinned（固定） | ✓ | ✓ | ✗ | 视交互 |
-| Ghost（固定·穿透） | ✓（空闲透明度） | ✓ | ✓ | ✗ |
+| 状态 | 可见 | 置顶 | 原生窗口区域 | 拥有焦点 | 内容 |
+| --- | :---: | :---: | --- | :---: | --- |
+| `Collapsed`（胶囊条） | ✓（始终） | ✓ | 严格贴合胶囊矩形（`268 × 30`，其余区域绝不吞点击） | ✗（`WS_EX_NOACTIVATE`） | 状态点 + 时间 `HH:mm` + 下一条/逾期摘要 + 今明计数 |
+| `Expanded`（展开矩形） | ✓ | ✓ | 展开包络矩形（`384 × h` + 阴影留白） | ✓（自动聚焦输入框） | **仅**顶部输入框 + 今天（含逾期）/ 明天待办列表，**零多余按钮** |
+| `FullscreenHidden` | ✗ | — | — | ✗ | 仅在开启全屏避让且前台为全屏游戏/视频时生效 |
 
-状态机实现为**纯逻辑**（`overlay/state_machine.rs`：输入事件 → 新状态 + 副作用列表），与 Win32 调用分离，便于单元测试。
+- **严格极简约束（硬性设计红线）**：
+  - 展开后的灵动岛内**只包含**：最上方 1 个输入框 + 下方“今天”（含逾期红标）与“明天”的未完成待办/日程列表（空区块显示“无”）。
+  - **禁止在灵动岛内放置任何其他按钮**：不允许出现“全部”“完成”“收件箱”“设置”“图钉”“锁定”“打开网页”“关闭 ×”等按钮；位置锁定等配置收口在托盘菜单与主体设置页。
+- **失焦即收折与焦点归还（区分触发来源）**：
+  - **点击外部 / 窗口失焦（`WM_ACTIVATE(WA_INACTIVE)`）**：灵动岛立即平滑收折回顶部胶囊，**不调用** `SetForegroundWindow(prev)`，避免抢走用户刚刚点击的目标窗口焦点（仅在灵动岛已获得焦点后启用失焦监听，且中文输入法 `isComposing` 期间不误触）。
+  - **按键退出（`Esc` 或再按 `Win+/`）**：收折回胶囊后，若前台仍是灵动岛，则调用 `SetForegroundWindow(prev)` 将焦点归还给展开前记录的原工作窗口，做到“按 `Win+/` → 记一笔或勾完 → `Esc`”无缝衔接。
 
-## 4. 鼠标悬停唤起：实现细节
+状态机实现为**纯逻辑**（`island/state_machine.rs`：`(Config, IslandState, Input) → (IslandState, Vec<Effect>)`），与 Win32 调用分离，便于单元测试。
 
-### 4.1 为什么用 Rust 侧光标轮询
+### 3.2 灵动岛平滑形变（零掉帧方案）
 
-隐藏或鼠标穿透的窗口**收不到任何鼠标事件**，WebView 的 `mouseenter` 无法用于“唤起”。因此由 Rust 后台线程轮询全局光标位置判断热区：
+Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，因此采用**“一次扩缩宿主 + CSS 弹性形变”**：
 
-```rust
-// overlay/watcher.rs（伪代码）
-loop {
-    let interval = if controller.needs_watch() { 50ms } else { 500ms }; // Hidden/Peek/Ghost 才需要高频
-    sleep(interval);
-    let p = win32::cursor_pos();                    // GetCursorPos（物理像素）
-    let buttons_down = win32::any_mouse_button();   // GetAsyncKeyState(VK_LBUTTON|VK_RBUTTON)
-    let ctrl = win32::key_down(VK_CONTROL);
-    let fullscreen = settings.hide_on_fullscreen && win32::foreground_is_fullscreen();
-    controller.on_tick(Tick { p, buttons_down, ctrl, fullscreen, now });
-}
-```
+- **视觉曲线**：胶囊（`268 × 30`，`border-radius: 15px`）⇄ 圆角矩形（`384 × auto`，`border-radius: 22px`，弧度观感连贯），过渡曲线 `width / height 310ms cubic-bezier(.22, 1.12, .36, 1)`、`border-radius 280ms cubic-bezier(.22, 1, .36, 1)`；胶囊文字快速淡出（150ms），展开内容微延迟淡入上浮（200ms delay 70ms）；`prefers-reduced-motion` 时关闭弹性形变直接切换。
+- **展开顺序**：
+  1. 核心一次性把透明宿主窗口设为展开尺寸（居中对齐当前胶囊中心，预留外阴影边距）；
+  2. 核心 `ShowWindow` + `set_focus()`，emit `island://expand`；
+  3. 前端下一帧切换为 `.expanded` 类并写入测量高度，触发 CSS 弹性形变，同时光标立即进入顶部输入框。
+- **收折顺序**：
+  1. 触发源为 `Esc` / 再按 `Win+/` 或**点击外部失焦**（`WM_ACTIVATE(WA_INACTIVE)`），核心 emit `island://collapse`；
+  2. 前端切换为 `.collapsed` 类，胶囊平滑缩回 `268 × 30`、`radius: 15px`；
+  3. `transitionend` 触发 `invoke("island_collapsed")` → 核心一次性将原生宿主窗口缩回胶囊矩形（若为按键退出则归还原前台焦点；若为点击外部失焦则保留新点击窗口的焦点）。
 
-`GetCursorPos` 调用开销极小，50ms 轮询空闲 CPU 占用 ≈ 0%；Active/Pinned 状态降频到 500ms 只用于“离开检测”。
+### 3.3 位置、锁定与多显示器
 
-### 4.2 热区与判定规则
+- **默认位置**：主显示器工作区顶部居中（`offset_x = 0`，`top = 4px` 逻辑像素），胶囊高 `30px`，正好落在大多数最大化窗口标题栏的中间空白区，**不挡正文、不挡标签、不挡右上角关闭按钮**。
+- **位置锁定（`position_locked`）**：默认 `true`（在托盘菜单或主体设置页切换）。锁定后不可拖动，防止误碰；解锁后在胶囊态可沿顶部水平拖动，距屏幕居中 `< 24px` 时自动吸附居中，位置以相对居中偏移 `offset_x`（逻辑像素）+ `monitor` 持久化。
+- **多显示器与 DPI**：显示器选择支持 `primary`（默认）/ `cursor`（按 `Win+/` 时跟随光标所在屏展开）/ 指定显示器名；几何计算集中在 `island/geometry.rs`（纯函数，物理像素输出，单元测试覆盖 100%/125%/150%/200% DPI 与显示器变更回退）。
 
-```text
-              屏幕（所选显示器）
- ┌──────────────────────────────────────────┐
- │                                     ┌────┤ ← offset_y
- │                                     │面板│
- │                                     │区域│ ▌← 热区：贴边 2px 宽，
- │                                     │    │ ▌  纵向与面板同高（可选整条边）
- │                                     └────┤
- │                                          │
- └──────────────────────────────────────────┘
-```
+## 4. 主体窗口（托盘静默运行，参考手机端）
 
-| 规则 | 默认值 | 说明 |
+- **静默驻留**：应用开机自启或手动启动后，**不弹出主体窗口**、不在任务栏占位，只显示系统托盘图标与顶部灵动岛胶囊。
+- **按需唤出**：按下第二个全局快捷键（默认 **`Win+Shift+/`**）或左键单击托盘图标，才显示/隐藏主体窗口；点击窗口关闭按钮（`×`）仅隐藏回托盘，不退出应用。
+- **界面布局（参考手机端，见 [08-ui-design §3.3](08-ui-design.md)）**：
+  - 竖屏紧凑卡片窗口（默认 `420 × 760`），风格与移动端一脉相承：
+    - 顶栏（卡片外）：`DoToDo` 标题 + `[⚙ 设置]` `[退出]`；
+    - 第一张卡片：`今天`（含逾期 + 同步状态点）+ 细分隔线 + `明天`（空区块显示“无”）；
+    - 下方入口卡片：`完成`（带计数 `›`）、`全部`（带计数 `›`）、`回收站`；
+    - 底部固定栏：`⊕ 新提醒事项`（打开与移动端一致的单页平铺新建/编辑表单，不嵌套二级“详细信息”页）与撤销/重做按钮。
+  - **设置页内置于主体窗口**：管理灵动岛位置锁定、通透度/毛玻璃、全屏自动避让、主题（跟随系统/浅色/深色）、两个全局快捷键录制、Toast 通知与账号信息。
+
+## 5. 快捷键（全键盘操作）
+
+### 5.1 全局快捷键（`tauri-plugin-global-shortcut`）
+
+| 默认快捷键 | 动作 | 说明 |
 | --- | --- | --- |
-| 停靠边 | 右 | 左 / 右 / 上 |
-| 热区厚度 | 2px（物理像素按 DPI 缩放） | 光标顶到屏幕边缘即可触发 |
-| 热区长度 | 面板投影范围 | 可选“整条边”；避开屏幕角落 24px，防止与系统热角冲突 |
-| 停留时间 `hover_dwell_ms` | 250ms | 光标需在热区内持续停留，避免甩鼠标误触 |
-| 按键屏蔽 | 鼠标键按下时不触发 | 拖拽文件/窗口经过边缘时不弹出 |
-| 全屏屏蔽 | 开启 | 前台为全屏应用（游戏/视频/演示）时禁用热区：`SHQueryUserNotificationState` 返回 `QUNS_BUSY`/`QUNS_RUNNING_D3D_FULL_SCREEN`/`QUNS_PRESENTATION_MODE`，或前台窗口矩形覆盖整个显示器 |
-| 收起延迟 `collapse_delay_ms` | 600ms | 光标离开“面板矩形 + 12px 容差”持续该时长才收起 |
-| 忙碌保持 | — | 前端上报 `busy`（输入框有未保存文字、菜单/日期选择器展开、正在拖拽）时不自动收起 |
+| `Win+/` | 展开 ⇄ 收起顶部灵动岛 | `MOD_WIN \| VK_OEM_2`；展开时弹性形变并立即将光标置于顶部输入框；收折时归还原窗口焦点 |
+| `Win+Shift+/` | 显示 ⇄ 隐藏主体窗口 | 静默托盘运行期间唯一唤出主体窗口的快捷键（也可从托盘打开） |
 
-### 4.3 显示与动画
+- 设置页提供“按下组合键”录制控件；若 `Win+/` 或 `Win+Shift+/` 在个别系统/软件下被占用，注册失败时弹出红色冲突提示并保留旧值，允许任意改绑（如 `Ctrl+Alt+/`）或单独禁用。
 
-- **不移动窗口做动画**（窗口移动动画在 WebView2 上易掉帧）。窗口始终位于最终位置，滑入/滑出由前端 CSS 完成：`transform: translateX(16px) → 0` + `opacity 0 → 1`，180ms `cubic-bezier(.2,.8,.2,1)`；`prefers-reduced-motion` 时直接显隐。
-- 展开顺序：核心 `ShowWindow(SW_SHOWNOACTIVATE)`（Peek）或 `show() + set_focus()`（Active）→ `set_ignore_cursor_events(false)` → emit `overlay://enter` → 前端播放滑入。
-- 收起顺序：emit `overlay://leave` → 前端播放滑出 → 动画结束 `invoke("overlay_collapsed")` → 核心 `hide()`。
+### 5.2 灵动岛内快捷键（`Expanded` 状态）
 
-### 4.4 多显示器与 DPI
+焦点分两区：**输入框**（展开即默认聚焦）与**今日/明日列表**。
 
-- 显示器选择：`primary`（默认）/ `cursor`（唤起时跟随光标所在屏）/ 指定显示器名。
-- 全部几何计算在 `overlay/geometry.rs`（纯函数）中以**物理像素**完成：输入为显示器矩形、工作区矩形（`GetMonitorInfo.rcWork`，避开任务栏）、缩放系数、用户设置；输出为面板矩形与热区矩形。
-- 监听显示器变更（分辨率、缩放、插拔）后重新计算；若所选显示器消失，回退到主显示器。
-- 任务栏位于停靠边时，热区放在工作区边缘而非屏幕边缘。
+| 区域 | 按键 | 动作 |
+| --- | --- | --- |
+| 输入框 | `Enter` | 经 `dotodo-quickadd` 解析日期/时间并保存（未指定日期默认归入“今天”），清空输入框并**保持聚焦**便于连续录入 |
+| 输入框 | `Ctrl+Z` / `Ctrl+Y` | 输入框有草稿时走原生文本撤销/重做；输入框为空时触发待办操作撤销/重做 |
+| 输入框 | `↓` / `Tab` | 光标进入今日/明日列表并选中第一项 |
+| 列表（光标选中态） | `↑` / `↓` / `Home` / `End` | 移动选中项；在第一项按 `↑`（或 `Shift+Tab`）回到输入框 |
+| 列表（光标选中态） | `Space` | 完成 / 取消完成当前选中项（乐观更新 + 压入撤销栈） |
+| 列表（光标选中态） | `Enter` | 行内编辑标题（`Enter` 保存并压入撤销栈、`Esc` 取消） |
+| 列表（光标选中态） | `Delete` | 软删除当前选中项（压入撤销栈） |
+| 列表（光标选中态） | **`Ctrl+Z`** | **撤销**最近一次待办操作（新增 / 完成 / 恢复 / 改标题 / 删除） |
+| 列表（光标选中态） | **`Ctrl+Y`** / `Ctrl+Shift+Z` | **重做**已撤销的待办操作 |
+| 列表（光标选中态） | 任意可打印字符 | 自动跳回顶部输入框并开始输入（type-to-add） |
+| 通用 | `Esc` / 点击外部失焦 | **收折回胶囊**：`Esc` 遵循分层退出（先取消行内编辑，再收折并归还原窗口焦点）；**点击灵动岛外部区域或窗口失焦时立即收折回胶囊**（不抢走新点击窗口的焦点，草稿保留，不退出程序） |
 
-## 5. 全局快捷键
+- **输入法兼容**：`keydown` 中 `isComposing == true`（或 `keyCode == 229`）时直接放行 `Enter` / `Esc` / `Space` 给中文输入法上屏或取消组字。
+- **纯函数按键映射**：所有按键到意图的映射写在 `ui/src/keymap.rs`（`(FocusZone, KeyChord, HasDraft, Composing) → Option<IslandIntent>`），完整单元测试覆盖；视图层只分发 Intent。
+- **撤销/重做栈**：由核心 `core/store.rs`（或 `core/history.rs`）维护可逆操作栈（上限 50 步），灵动岛与主体窗口共享同一套撤销/重做历史。
 
-使用 `tauri-plugin-global-shortcut`：
-
-| 默认快捷键 | 动作 |
-| --- | --- |
-| `Ctrl+Alt+Space` | 切换浮窗（隐藏 ⇄ 激活并聚焦输入框） |
-| `Ctrl+Alt+N` | 打开快速添加条，回车保存后自动消失 |
-| `Ctrl+Alt+P` | 切换固定 |
-
-面板内快捷键：`Esc` 收起、`↑/↓` 选择、`Space` 完成、`Enter` 展开编辑、`Ctrl+1/2/3` 切换“今天 / 即将 / 收件箱”。
-
-- 设置页提供“按下组合键”录制控件；注册失败（被其他程序占用）时显示红色提示并保持旧值。
-- 所有快捷键可单独禁用。
-
-## 6. 透明与视觉
+## 6. 很透很润的毛玻璃视觉规范
 
 | 项 | 方案 |
 | --- | --- |
 | 窗口透明 | `transparent: true`，`html, body { background: transparent }` |
-| 面板底色 | 浅色 `rgba(255,255,255,var(--panel-alpha))`、暗色 `rgba(24,31,42,var(--panel-alpha))`（默认 0.86–0.88）；支持跟随系统 / 浅色 / 深色三档，并同步切换系统亚克力/Mica 明暗材质（`window-vibrancy`） |
-| 整体透明度 | 设置 60%–100%；固定模式下“空闲透明度”默认 55%，悬停恢复 |
-| 形状 | 圆角 14px、1px 边框 `#e5e9ef`、柔和阴影（在 WebView 内绘制，窗口原生阴影关闭，避免透明区域出现灰框） |
-| 风格 | 与网页同一套设计令牌（见 [08-ui-design](08-ui-design.md)），行高与间距更紧凑（行高 36px） |
+| 润毛玻璃材质 | 系统亚克力高模糊（`window-vibrancy`，Win11 启用深层模糊；Win10 兼容降级）+ 极通透纵向渐变底色（`linear-gradient(180deg, rgba(..., alpha+0.06), rgba(..., alpha-0.08))`），默认 `glass_alpha = 0.52`（范围 `0.32–0.76`），呈现“很透很润”的液态玻璃质感 |
+| 白色半透明隔色蒙版 | 在亚克力模糊与内容之间**额外叠加一层白色半透明蒙版**（`--glass-veil`：浅色默认 `rgba(255,255,255,0.16)`、深色默认 `rgba(255,255,255,0.07)`，通过伪元素覆盖整块灵动岛），用于轻微隔离背后窗口/壁纸的高饱和色块与杂色，在保持极透质感的同时让底面更干净柔和 |
+| 边缘折射高光 | 顶部 1px 亮折射边（浅色 `rgba(255,255,255,0.78)` / 深色 `rgba(255,255,255,0.26)`）+ 1px 柔雾环边 + 柔和多层外阴影（在 WebView 内绘制，关闭系统原生阴影防灰框） |
+| 通透下的文字清晰度 | 使用专用高对比度玻璃文字色（`--glass-text-*`）+ 极轻同色系保护光晕（浅色 `0 1px 6px rgba(255,255,255,0.65)` / 深色 `0 1px 6px rgba(0,0,0,0.55)`），在极透玻璃下跨明暗背景依然清晰；禁用 `--text-muted` |
+| 圆角弧度一致性 | 胶囊态高 `30px`、`border-radius: 15px`；展开态宽 `384px`、`border-radius: 22px`，四角弧度与胶囊视觉连贯 |
+| 主体窗口视觉 | 与网页/移动端完全共享 `tokens.css` 与 `dotodo-ui` 组件，支持跟随系统 / 浅色 / 深色三档，并与灵动岛同步切换明暗材质 |
 
 ## 7. 网络、令牌与同步
 
 | 能力 | 实现 |
 | --- | --- |
-| 服务器地址 | 首次运行在登录窗口填写（如 `https://api.todo.example.com`），保存在本地设置 |
+| 服务器地址 | 首次运行自动打开主体窗口登录页填写（如 `https://api.todo.example.com`），保存在本地设置 |
 | 登录 | `POST /auth/login`，`device.kind = "win"`，设备名默认取计算机名 |
 | 令牌保存 | `keyring` → Windows 凭据管理器（服务名 `DoToDo`，账户名为服务器源），不写入任何文件 |
 | 注册桌面通道 | 登录成功后 `POST /channels { "type": "desktop", "name": "<计算机名>" }`，服务端按会话幂等返回同一通道 |
 | 实时 | `reqwest-eventsource` 连接 `GET /events`（带 Authorization 头）；指数退避重连；系统从睡眠恢复或网络变化时立即重连 |
-| 同步 | 收到 `changed` → `GET /sync?since=rev` → 更新内存 Store → 向前端 emit `store://delta` |
+| 同步 | 收到 `changed` → `GET /sync?since=rev` → 更新内存 Store → 向 `island` 与 `main` 同步 emit `store://delta` |
 | 本地缓存 | `%LOCALAPPDATA%\DoToDo\cache.db`（rusqlite）保存条目快照与 `rev`；启动先显示缓存再同步 |
-| 离线 | 只读显示缓存，顶部状态点变灰“离线”；v1 离线时禁用写入并提示，v2 引入本地写队列（outbox） |
-| 401 / `session_revoked` | 删除凭据，弹出设置窗口登录页，托盘图标显示警告 |
+| 离线 | 只读显示缓存，胶囊状态点变琥珀色；v1 离线时禁用写入并提示，v2 引入本地写队列（outbox） |
+| 401 / `session_revoked` | 删除凭据，弹出主体窗口登录页，托盘图标显示警告 |
 
 ## 8. 桌面通知
 
@@ -206,7 +194,7 @@ sequenceDiagram
     C->>S: POST /notifications/{id}/snooze {minutes:10}
   else 点击 Toast 本体
     T->>C: action=open
-    C->>C: 激活浮窗并定位到该条目
+    C->>C: 显示主体窗口并定位到该条目
   end
 ```
 
@@ -215,14 +203,14 @@ sequenceDiagram
 - 离线期间的通知：服务端保留 `desktop_offline_ttl_hours`（默认 12h），重连后补发；超过 1 小时的旧通知合并为一条“你有 N 条错过的提醒”。
 - 同一通知 ID 本地去重（最近 500 条 ID 记录在缓存库），防止重连重放导致重复弹出。
 
-## 9. 托盘、自启与单实例
+## 9. 静默托盘、自启与单实例
 
 | 能力 | 实现 |
 | --- | --- |
-| 托盘图标 | 左键单击切换浮窗；有逾期项时图标右下角加蓝点；提示文字“DoToDo · 今天 3 项待办” |
-| 托盘菜单 | 显示浮窗 / 快速添加 / ✓固定浮窗 / ✓鼠标悬停唤起 / 设置… / 打开网页版 / 退出 |
-| 开机自启 | `tauri-plugin-autostart`（默认开启，可关闭） |
-| 单实例 | `tauri-plugin-single-instance`：重复启动时唤起已有实例浮窗 |
+| 托盘图标 | 静默常驻；左键单击切换主体窗口显隐；有逾期项时图标右下角加红/蓝提示点；悬停提示“DoToDo · 今天 3 项待办” |
+| 托盘菜单 | 展开灵动岛 (`Win+/`) / 显示主体 (`Win+Shift+/`) / ✓锁定灵动岛位置 / ✓全屏时隐藏灵动岛 / 设置… / 打开网页版 / 退出 |
+| 开机自启 | `tauri-plugin-autostart`（默认开启，静默启动至托盘 + 顶部灵动岛） |
+| 单实例 | `tauri-plugin-single-instance`：重复启动时唤出主体窗口 |
 | 自动更新 | `tauri-plugin-updater`（可选），更新源可配置为自建地址或 GitHub Releases |
 
 ## 10. IPC 命令与事件
@@ -234,26 +222,28 @@ sequenceDiagram
 | `auth_status` | — | `{ logged_in, server_url, device_name }` |
 | `auth_login` | `{ server_url, password, device_name }` | `Result<SessionInfo>` |
 | `auth_logout` | — | — |
-| `store_snapshot` | `{ view }` | `{ items, rev, today, conn }` |
+| `store_snapshot` | `{ view }` | `{ items, rev, today, conn, can_undo, can_redo }` |
 | `item_create` | `NewItem` | `Item` |
-| `item_quick` | `{ text }` | `Item` |
+| `item_quick` | `{ text, default_today }` | `Item` |
 | `item_update` | `{ id, patch, version }` | `Item` |
-| `item_complete` / `item_reopen` / `item_delete` | `{ id }` | `Item` |
+| `item_complete` / `item_reopen` / `item_delete` / `item_restore` | `{ id }` | `Item` |
 | `item_move` | `{ id, after_id?, before_id? }` | `Item` |
+| `history_undo` / `history_redo` | — | `{ applied, summary }` |
 | `local_settings_get` / `local_settings_set` | `LocalSettings` | — |
 | `hotkey_record_test` | `{ accelerator }` | `Result<()>`（尝试注册以检测冲突） |
-| `overlay_set_mode` | `{ mode }` | — |
-| `overlay_set_busy` | `{ busy }` | — |
-| `overlay_collapsed` | — | 动画结束回调 |
+| `island_expand` / `island_collapse` | — | 展开或触发灵动岛收折 |
+| `island_collapsed` | — | 前端收折动画结束回调（核心缩回胶囊宿主窗口并归还焦点） |
+| `island_drag_end` | `{ offset_x }` | 吸附后的 `{ offset_x }`（核心 `geometry.rs` 计算） |
+| `main_toggle` / `main_open_settings` | — | 切换主体显隐或直接打开主体设置页 |
 | `open_web` | `{ path }` | 用默认浏览器打开 `web_base_url + path` |
 
 ### 10.2 事件（核心 → 前端）
 
-`store://snapshot`、`store://delta`、`conn://status`、`overlay://enter`、`overlay://leave`、`overlay://focus-input`、`nav://item`、`auth://expired`。
+`store://snapshot`、`store://delta`、`conn://status`、`island://expand`、`island://collapse`、`nav://item`、`auth://expired`。
 
 ### 10.3 权限（capabilities）
 
-- `overlay.json` / `settings.json` 只授予本应用自定义命令与必要的 `core:window` 权限（拖动、关闭）。
+- `island.json` / `main.json` 只授予本应用自定义命令与必要的 `core:window` 权限（拖动、隐藏）。
 - 不向 WebView 暴露 `fs`、`shell`、`http` 插件；前端 CSP：`default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'`。
 
 ## 11. 本地设置
@@ -265,28 +255,27 @@ server_url = "https://api.todo.example.com"
 device_name = "WORK-PC"
 theme = "system"              # system | light | dark
 
-[overlay]
-mode = "auto_hide"            # auto_hide | pinned | hotkey_only
-edge = "right"                # left | right | top
+[island]
 monitor = "primary"           # primary | cursor | 显示器名
-width = 360
-max_height_ratio = 0.8
-offset = 120                  # 距工作区起始边的偏移（逻辑像素）
-pinned_position = [1500, 120] # 固定模式拖动后的位置
-opacity = 0.92
-idle_opacity = 0.55
-backdrop = "acrylic"          # none | acrylic | mica
-click_through_when_pinned = false
-hover_zone = "panel"          # panel | full_edge
-hover_dwell_ms = 250
-collapse_delay_ms = 600
-hide_on_fullscreen = true
-default_view = "today"
+top_margin = 4                # 距工作区顶边偏移（逻辑像素）
+offset_x = 0                  # 距顶部居中的水平偏移（逻辑像素）
+position_locked = true        # 锁定位置，防误拖
+collapsed_width = 268
+collapsed_height = 30
+expanded_width = 384
+expanded_max_height_ratio = 0.65
+glass_alpha = 0.52            # 润毛玻璃基准通透度（0.32–0.76）
+glass_veil_alpha = 0.16       # 额外白色半透明隔色蒙版强度（深色自动乘以 ~0.45 系数保持润感）
+backdrop = "acrylic"          # acrylic | mica | none
+hide_on_fullscreen = true     # 全屏游戏/视频时临时避让
 
-[hotkeys]
-toggle = "Ctrl+Alt+Space"
-quick_add = "Ctrl+Alt+N"
-pin = "Ctrl+Alt+P"
+[main_window]
+width = 420
+height = 760
+
+[hotkeys]                     # 全局快捷键；空字符串 = 不注册
+island_toggle = "Win+/"
+main_toggle = "Win+Shift+/"
 
 [notify]
 toast = true
@@ -308,40 +297,41 @@ DoToDo-win/
 ├── src-tauri/                     # —— Rust 核心（native）——
 │   ├── Cargo.toml
 │   ├── build.rs                   # tauri_build::build()
-│   ├── tauri.conf.json            # 应用标识 com.dotodo.win、窗口定义、CSP、打包（NSIS/MSI）
+│   ├── tauri.conf.json            # 应用标识 com.dotodo.win、island/main 窗口定义、CSP、打包
 │   ├── capabilities/
-│   │   ├── overlay.json
-│   │   └── settings.json
+│   │   ├── island.json
+│   │   └── main.json
 │   ├── icons/                     # icon.ico、tray.ico、tray-alert.ico、各尺寸 png
 │   └── src/
 │       ├── main.rs                # #![windows_subsystem = "windows"]；调用 lib::run()
 │       ├── lib.rs                 # Builder：插件、setup、命令注册
-│       ├── state.rs               # AppState：Api、Store、LocalSettings、OverlayController
+│       ├── state.rs               # AppState：Api、Store、History、LocalSettings、IslandController
 │       ├── settings.rs            # 本地设置读写与迁移
-│       ├── windows.rs             # 创建 overlay / quick / settings 窗口
-│       ├── tray.rs                # 托盘图标、菜单、徽标
+│       ├── windows.rs             # 创建 island / main 窗口（关闭 main 拦截为 hide）
+│       ├── tray.rs                # 静默托盘图标、菜单、徽标
+│       ├── hotkeys.rs             # 全局快捷键注册（Win+/、Win+Shift+/）与冲突检测
 │       ├── commands/
 │       │   ├── mod.rs
 │       │   ├── auth.rs
-│       │   ├── items.rs
+│       │   ├── items.rs           # CRUD + history_undo / history_redo
 │       │   ├── settings.rs
-│       │   └── overlay.rs
+│       │   └── island.rs          # 展开/收折、吸附、主体切换
 │       ├── core/
 │       │   ├── mod.rs
 │       │   ├── api.rs             # dotodo-client 封装、错误映射为前端可读信息
 │       │   ├── credential.rs      # keyring 读写
 │       │   ├── store.rs           # 内存条目 + rev，计算差量推给前端
+│       │   ├── history.rs         # 操作撤销/重做栈（纯逻辑，单测覆盖）
 │       │   ├── cache.rs           # rusqlite 快照与已展示通知 ID
 │       │   ├── sync.rs            # 全量/增量同步协调
 │       │   └── sse.rs             # 事件流、退避重连、睡眠唤醒检测
-│       ├── overlay/
-│       │   ├── mod.rs             # OverlayController：把状态机副作用落到窗口
+│       ├── island/
+│       │   ├── mod.rs             # IslandController：将状态机副作用落到窗口
 │       │   ├── state_machine.rs   # 纯逻辑状态机（单测覆盖）
-│       │   ├── geometry.rs        # 面板/热区/工作区几何（纯函数，单测覆盖）
-│       │   ├── watcher.rs         # 光标轮询线程
-│       │   ├── win32.rs           # GetCursorPos、ShowWindow(SW_SHOWNOACTIVATE)、全屏检测、按键状态、显示器信息
-│       │   ├── effects.rs         # 亚克力/Mica、透明度
-│       │   └── hotkeys.rs         # 全局快捷键注册、冲突检测
+│       │   ├── geometry.rs        # 胶囊/展开包络矩形、居中吸附与 DPI 换算（纯函数，单测覆盖）
+│       │   ├── watcher.rs         # 低频全屏检测线程
+│       │   ├── win32.rs           # GetForegroundWindow/SetForegroundWindow、全屏检测、显示器信息
+│       │   └── effects.rs         # 亚克力/Mica 润玻璃材质
 │       └── notify/
 │           ├── mod.rs
 │           └── toast.rs           # WinRT Toast、按钮回调、去重
@@ -349,30 +339,28 @@ DoToDo-win/
 ├── ui/                            # —— WebView 前端（wasm32）——
 │   ├── Cargo.toml                 # 依赖 dotodo-ui、dotodo-protocol、dotodo-quickadd
 │   ├── Trunk.toml
-│   ├── index.html                 # 单入口，按窗口标签渲染不同根视图
+│   ├── index.html                 # 单入口，按窗口标签渲染 Island / Main
 │   ├── styles/
-│   │   ├── overlay.css            # 透明背景、紧凑尺寸、滑入滑出
-│   │   ├── quick.css
-│   │   └── settings.css
+│   │   ├── island.css             # 润毛玻璃、灵动岛弹性形变过渡、极简今明列表
+│   │   └── main.css               # 参考手机端的竖屏卡片布局样式
 │   └── src/
 │       ├── main.rs
-│       ├── app.rs                 # 读取当前窗口 label → Overlay / Quick / Settings
+│       ├── app.rs                 # 读取当前窗口 label → Island / Main
 │       ├── bridge.rs              # invoke / listen 的 wasm-bindgen 绑定
 │       ├── backend.rs             # TauriBackend：实现 dotodo_ui::Backend
-│       ├── motion.rs              # enter/leave 动画、busy 状态上报
+│       ├── keymap.rs              # 灵动岛按键 → Intent 纯函数（含 Ctrl+Z/Y、IME 保护，单测覆盖）
 │       └── views/
-│           ├── overlay.rs         # 标题栏（拖动区、图钉、菜单）、快速添加、视图切换、紧凑列表、状态栏
-│           ├── quick.rs           # 快速添加条
-│           ├── login.rs           # 服务器地址 + 密码
-│           └── settings/
-│               ├── mod.rs
-│               ├── general.rs     # 模式、停靠边、显示器、透明度、自启
-│               ├── hotkeys.rs     # 快捷键录制
-│               ├── notify.rs      # Toast 开关、测试通知
-│               └── account.rs     # 服务器、设备名、退出登录
+│           ├── island.rs          # 胶囊视图 + 展开态（仅输入框 + 今日/明日，零多余按钮）
+│           └── main/              # 主体窗口（参考手机端）
+│               ├── mod.rs         # 路由：今天明日主页 / 完成 / 全部 / 回收站 / 新建编辑 / 设置 / 登录
+│               ├── home.rs
+│               ├── list.rs
+│               ├── item_form.rs
+│               ├── login.rs
+│               └── settings.rs
 │
 └── tests/
-    └── README.md                  # 手动验收清单（多显示器、DPI、全屏、睡眠唤醒）
+    └── README.md                  # 手动验收清单（Win+/ 冲突检测、形变动画、多屏 DPI、全屏避让、托盘静默、Toast）
 ```
 
 ## 13. 打包与系统要求
@@ -381,3 +369,10 @@ DoToDo-win/
 - 系统要求：Windows 10 1809+ / Windows 11；WebView2 运行时（Win11 自带；Win10 由安装包内置引导程序在线安装）。
 - 安装包体积目标 < 10MB；空闲内存 < 120MB；空闲 CPU ≈ 0%。
 - 可选代码签名（减少 SmartScreen 警告）。
+
+## 14. 落地前置：视图分组与历史逻辑下沉到共享层
+
+灵动岛需要与网页/手机端完全一致的“今天（含逾期）/ 明天 / 日程是否已结束”筛选与排序规则。目前这些纯函数（`is_event_ended`、`today_active_items`、`tomorrow_active_items`、`all_open_items`、`done_items_desc`）位于 `DoToDo-web/app/src/view_model.rs`，Win 端按 D1 不能依赖 `DoToDo-web`。
+
+- M3 开工前先把上述纯函数下沉到 `DoToDo-shared/crates/dotodo-protocol/src/views.rs`（无 I/O，随单测一起迁移），网页端与 Windows 端共同调用；
+- **禁止**在 `DoToDo-win/ui` 内复制平行的今明过滤/排序逻辑（“两张皮”）。

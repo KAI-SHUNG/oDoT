@@ -12,7 +12,7 @@
 | **契约测试** | `dotodo-server openapi` 输出与 `DoToDo-shared/api/openapi.json` 一致；`dotodo-client` 反序列化服务端真实响应 | CI 强制门禁 |
 | **解耦检查** | `scripts/check-decoupling.sh` 扫描全部 `Cargo.toml` 依赖图 | CI 强制门禁 |
 | **前端组件 & E2E** | `dotodo-ui` 借助 `MockBackend` 做逻辑测试；`DoToDo-web` 启本地测试 server + host，验证登录、缓存恢复、创建五种日期、iOS 视口 | `wasm-bindgen-test` + Playwright/WebDriver |
-| **Windows 端单测** | `overlay/state_machine.rs`（所有状态转移、dwell/collapse/busy/fullscreen）、`overlay/geometry.rs`（多屏、DPI 100%/125%/150%/200%、任务栏在左/右/下） | `cargo test`（纯 Rust，无需 GUI） |
+| **Windows 端单测** | `island/state_machine.rs`（Collapsed ⇄ Expanded、FullscreenHidden、Esc/Hotkey 归还焦点 vs 点击外部失焦不抢焦点）、`island/geometry.rs`（多屏、DPI 100%/125%/150%/200%、胶囊/展开包络矩形、居中吸附）、`core/history.rs`（操作撤销/重做栈）、`ui/src/keymap.rs`（输入框/列表焦点 × `Ctrl+Z`/`Ctrl+Y`/`Esc` × IME 组字） | `cargo test`（纯 Rust，无需 GUI） |
 | **Windows 真机清单** | 透明亚克力渲染、快捷键冲突提示、全屏游戏/视频屏蔽、睡眠唤醒 SSE 重连、WinRT Toast 按钮回调、安装与卸载 | `DoToDo-win/tests/README.md` 发布前逐项勾选 |
 
 ## 2. 开发里程碑
@@ -36,10 +36,11 @@
 
 - 实现 `DoToDo-win`（Tauri 2 核心 + Leptos UI，复用 `dotodo-ui`）：
   - 登录与 Windows 凭据管理器、桌面通道自动注册、SSE + 本地快照缓存；
-  - 透明无边框置顶浮窗、亚克力背景、状态机、边缘悬停热区（含全屏屏蔽与多屏 DPI）；
-  - 全局快捷键（切换浮窗 / 快速添加条 / 固定）、托盘、开机自启；
-  - WinRT 交互式 Toast（完成 / 稍后 10 分钟 / 点击定位条目）。
-- **验收**：电脑按 `Ctrl+Alt+Space` 或鼠标靠右边缘唤起浮窗，新增待办，iPhone 网页 1 秒内同步；到点时 iPhone Bark 与 Windows Toast 同时送达，任一端点击完成另一端即时更新。
+  - 顶部常驻灵动岛微胶囊（极透润毛玻璃 + 可锁定位置）、`Win+/` 弹性形变展开为圆角矩形（仅输入框 + 今日/明日待办、零多余按钮）、全屏自动避让与多屏 DPI；
+  - 全局快捷键（`Win+/` 灵动岛、`Win+Shift+/` 托盘静默主体）与全键盘操作（`keymap.rs` + `core/history.rs`，含光标选中时 `Ctrl+Z`/`Ctrl+Y`、IME 组字保护与焦点归还）、参考手机端的主体窗口、静默托盘与开机自启；
+  - 前置：今明视图筛选纯函数从 `DoToDo-web/app/src/view_model.rs` 下沉到 `dotodo-protocol::views`（见 [06-win §14](06-win.md)）；
+  - WinRT 交互式 Toast（完成 / 稍后 10 分钟 / 点击在主体定位条目）。
+- **验收**：电脑按 `Win+/` 顶部胶囊弹性展开，光标直接输入新增待办，iPhone 网页 1 秒内同步；列表选中项可 `Space` 完成并 `Ctrl+Z`/`Ctrl+Y` 撤销重做，`Esc` 收折回胶囊；平时托盘静默，按 `Win+Shift+/` 显示手机端风格主体；到点时 iPhone Bark 与 Windows Toast 同时送达。
 
 ### M4 · 打磨与发布 v1.0（第 7 周）
 
@@ -73,11 +74,11 @@
 - **决策**：服务端运行事件驱动调度器，扇出到 Bark 与在线桌面客户端（离线保留 TTL 重连补发）。
 - **权衡**：Windows 离线期间无法本地离线闹铃（v1 接受此约束），换取无多端重复提醒、无时钟漂移、电脑关机时 iPhone 照常收到提醒。
 
-### ADR-05：Windows 鼠标悬停采用 Rust 侧光标轮询 + 窗口内 CSS 动画
+### ADR-05：Windows 灵动岛采用“一次扩缩宿主窗口 + 窗口内 CSS 弹性形变”
 
-- **背景**：Windows 隐藏窗口与鼠标穿透窗口（`WS_EX_TRANSPARENT`）无法收到 WebView `mouseenter` 事件；逐帧移动 Win32 窗口容易掉帧。
-- **决策**：后台线程 50ms 调用 `GetCursorPos` 检测边缘热区与停留时长，窗口固定在目标几何位置，滑入滑出交由前端 CSS `transform` 完成。
-- **权衡**：不依赖易被安全软件拦截的全局鼠标钩子（`WH_MOUSE_LL`），CPU 开销近乎为零，动画稳定 60fps。
+- **背景**：在 Win32 + WebView2 上逐帧调用 `SetWindowPos` 做尺寸形变容易撕裂掉帧；而常驻大尺寸透明窗口会吞掉屏幕其他区域的鼠标点击。
+- **决策**：收起态原生窗口严格收缩为顶部胶囊矩形（`268 × 30`）；展开前一次性将透明宿主窗口扩至展开包络区并由前端 CSS 播放弹性过渡（`width`/`height`/`border-radius`）；收折动画 `transitionend` 回调后再一次性缩回胶囊矩形并归还前台焦点。
+- **权衡**：无需全局鼠标钩子，收起态 0 误吞点击，形变动画稳定 60fps。
 
 ### ADR-06：SQLite 单文件 + WAL + 全局单调 `rev`
 
@@ -93,5 +94,5 @@
 | Windows WebView2 透明与亚克力在部分显卡驱动上闪烁或黑边 | 浮窗观感下降 | 关闭系统窗口阴影改用 CSS 阴影；设置中提供 `backdrop = none`（纯半透明白底）一键降级 |
 | iOS Safari 后台挂起断开 SSE | 切回页面数据滞后 | 监听 `visibilitychange`/`pageshow`/`online` 立即补拉 `/sync` 并重建 SSE |
 | Bark 公共服务偶尔延迟或限流 | iPhone 提醒晚到 | 指数退避重试 + 支持用户配置自建 Bark 地址 |
-| 桌面端误触屏幕边缘热区 | 影响日常办公/游戏 | 默认 250ms 停留阈值 + 拖拽按下屏蔽 + 全屏自动屏蔽 + 避开屏幕角落 + 支持切换“仅快捷键”模式 |
+| 全局快捷键 `Win+/` 或 `Win+Shift+/` 被其他软件占用 | 无法唤起灵动岛或主体 | 注册失败时设置页红色提示并保留旧值；支持录制自定义组合键或单独禁用 |
 | 三个独立仓库/工作区导致协议漂移 | 客户端与服务端不兼容 | 共享 `dotodo-protocol` + OpenAPI 契约测试 + `/api/v1/meta` 最低版本握手 |

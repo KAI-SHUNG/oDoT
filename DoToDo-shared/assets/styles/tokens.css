@@ -126,9 +126,17 @@
   }
 }
 
-/* Windows 透明浮窗紧凑模式覆盖 */
+/* Windows 顶部灵动岛紧凑润毛玻璃覆盖
+ * --glass-alpha 由 Win 端写入（默认 0.52，范围 0.32–0.76）；--glass-veil 为额外叠加的白色半透明隔色蒙版，柔和隔离背后高饱和颜色（见 docs/06-win.md §6）。
+ * --glass-text-*：高通透润毛玻璃上的专用高对比度文字色；灵动岛内禁用 --text-muted。 */
 .density-compact {
-  --bg-card: rgba(255, 255, 255, var(--panel-alpha, 0.88));
+  --bg-card: rgba(255, 255, 255, var(--glass-alpha, 0.52));
+  --glass-veil: rgba(255, 255, 255, 0.16);
+  --glass-text-primary: #162130;
+  --glass-text-meta: #314359;
+  --glass-text-danger: #9f2929;
+  --glass-text-accent: #0c55bd;
+  --glass-text-success: #1b5e3b;
   --row-min-h: 36px;
   --control-min-h: 32px;
   --input-min-h: 36px;
@@ -138,13 +146,25 @@
 }
 
 :root[data-theme="dark"] .density-compact {
-  --bg-card: rgba(28, 28, 30, var(--panel-alpha, 0.86));
-  --shadow-card: 0 12px 32px #00000080;
+  --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
+  --glass-veil: rgba(255, 255, 255, 0.07);
+  --shadow-card: 0 14px 36px #00000070;
+  --glass-text-primary: #f5f7fb;
+  --glass-text-meta: #ccd5e3;
+  --glass-text-danger: #ff9494;
+  --glass-text-accent: #7cbaff;
+  --glass-text-success: #7fdcab;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .density-compact {
-    --bg-card: rgba(28, 28, 30, var(--panel-alpha, 0.86));
-    --shadow-card: 0 12px 32px #00000080;
+    --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
+    --glass-veil: rgba(255, 255, 255, 0.07);
+    --shadow-card: 0 14px 36px #00000070;
+    --glass-text-primary: #f5f7fb;
+    --glass-text-meta: #ccd5e3;
+    --glass-text-danger: #ff9494;
+    --glass-text-accent: #7cbaff;
+    --glass-text-success: #7fdcab;
   }
 }

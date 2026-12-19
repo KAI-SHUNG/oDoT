@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  #viewport { position: relative; width: 100%; overflow: hidden; border-radius: 10px; }
+  #viewport.zoom100 { overflow: auto; max-height: 78vh; }
+  #desk { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0;
+          font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; overflow: hidden; user-select: none; }
+
+  /* 桌面背景 & 工作窗口 */
+  #wall { position: absolute; inset: 0 0 48px 0; z-index: 1;
+          background: radial-gradient(circle at 75% 26%, #f8c682 0, #e07a5f 22%, #4f4678 58%, #16223d 100%); }
+  #appWin { position: absolute; inset: 0 0 48px 0; z-index: 10; }
+  .win { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .titlebar { height: 38px; display: flex; align-items: center; padding-left: 14px; font-size: 12px; flex: none; }
+  .titlebar .caps { margin-left: auto; display: flex; }
+  .titlebar .caps span { width: 46px; height: 38px; display: grid; place-items: center; }
+  .tabs { height: 38px; display: flex; align-items: end; gap: 2px; padding-left: 8px; flex: none; }
+  .tabs span { padding: 8px 16px; font-size: 12px; border-radius: 8px 8px 0 0; }
+  .content { flex: 1; overflow: hidden; padding: 16px 28px; font-size: 15px; line-height: 24px; white-space: pre; }
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; z-index: 20; background: rgba(24,24,28,.92);
+             backdrop-filter: blur(20px); display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .taskbar i { width: 32px; height: 32px; border-radius: 6px; background: rgba(255,255,255,.14); display: block; }
+  .tray-area { position: absolute; right: 16px; display: flex; align-items: center; gap: 12px; color: #e5e5e5; font-size: 12px; }
+  .tray-ico { width: 26px; height: 26px; border-radius: 6px; background: rgba(24,117,234,.28); border: 1px solid rgba(91,164,255,.55);
+              display: grid; place-items: center; cursor: pointer; color: #8cc2ff; font-weight: 700; font-size: 12px; }
+  .tray-ico:hover { background: rgba(24,117,234,.45); }
+
+  /* ===== 顶部灵动岛：很透很润的毛玻璃 + 弹性形变 ===== */
+  #islandWrap { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 40;
+                display: flex; justify-content: center; pointer-events: none; }
+  #island {
+    pointer-events: auto;
+    position: relative;
+    overflow: hidden;
+    backdrop-filter: blur(34px) saturate(1.9) brightness(1.04);
+    -webkit-backdrop-filter: blur(34px) saturate(1.9) brightness(1.04);
+    transition:
+      width 310ms cubic-bezier(.22, 1.12, .36, 1),
+      height 310ms cubic-bezier(.22, 1.12, .36, 1),
+      border-radius 280ms cubic-bezier(.22, 1, .36, 1),
+      background 240ms ease,
+      box-shadow 260ms ease;
+    will-change: width, height, border-radius;
+  }
+  /* 额外叠加一层白色半透明蒙版：轻微隔离背后高饱和杂色，保持很透很润 */
+  #island::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    background: rgba(255, 255, 255, var(--veil, .14));
+    z-index: 0;
+  }
+  #island > * { position: relative; z-index: 1; }
+  /* 很透很润：低底色不透明度 + 双层光泽描边（顶部高光折射 + 柔雾边缘） */
+  #island.light {
+    --tint: 255,255,255;
+    --t1: #162130; --t2: #314359; --tdanger: #9f2929; --taccent: #0c55bd;
+    --line: rgba(22,33,48,.10); --sel: rgba(24,117,234,.18);
+    background: linear-gradient(180deg, rgba(255,255,255,var(--a-top,.56)), rgba(248,251,255,var(--a-bot,.44)));
+    box-shadow:
+      0 10px 30px rgba(15,23,42,.18),
+      0 1px 3px rgba(15,23,42,.10),
+      inset 0 1px 0 rgba(255,255,255,.78),
+      inset 0 0 0 1px rgba(255,255,255,.46);
+    color: var(--t1);
+  }
+  #island.dark {
+    --tint: 26,30,38;
+    --t1: #f5f7fb; --t2: #ccd5e3; --tdanger: #ff9494; --taccent: #7cbaff;
+    --line: rgba(255,255,255,.11); --sel: rgba(66,153,255,.26);
+    background: linear-gradient(180deg, rgba(38,44,56,var(--a-top,.58)), rgba(22,26,34,var(--a-bot,.46)));
+    box-shadow:
+      0 14px 36px rgba(0,0,0,.44),
+      0 2px 6px rgba(0,0,0,.24),
+      inset 0 1px 0 rgba(255,255,255,.26),
+      inset 0 0 0 1px rgba(255,255,255,.14);
+    color: var(--t1);
+  }
+  /* 极轻文字保护光晕：在很透的玻璃上仍清晰易读 */
+  #island.light .gi-text { text-shadow: 0 1px 6px rgba(255,255,255,.65); }
+  #island.dark  .gi-text { text-shadow: 0 1px 6px rgba(0,0,0,.55); }
+
+  #island.collapsed { width: 268px; height: 30px; border-radius: 15px; cursor: pointer; }
+  #island.expanded  { width: 384px; border-radius: 22px; }
+  #island.unlocked.collapsed { cursor: grab; }
+
+  /* 胶囊态内容 */
+  .pill-view { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+               padding: 0 14px; font-size: 12.5px; white-space: nowrap;
+               transition: opacity 150ms ease, transform 220ms ease; }
+  #island.expanded .pill-view { opacity: 0; transform: scale(.94); pointer-events: none; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #26b872; flex: none; box-shadow: 0 0 8px #26b87299; }
+  .dot.over { background: #ef4444; box-shadow: 0 0 8px #ef4444aa; }
+  .p-clk { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .p-sep { opacity: .38; }
+  .p-next { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .p-next.over { color: var(--tdanger); font-weight: 600; }
+  .p-cnt { font-size: 11px; font-weight: 600; color: var(--taccent); font-variant-numeric: tabular-nums; }
+
+  /* 展开态内容：极简 —— 仅输入框 + 今日/明日列表，零多余按钮 */
+  .exp-view { width: 384px; padding: 12px 12px 10px; box-sizing: border-box;
+              transition: opacity 200ms ease 70ms, transform 260ms cubic-bezier(.22,1,.36,1); }
+  #island.collapsed .exp-view { opacity: 0; transform: translateY(-6px) scale(.97); pointer-events: none; }
+
+  .i-input-wrap { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 12px;
+                  background: rgba(var(--tint), .28); box-shadow: inset 0 0 0 1px var(--line); }
+  .i-input-wrap:focus-within { box-shadow: inset 0 0 0 1.8px rgba(24,117,234,.85); background: rgba(var(--tint), .42); }
+  .i-input-wrap input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--t1); font-size: 14px; }
+  .i-input-wrap input::placeholder { color: var(--t2); opacity: .82; }
+  .i-chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--sel); color: var(--taccent); font-weight: 600; flex: none; }
+
+  .i-list { margin-top: 8px; max-height: 440px; overflow-y: auto; scrollbar-width: thin; }
+  .i-grp { height: 24px; display: flex; align-items: center; padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--t2); letter-spacing: .3px; }
+  .i-empty { padding: 4px 10px 8px; font-size: 12.5px; color: var(--t2); opacity: .7; }
+  .i-div { height: 1px; background: var(--line); margin: 6px 8px; }
+  .i-row { height: 35px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: 9px; font-size: 13.5px; }
+  .i-row.sel { background: var(--sel); box-shadow: inset 0 0 0 1.5px rgba(24,117,234,.85); }
+  .cb { width: 15px; height: 15px; border-radius: 50%; box-shadow: inset 0 0 0 1.6px var(--t2); flex: none; display: grid; place-items: center; cursor: pointer; }
+  .i-row.done .cb { background: #1875ea; box-shadow: none; }
+  .i-row.done .cb::after { content: ""; width: 7px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px,-1px); }
+  .bar { width: 3px; height: 16px; border-radius: 2px; background: #1875ea; flex: none; margin: 0 6px; }
+  .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ttl input { width: 100%; font: inherit; color: var(--t1); background: rgba(var(--tint), .55); border: 0; outline: 1.5px solid #1875ea; border-radius: 5px; padding: 0 5px; }
+  .i-row.done .ttl { text-decoration: line-through; opacity: .58; }
+  .tm { font-size: 12px; color: var(--t2); font-variant-numeric: tabular-nums; flex: none; }
+  .tm.over { color: var(--tdanger); font-weight: 600; }
+
+  .i-toast { margin-top: 6px; text-align: center; font-size: 11.5px; color: var(--taccent); font-weight: 600; min-height: 16px; }
+
+  /* ===== 主体窗口：参考手机端竖屏卡片界面（默认静默隐藏在托盘，第二快捷键唤出） ===== */
+  #mainWin { position: absolute; right: 72px; top: 96px; width: 400px; height: 700px; z-index: 35; border-radius: 16px;
+             overflow: hidden; display: flex; flex-direction: column;
+             box-shadow: 0 24px 64px rgba(0,0,0,.38), 0 0 0 1px rgba(128,128,128,.22);
+             transition: opacity 200ms ease, transform 220ms cubic-bezier(.22,1,.36,1); }
+  #mainWin.hidden { opacity: 0; transform: translateY(14px) scale(.97); pointer-events: none; }
+  #mainWin.light { background: #f1f2f8; color: #263449; --mc: #fff; --mb: #e5e9ef; --m2: #687588; --md: #edf0f4; --ma: #1875ea; --merr: #b54545; }
+  #mainWin.dark  { background: #010101; color: #f5f5f7; --mc: #1c1c1e; --mb: #2c2c2e; --m2: #a1a1aa; --md: #2c2c2e; --ma: #2f89f8; --merr: #f06a6a; }
+  .mw-cap { height: 34px; display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: var(--m2); flex: none; }
+  .mw-close { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; cursor: pointer; }
+  .mw-close:hover { background: rgba(128,128,128,.2); }
+  .mw-body { flex: 1; overflow-y: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .mw-top { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
+  .mw-title { font-size: 22px; font-weight: 700; letter-spacing: .8px; }
+  .mw-card { background: var(--mc); border: 1px solid var(--mb); border-radius: 14px; padding: 12px 14px; }
+  .mw-sec { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .mw-row { min-height: 44px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--md); font-size: 14.5px; }
+  .mw-row:last-child { border-bottom: 0; }
+  .mw-nav { background: var(--mc); border: 1px solid var(--mb); border-radius: 14px; padding: 13px 16px;
+            display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 500; }
+  .mw-foot { height: 50px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
+             border-top: 1px solid var(--md); font-size: 15px; font-weight: 600; color: var(--ma); flex: none; }
+</style>
+<!-- 仓库内独立打开用的控制条配色（Tailwind 通过 CDN 加载，需联网）；效果图本体颜色均为硬编码 -->
+<style>body{--background:#f1f2f8;--card:#fff;--border:#dce3ed;--card-border:#dce3ed;--foreground:#263449;--muted-foreground:#687588;--primary:#1875ea;--primary-foreground:#fff;font:14px system-ui,'Microsoft YaHei',sans-serif}</style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+<div class="p-3 space-y-3 min-w-0">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs bg-[var(--card)] border border-[var(--border)] rounded-lg p-2.5">
+    <button id="btnIsland" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)]">Win+/ 展开 / 收起灵动岛 (Alt+/)</button>
+    <button id="btnMain" class="px-2.5 py-1 rounded border border-[var(--border)]">Win+Shift+/ 显示 / 隐藏主体 (Alt+Shift+/)</button>
+    <span class="w-px h-5 bg-[var(--border)] hidden sm:block"></span>
+    <div class="flex items-center gap-1">
+      <span class="text-[var(--muted-foreground)]">背景</span>
+      <button data-sc="editor" class="scbtn px-2 py-1 rounded border">深色编辑器</button>
+      <button data-sc="doc" class="scbtn px-2 py-1 rounded border">浅色网页</button>
+      <button data-sc="wall" class="scbtn px-2 py-1 rounded border">桌面壁纸</button>
+    </div>
+    <label class="flex items-center gap-1">主题
+      <select id="optTheme" class="bg-[var(--card)] border border-[var(--border)] rounded px-1 py-0.5"><option value="dark">深色润玻璃</option><option value="light">浅色润玻璃</option></select></label>
+    <label class="flex items-center gap-1">通透度
+      <input id="optGlass" type="range" min="32" max="76" value="52" class="accent-[var(--primary)] w-20">
+      <span id="glassOut" class="font-mono tabular-nums"></span></label>
+    <label class="flex items-center gap-1">白蒙版隔色
+      <input id="optVeil" type="range" min="0" max="30" value="16" class="accent-[var(--primary)] w-16">
+      <span id="veilOut" class="font-mono tabular-nums"></span></label>
+    <label class="flex items-center gap-1"><input id="optLock" type="checkbox" checked class="accent-[var(--primary)]">锁定灵动岛位置</label>
+    <label class="flex items-center gap-1"><input id="optZoom" type="checkbox" class="accent-[var(--primary)]">1:1</label>
+  </div>
+  <div id="status" class="text-xs text-[var(--muted-foreground)] px-1"></div>
+
+  <div id="viewport" tabindex="0" class="border border-[var(--border)] outline-none">
+    <div id="desk">
+      <div id="wall"></div>
+      <div id="appWin"></div>
+      <div id="islandWrap"><div id="island" class="dark collapsed"></div></div>
+      <div id="mainWin" class="dark hidden"></div>
+      <div class="taskbar">
+        <i></i><i></i><i></i><i></i><i></i><i></i>
+        <div class="tray-area">
+          <div id="trayBtn" class="tray-ico" title="DoToDo 静默运行在托盘 · 点击显示主体">D</div>
+          <div style="text-align:right;line-height:1.3">20:22<br>2026/12/19</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="text-xs text-[var(--muted-foreground)] px-1 leading-5">
+    提示：浏览器会拦截系统 <b>Win+/</b>，本预览用 <b>Alt+/</b> 模拟 <b>Win+/</b>（展开/收起灵动岛），用 <b>Alt+Shift+/</b> 模拟 <b>Win+Shift+/</b>（呼出手机端风格主体）。展开后：光标直接进入顶部输入框，回车添加 → <b>↓</b> 选中待办 → <b>Space</b> 完成 / <b>Enter</b> 改标题 / <b>Del</b> 删除 / <b>Ctrl+Z</b> 撤销 / <b>Ctrl+Y</b> 重做 → <b>Esc</b> 或<b>点击灵动岛外部失焦</b>平滑收折回胶囊。
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const desk = $('#desk'), vp = $('#viewport'), island = $('#island'), islandWrap = $('#islandWrap'), mainWin = $('#mainWin');
+const S = {
+  scene: 'editor', theme: 'dark', alpha: 52, veil: 16, locked: true, zoom: false,
+  expanded: false, mainOpen: false,
+  focus: 'input', sel: -1, editing: -1, draft: '', toast: '', offsetX: 0,
+};
+let items = [
+  { id: 1, t: '提交报销单', g: 'over', tm: '昨天', done: false },
+  { id: 2, t: '交周报', g: 'today', tm: '18:00', done: false },
+  { id: 3, t: '读书会', g: 'today', tm: '20:00–21:00', ev: true, done: false },
+  { id: 4, t: '取快递', g: 'today', tm: '今天', done: false },
+  { id: 5, t: '周会', g: 'tmr', tm: '10:00–11:00', ev: true, done: false },
+  { id: 6, t: '交水电费', g: 'tmr', tm: '明天', done: false },
+  { id: 7, t: '续订域名（仅主体可见）', g: 'later', tm: '12/23', done: false },
+  { id: 8, t: '买牛奶（仅主体可见）', g: 'none', tm: '', done: false },
+];
+let nextId = 100, undoStack = [], redoStack = [];
+const snap = () => items.map(x => ({ ...x }));
+function pushUndo() { undoStack.push(snap()); if (undoStack.length > 50) undoStack.shift(); redoStack = []; }
+function doUndo() {
+  if (!undoStack.length) { flash('没有可撤销的操作'); return; }
+  redoStack.push(snap()); items = undoStack.pop();
+  const len = islandList().length; if (S.sel >= len) S.sel = len - 1;
+  flash('已撤销 · Ctrl+Y 重做');
+}
+function doRedo() {
+  if (!redoStack.length) { flash('没有可重做的操作'); return; }
+  undoStack.push(snap()); items = redoStack.pop();
+  const len = islandList().length; if (S.sel >= len) S.sel = len - 1;
+  flash('已重做 · Ctrl+Z 撤销');
+}
+
+function todayItems() { return items.filter(i => !i.done && (i.g === 'over' || i.g === 'today')); }
+function tmrItems()   { return items.filter(i => !i.done && i.g === 'tmr'); }
+function islandList() { return [...todayItems(), ...tmrItems()]; }
+
+function renderScene() {
+  $('#wall').innerHTML = ['此电脑', '回收站', 'DoToDo', '项目资料', '截图'].map((n, i) =>
+    `<div style="position:absolute;left:22px;top:${22 + i * 100}px;width:76px;text-align:center;color:#fff;font-size:12px;text-shadow:0 1px 3px #000">
+       <div style="width:44px;height:44px;margin:0 auto 6px;border-radius:8px;background:rgba(255,255,255,.32);backdrop-filter:blur(8px)"></div>${n}</div>`).join('');
+  if (S.scene === 'wall') { $('#appWin').style.display = 'none'; return; }
+  $('#appWin').style.display = '';
+  if (S.scene === 'doc') {
+    const p = '顶部灵动岛平时始终保持 30px 极透润毛玻璃胶囊，不挡任何正文与按钮；按下 Win+/ 时平滑变形展开为同弧度圆角矩形，光标直接进入顶部输入框，仅展示今日与明日待办，没有任何多余按钮干扰。应用本体静默驻留系统托盘，仅按第二快捷键时唤出手机端风格主体。';
+    const body = Array.from({ length: 12 }, (_, i) => i % 4 === 0
+      ? `<h2 style="font-size:24px;font-weight:700;margin:18px 0 8px;color:#111">第 ${i / 4 + 1} 节 · 灵动岛与托盘静默主体</h2>`
+      : `<p style="margin:0 0 14px;white-space:normal">${p}${p}</p>`).join('');
+    $('#appWin').innerHTML = `<div class="win" style="background:#fff;color:#222">
+      <div class="titlebar" style="background:#e3e7ee;color:#333">设计文档 - Microsoft Edge<div class="caps"><span>—</span><span>☐</span><span>✕</span></div></div>
+      <div class="tabs" style="background:#e3e7ee"><span style="background:#fff">06-win.md</span><span style="color:#555">08-ui-design.md</span></div>
+      <div style="height:38px;background:#fff;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 16px;font-size:13px;color:#555">https://docs.example.com/dotodo/06-win<span style="margin-left:auto">☆ ⋯</span></div>
+      <div class="content" style="white-space:normal;font-size:16px;line-height:29px;padding:24px 110px">${body}</div></div>`;
+  } else {
+    const code = Array.from({ length: 40 }, (_, i) => {
+      const l = [
+        '// 灵动岛状态机：Collapsed（顶部 30px 胶囊）⇄ Expanded（Win+/ 弹性展开为圆角矩形，Esc 收折）',
+        'pub enum IslandState { Collapsed, Expanded }',
+        'pub enum IslandIntent { SubmitInput, MoveSel(i32), ToggleDone, StartEdit, Delete, Undo, Redo, Collapse }',
+        '',
+        'pub fn handle_key(zone: FocusZone, chord: KeyChord, composing: bool) -> Option<IslandIntent> {',
+        '    if composing { return None; }',
+        '    match (zone, chord) {',
+        '        (FocusZone::List, KeyChord::CtrlZ) => Some(IslandIntent::Undo),',
+        '        (FocusZone::List, KeyChord::CtrlY | KeyChord::CtrlShiftZ) => Some(IslandIntent::Redo),',
+        '        (_, KeyChord::Esc) => Some(IslandIntent::Collapse),',
+      ][i % 10];
+      return `<span style="color:#6e7681">${String(i + 1).padStart(3)}</span>  ${l.replace(/</g, '&lt;')}`;
+    }).join('\n');
+    $('#appWin').innerHTML = `<div class="win" style="background:#1e1e1e;color:#d4d4d4">
+      <div class="titlebar" style="background:#181818;color:#ccc">island/keymap.rs — DoToDo-win — Visual Studio Code<div class="caps"><span>—</span><span>☐</span><span>✕</span></div></div>
+      <div class="tabs" style="background:#181818"><span style="background:#1e1e1e;color:#fff">keymap.rs</span><span style="color:#999">island.rs</span><span style="color:#999">tray.rs</span></div>
+      <div class="content" style="font-family:Consolas,monospace;font-size:14.5px">${code}</div></div>`;
+  }
+}
+
+function renderIsland() {
+  const td = todayItems(), tm = tmrItems(), all = [...td, ...tm];
+  const first = all[0], hasOver = first && first.g === 'over';
+  const aTop = (S.alpha + 6) / 100, aBot = Math.max(0.24, (S.alpha - 8) / 100);
+  const effVeil = S.theme === 'dark' ? (S.veil * 0.45) / 100 : S.veil / 100;
+  island.style.setProperty('--a-top', aTop);
+  island.style.setProperty('--a-bot', aBot);
+  island.style.setProperty('--veil', effVeil.toFixed(3));
+  island.className = `${S.theme} ${S.expanded ? 'expanded' : 'collapsed'} ${S.locked ? '' : 'unlocked'}`;
+  islandWrap.style.left = `calc(50% + ${S.offsetX}px)`;
+  $('#glassOut').textContent = `${S.alpha}%`;
+  $('#veilOut').textContent = `${Math.round(effVeil * 100)}%`;
+
+  const rowHtml = (it, idx) => {
+    const sel = S.expanded && S.focus === 'list' && S.sel === idx;
+    const ttl = S.editing === it.id ? `<input id="iedit" value="${it.t}">` : it.t;
+    return `<div class="i-row ${sel ? 'sel' : ''} ${it.done ? 'done' : ''}" data-i="${idx}">
+      ${it.ev ? '<span class="bar"></span>' : '<span class="cb"></span>'}
+      <span class="ttl gi-text">${ttl}</span>
+      <span class="tm gi-text ${it.g === 'over' ? 'over' : ''}">${it.tm}</span>
+    </div>`;
+  };
+
+  let idx = 0;
+  const tdHtml = td.length ? td.map(it => rowHtml(it, idx++)).join('') : `<div class="i-empty gi-text">无</div>`;
+  const tmHtml = tm.length ? tm.map(it => rowHtml(it, idx++)).join('') : `<div class="i-empty gi-text">无</div>`;
+
+  island.innerHTML = `
+    <div class="pill-view">
+      <span class="dot ${hasOver ? 'over' : ''}"></span>
+      <span class="p-clk gi-text" id="pclk"></span>
+      <span class="p-sep">·</span>
+      <span class="p-next gi-text ${hasOver ? 'over' : ''}">${first ? (hasOver ? `逾期：${first.t}` : `${first.tm ? first.tm + ' ' : ''}${first.t}`) : '今明已清空'}</span>
+      <span class="p-cnt gi-text">${all.length}</span>
+    </div>
+    <div class="exp-view" id="expView">
+      <div class="i-input-wrap">
+        <input id="iin" placeholder="快速添加今日/明日待办，回车保存…" value="${S.draft.replace(/"/g, '&quot;')}">
+        <span class="i-chip" id="ichip" style="display:none"></span>
+      </div>
+      <div class="i-list" id="ilist">
+        <div class="i-grp gi-text">今天</div>
+        ${tdHtml}
+        <div class="i-div"></div>
+        <div class="i-grp gi-text">明天</div>
+        ${tmHtml}
+      </div>
+      ${S.toast ? `<div class="i-toast gi-text">${S.toast}</div>` : ''}
+    </div>`;
+
+  // 平滑计算展开高度，驱动灵动岛弹性过渡
+  if (S.expanded) {
+    const h = $('#expView').offsetHeight;
+    island.style.height = h + 'px';
+  } else {
+    island.style.height = '30px';
+  }
+  tickClock();
+
+  // 聚焦
+  if (S.expanded) {
+    if (S.editing >= 0) { const e = $('#iedit'); e.focus(); e.select(); }
+    else if (S.focus === 'input') { const i = $('#iin'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); updateChip(); }
+    else { vp.focus(); const r = island.querySelector('.i-row.sel'); r && r.scrollIntoView({ block: 'nearest' }); }
+  }
+  bindIsland();
+}
+
+function renderMain() {
+  mainWin.className = `${S.theme} ${S.mainOpen ? '' : 'hidden'}`;
+  const td = todayItems(), tm = tmrItems();
+  const doneCnt = items.filter(i => i.done).length;
+  const openCnt = items.filter(i => !i.done).length;
+  const mkRow = it => `<div class="mw-row">
+    ${it.ev ? '<span class="bar"></span>' : `<span class="cb" data-mid="${it.id}"></span>`}
+    <div style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${it.t}</div>
+      <div style="font-size:12px;color:${it.g === 'over' ? 'var(--merr)' : 'var(--m2)'}">${it.tm || '无日期'}</div></div>
+  </div>`;
+  mainWin.innerHTML = `
+    <div class="mw-cap"><span>DoToDo · 主体（参考手机端，关闭回托盘）</span><span class="mw-close" id="mwClose" title="隐藏到托盘">✕</span></div>
+    <div class="mw-body">
+      <div class="mw-top"><span class="mw-title">DoToDo</span><span style="font-size:13px;color:var(--m2)">⚙ 设置 · 退出</span></div>
+      <div class="mw-card">
+        <div class="mw-sec"><span>今天</span><span style="font-size:12px;color:#26b872">● 已同步</span></div>
+        ${td.length ? td.map(mkRow).join('') : '<div style="font-size:13px;color:var(--m2);padding:6px 0">无</div>'}
+        <div style="height:1px;background:var(--md);margin:10px 0"></div>
+        <div class="mw-sec"><span>明天</span></div>
+        ${tm.length ? tm.map(mkRow).join('') : '<div style="font-size:13px;color:var(--m2);padding:6px 0">无</div>'}
+      </div>
+      <div class="mw-nav"><span>完成</span><span style="color:var(--m2)">${doneCnt} ›</span></div>
+      <div class="mw-nav"><span>全部</span><span style="color:var(--m2)">${openCnt} ›</span></div>
+    </div>
+    <div class="mw-foot"><span>⊕ 新提醒事项</span><span style="font-size:12px;color:var(--m2);font-weight:400">撤销 ${undoStack.length} · 重做 ${redoStack.length}</span></div>`;
+  $('#mwClose').onclick = () => { S.mainOpen = false; renderAll(); };
+  mainWin.querySelectorAll('.cb[data-mid]').forEach(el => el.onclick = () => {
+    pushUndo();
+    const it = items.find(i => i.id === +el.dataset.mid);
+    if (it) it.done = !it.done;
+    renderAll();
+  });
+}
+
+function renderAll() {
+  renderScene();
+  document.querySelectorAll('.scbtn').forEach(b => {
+    const on = b.dataset.sc === S.scene;
+    b.className = 'scbtn px-2 py-1 rounded border ' + (on ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--border)]');
+  });
+  $('#optLock').checked = S.locked;
+  renderIsland();
+  renderMain();
+  $('#status').innerHTML = `灵动岛：<b class="text-[var(--foreground)]">${S.expanded ? '已展开（输入框聚焦 · 仅今日/明日 · 无多余按钮）' : '顶部润玻璃胶囊常驻'}</b> · 主体窗口：<b>${S.mainOpen ? '已显示（手机端风格）' : '托盘静默运行中'}</b> · 撤销栈 ${undoStack.length} / 重做栈 ${redoStack.length}`;
+}
+
+function tickClock() {
+  const c = $('#pclk'); if (c) c.textContent = new Date().toTimeString().slice(0, 5);
+}
+setInterval(tickClock, 10000);
+function updateChip() {
+  const i = $('#iin'), c = $('#ichip'); if (!i || !c) return;
+  const m = i.value.match(/(今天|明天|今晚)|(\d{1,2}[点:：]\d{0,2})/g);
+  c.style.display = m ? '' : 'none'; c.textContent = m ? m.join(' ') : '';
+}
+function flash(msg) { S.toast = msg; renderIsland(); clearTimeout(flash.t); flash.t = setTimeout(() => { S.toast = ''; renderIsland(); }, 2000); }
+
+function toggleIsland(open) {
+  const next = open === undefined ? !S.expanded : open;
+  if (next === S.expanded) return;
+  S.expanded = next; S.editing = -1;
+  if (next) { S.focus = 'input'; S.sel = -1; }
+  renderAll();
+}
+function addFromInput(text) {
+  text = text.trim(); if (!text) return;
+  pushUndo();
+  let g = /明天/.test(text) ? 'tmr' : 'today';
+  const time = text.match(/(\d{1,2})[点:：](\d{0,2})/);
+  const tm = time ? `${time[1].padStart(2, '0')}:${(time[2] || '00').padStart(2, '0')}` : (g === 'tmr' ? '明天' : '今天');
+  const t = text.replace(/(今天|今晚|明天)/g, '').replace(/\d{1,2}[点:：]\d{0,2}/, '').trim() || text;
+  items.unshift({ id: nextId++, t, g, tm, done: false });
+}
+
+function bindIsland() {
+  const iin = $('#iin');
+  if (iin) iin.addEventListener('input', () => { S.draft = iin.value; updateChip(); });
+  island.querySelectorAll('.i-row').forEach(r => r.addEventListener('click', e => {
+    const idx = +r.dataset.i;
+    if (e.target.closest('.cb')) {
+      pushUndo(); const it = islandList()[idx]; if (it) { it.done = true; flash(`已完成「${it.t}」 · Ctrl+Z 撤销`); }
+      renderMain(); return;
+    }
+    S.focus = 'list'; S.sel = idx; renderIsland();
+  }));
+}
+
+// 点击胶囊展开 / 解锁时水平拖动并居中吸附
+island.addEventListener('mousedown', e => {
+  if (S.expanded || S.locked) return;
+  const sc = scale(), sx = e.clientX, ox = S.offsetX; let moved = false;
+  const mv = ev => {
+    if (Math.abs(ev.clientX - sx) > 4) moved = true;
+    if (!moved) return;
+    let nx = Math.max(-720, Math.min(720, ox + (ev.clientX - sx) / sc));
+    if (Math.abs(nx) < 24) nx = 0;
+    S.offsetX = Math.round(nx); islandWrap.style.left = `calc(50% + ${S.offsetX}px)`;
+  };
+  const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); if (moved) island._dragged = true; };
+  addEventListener('mousemove', mv); addEventListener('mouseup', up);
+});
+island.addEventListener('click', () => {
+  if (island._dragged) { island._dragged = false; return; }
+  if (!S.expanded) toggleIsland(true);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;
+  // Alt+/ 模拟 Win+/（灵动岛）；Alt+Shift+/ 模拟 Win+Shift+/（主体）
+  if (e.altKey && !e.ctrlKey && e.code === 'Slash') {
+    e.preventDefault();
+    if (e.shiftKey) { S.mainOpen = !S.mainOpen; renderAll(); }
+    else toggleIsland();
+    return;
+  }
+  if (!S.expanded) return;
+
+  if (S.editing >= 0) {
+    if (e.key === 'Enter') {
+      e.preventDefault(); pushUndo();
+      const it = items.find(x => x.id === S.editing);
+      if (it) it.t = $('#iedit').value.trim() || it.t;
+      S.editing = -1; renderAll();
+    } else if (e.key === 'Escape') { e.preventDefault(); S.editing = -1; renderIsland(); }
+    return;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); toggleIsland(false); return; }
+
+  const list = islandList();
+  if (S.focus === 'input') {
+    // 输入框内保持原生 Ctrl+Z/Ctrl+Y 文本撤销重做；输入为空时也允许撤销/重做待办
+    if (e.ctrlKey && e.code === 'KeyZ' && !S.draft) { e.preventDefault(); doUndo(); renderMain(); return; }
+    if (e.ctrlKey && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ')) && !S.draft) { e.preventDefault(); doRedo(); renderMain(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (S.draft.trim()) { addFromInput(S.draft); S.draft = ''; flash('已添加 · 回车继续，Esc 收起'); renderMain(); }
+      return;
+    }
+    if ((e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) && list.length) {
+      e.preventDefault(); S.focus = 'list'; S.sel = 0; renderIsland();
+    }
+    return;
+  }
+  // 列表光标选中态：支持 Ctrl+Z / Ctrl+Y 撤销重做
+  if (e.ctrlKey && e.code === 'KeyZ' && !e.shiftKey) { e.preventDefault(); doUndo(); renderMain(); return; }
+  if (e.ctrlKey && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))) { e.preventDefault(); doRedo(); renderMain(); return; }
+  if (e.key === 'ArrowDown') { e.preventDefault(); S.sel = Math.min(list.length - 1, S.sel + 1); renderIsland(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (S.sel <= 0) { S.focus = 'input'; S.sel = -1; } else S.sel--; renderIsland(); }
+  else if (e.key === ' ') {
+    e.preventDefault(); const it = list[S.sel]; if (!it) return;
+    pushUndo(); it.done = true;
+    const nl = islandList().length; if (S.sel >= nl) S.sel = nl - 1;
+    if (S.sel < 0) S.focus = 'input';
+    flash(`已完成「${it.t}」 · Ctrl+Z 撤销`); renderMain();
+  }
+  else if (e.key === 'Enter') { e.preventDefault(); const it = list[S.sel]; if (it) { S.editing = it.id; renderIsland(); } }
+  else if (e.key === 'Delete') {
+    e.preventDefault(); const it = list[S.sel]; if (!it) return;
+    pushUndo(); items = items.filter(x => x.id !== it.id);
+    const nl = islandList().length; if (S.sel >= nl) S.sel = nl - 1;
+    if (S.sel < 0) S.focus = 'input';
+    flash(`已删除「${it.t}」 · Ctrl+Z 撤销`); renderMain();
+  }
+  else if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); S.focus = 'input'; S.sel = -1; renderIsland(); }
+  else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    S.focus = 'input'; S.sel = -1; S.draft += e.key; e.preventDefault(); renderIsland();
+  }
+});
+
+$('#btnIsland').onclick = () => toggleIsland();
+$('#btnMain').onclick = () => { S.mainOpen = !S.mainOpen; renderAll(); };
+$('#trayBtn').onclick = () => { S.mainOpen = !S.mainOpen; renderAll(); };
+document.querySelectorAll('.scbtn').forEach(b => b.onclick = () => { S.scene = b.dataset.sc; renderAll(); });
+$('#optTheme').onchange = e => { S.theme = e.target.value; renderAll(); };
+$('#optGlass').oninput = e => { S.alpha = +e.target.value; renderIsland(); };
+$('#optVeil').oninput = e => { S.veil = +e.target.value; renderIsland(); };
+$('#optLock').onchange = e => { S.locked = e.target.checked; renderAll(); };
+$('#optZoom').onchange = e => { S.zoom = e.target.checked; fit(); };
+// 点击灵动岛外部区域（模拟窗口失焦）立即平滑收折回顶部胶囊
+desk.addEventListener('mousedown', e => {
+  if (S.expanded && !e.target.closest('#island')) {
+    toggleIsland(false);
+  }
+});
+vp.addEventListener('mousedown', e => { if (!e.target.closest('input')) setTimeout(() => { if (!S.expanded || S.focus === 'list') vp.focus(); }, 0); });
+
+function scale() { return S.zoom ? 1 : vp.clientWidth / 1920; }
+function fit() {
+  vp.classList.toggle('zoom100', S.zoom);
+  const sc = scale();
+  desk.style.transform = `scale(${sc})`;
+  vp.style.height = S.zoom ? '78vh' : (1080 * sc) + 'px';
+  if (S.zoom) {
+    vp.style.overflow = 'auto'; vp.scrollLeft = Math.round((1920 - vp.clientWidth) / 2);
+    if (!vp.querySelector('.spacer')) { const sp = document.createElement('div'); sp.className = 'spacer'; sp.style.cssText = 'width:1920px;height:1080px'; vp.appendChild(sp); }
+  } else vp.querySelector('.spacer')?.remove();
+}
+addEventListener('resize', fit);
+fit(); renderAll();
+</script>
+</body>
+</html>
