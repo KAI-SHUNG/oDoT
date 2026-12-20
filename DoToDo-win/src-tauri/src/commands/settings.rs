@@ -29,6 +29,7 @@ pub fn local_settings_set(
 ) -> Result<LocalSettings, IpcError> {
     let saved = state.update_settings(settings).map_err(IpcError::from)?;
     state.island().reposition_collapsed(&app, &saved.island);
+    state.island().sync_visual_effects(&app, &saved);
     Ok(saved)
 }
 

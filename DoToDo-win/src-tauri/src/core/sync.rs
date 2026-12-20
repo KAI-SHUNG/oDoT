@@ -273,6 +273,9 @@ mod tests {
                 .pop_front()
                 .unwrap_or_else(|| Err(CoreError::Network("no page".into())))
         }
+        async fn get_item(&self, _: ItemId) -> Result<Item, CoreError> {
+            unreachable!()
+        }
         async fn create_item(&self, _: &NewItem, _: Option<&str>) -> Result<Item, CoreError> {
             unreachable!()
         }

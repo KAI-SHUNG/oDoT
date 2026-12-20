@@ -49,6 +49,13 @@ fn create_island_window<R: Runtime>(
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
     }
 
+    // Apply silky frosted-glass backdrop and WS_EX_NOACTIVATE while collapsed.
+    crate::island::effects::apply_island_backdrop(&win, settings.island.backdrop, settings.theme);
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        crate::island::win32::set_window_no_activate(hwnd.0 as isize, true);
+    }
+
     // Track focus gain / click-outside blur to drive Dynamic Island collapse immediately.
     let app_handle = app.clone();
     win.on_window_event(move |event| match event {

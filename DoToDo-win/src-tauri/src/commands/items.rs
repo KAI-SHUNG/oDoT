@@ -46,6 +46,11 @@ pub fn store_snapshot(state: State<'_, AppState>, args: Option<SnapshotArgs>) ->
 }
 
 #[tauri::command]
+pub async fn item_get(state: State<'_, AppState>, args: IdArgs) -> Result<Item, IpcError> {
+    state.item_get(args.id).await.map_err(IpcError::from)
+}
+
+#[tauri::command]
 pub async fn item_create(state: State<'_, AppState>, input: NewItem) -> Result<Item, IpcError> {
     state.item_create(input).await.map_err(IpcError::from)
 }

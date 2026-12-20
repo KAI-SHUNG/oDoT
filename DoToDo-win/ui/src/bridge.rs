@@ -1,0 +1,419 @@
+use dotodo_protocol::{CivilDate, Item, ItemId, MoveTarget, NewItem, PatchItem, SessionInfo, TzName};
+use dotodo_ui::UiError;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnStatus {
+    Online,
+    Syncing,
+    Offline,
+    LoggedOut,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StoreSnapshotDto {
+    pub items: Vec<Item>,
+    pub rev: u64,
+    pub today: CivilDate,
+    pub tz: TzName,
+    pub conn: ConnStatus,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StoreDeltaDto {
+    pub upserted: Vec<Item>,
+    pub rev: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuthStatusDto {
+    pub logged_in: bool,
+    pub server_url: String,
+    pub web_base_url: Option<String>,
+    pub device_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HistoryActionResultDto {
+    pub applied: bool,
+    pub summary: Option<String>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct IslandSettingsDto {
+    pub offset_x: i32,
+    pub position_locked: bool,
+    pub collapsed_width: u32,
+    pub collapsed_height: u32,
+    pub expanded_width: u32,
+    pub glass_alpha: f64,
+    pub glass_veil_alpha: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LocalSettingsDto {
+    pub server_url: String,
+    pub device_name: String,
+    pub theme: String,
+    pub island: IslandSettingsDto,
+}
+
+#[derive(Debug, Deserialize)]
+struct IpcErrorPayload {
+    code: String,
+    message: String,
+}
+
+fn map_js_err(val: JsValue) -> UiError {
+    if let Ok(json_str) = js_sys::JSON::stringify(&val) {
+        let s = json_str.as_string().unwrap_or_default();
+        if let Ok(parsed) = serde_json::from_str::<IpcErrorPayload>(&s) {
+            return match parsed.code.as_str() {
+                "unauthorized" => UiError::Unauthorized,
+                "network_error" => UiError::Network(parsed.message),
+                _ => UiError::Message(parsed.message),
+            };
+        }
+        return UiError::Message(s.trim_matches('"').to_string());
+    }
+    UiError::Message("IPC 调用失败".into())
+}
+
+fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
+    js_sys::Reflect::get(obj, &JsValue::from_str(key))
+        .map_err(|_| UiError::Message(format!("缺少属性 {key}")))
+}
+
+/// Call a Tauri 2 IPC command via `window.__TAURI__.core.invoke`.
+pub async fn invoke<A: Serialize, R: DeserializeOwned>(cmd: &str, args: &A) -> Result<R, UiError> {
+    let win = web_sys::window().ok_or_else(|| UiError::Message("no window".into()))?;
+    let tauri = get_prop(&win, "__TAURI__")?;
+    let core = get_prop(&tauri, "core")?;
+    let invoke_fn = get_prop(&core, "invoke")?
+        .dyn_into::<js_sys::Function>()
+        .map_err(|_| UiError::Message("Tauri invoke 不可用".into()))?;
+
+    let args_json =
+        serde_json::to_string(args).map_err(|e| UiError::Message(e.to_string()))?;
+    let js_args = js_sys::JSON::parse(&args_json).map_err(map_js_err)?;
+
+    let promise = invoke_fn
+        .call2(&core, &JsValue::from_str(cmd), &js_args)
+        .map_err(map_js_err)?
+        .dyn_into::<js_sys::Promise>()
+        .map_err(|_| UiError::Message("invoke 未返回 Promise".into()))?;
+
+    let res = JsFuture::from(promise).await.map_err(map_js_err)?;
+    if res.is_undefined() || res.is_null() {
+        return serde_json::from_str("null").map_err(|e| UiError::Message(e.to_string()));
+    }
+    let out_json = js_sys::JSON::stringify(&res)
+        .map_err(map_js_err)?
+        .as_string()
+        .unwrap_or_else(|| "null".into());
+    serde_json::from_str(&out_json).map_err(|e| UiError::Message(e.to_string()))
+}
+
+pub async fn invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), UiError> {
+    let _: serde_json::Value = invoke(cmd, args).await.unwrap_or(serde_json::Value::Null);
+    Ok(())
+}
+
+/// Listen to a Tauri event (`window.__TAURI__.event.listen`). The closure is kept alive for
+/// the lifetime of the WebView window (both `island` and `main` live for the full app session).
+pub fn listen_event<T: DeserializeOwned + 'static>(
+    event_name: &'static str,
+    handler: impl Fn(T) + 'static,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let Some(win) = web_sys::window() else { return };
+        let Ok(tauri) = get_prop(&win, "__TAURI__") else { return };
+        let Ok(event_ns) = get_prop(&tauri, "event") else { return };
+        let Ok(listen_val) = get_prop(&event_ns, "listen") else { return };
+        let Ok(listen_fn) = listen_val.dyn_into::<js_sys::Function>() else { return };
+
+        let cb = Closure::<dyn Fn(JsValue)>::new(move |ev: JsValue| {
+            let Ok(payload) = get_prop(&ev, "payload") else { return };
+            let text = if payload.is_undefined() || payload.is_null() {
+                "null".to_string()
+            } else {
+                js_sys::JSON::stringify(&payload)
+                    .ok()
+                    .and_then(|s| s.as_string())
+                    .unwrap_or_else(|| "null".into())
+            };
+            if let Ok(parsed) = serde_json::from_str::<T>(&text) {
+                handler(parsed);
+            }
+        });
+
+        let _ = listen_fn.call2(
+            &event_ns,
+            &JsValue::from_str(event_name),
+            cb.as_ref().unchecked_ref(),
+        );
+        cb.forget();
+    });
+}
+
+/// Read current Tauri WebviewWindow label (`island` or `main`).
+pub fn current_window_label() -> String {
+    if let Some(win) = web_sys::window() {
+        if let Ok(tauri) = get_prop(&win, "__TAURI__") {
+            if let Ok(ww) = get_prop(&tauri, "webviewWindow") {
+                if let Ok(getter) = get_prop(&ww, "getCurrentWebviewWindow") {
+                    if let Ok(func) = getter.dyn_into::<js_sys::Function>() {
+                        if let Ok(cur) = func.call0(&ww) {
+                            if let Ok(label) = get_prop(&cur, "label") {
+                                if let Some(s) = label.as_string() {
+                                    return s;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(search) = win.location().search() {
+            if search.contains("window=main") {
+                return "main".into();
+            }
+        }
+    }
+    "island".into()
+}
+
+pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
+    let Some(win) = web_sys::window() else { return };
+    let Some(doc) = win.document() else { return };
+    let Some(root) = doc.document_element() else { return };
+
+    match settings.theme.as_str() {
+        "light" | "dark" => {
+            let _ = root.set_attribute("data-theme", &settings.theme);
+        }
+        _ => {
+            let _ = root.remove_attribute("data-theme");
+        }
+    }
+
+    if let Ok(el) = root.dyn_into::<web_sys::HtmlElement>() {
+        let style = el.style();
+        let a = settings.island.glass_alpha.clamp(0.32, 0.76);
+        let a_top = (a + 0.06).min(0.84);
+        let a_bot = (a - 0.08).max(0.24);
+        let dark = settings.theme == "dark"
+            || (settings.theme == "system" && prefers_dark(&win));
+        let veil = if dark {
+            settings.island.glass_veil_alpha * 0.45
+        } else {
+            settings.island.glass_veil_alpha
+        };
+        let _ = style.set_property("--island-a-top", &format!("{a_top:.3}"));
+        let _ = style.set_property("--island-a-bot", &format!("{a_bot:.3}"));
+        let _ = style.set_property("--glass-veil", &format!("rgba(255, 255, 255, {veil:.3})"));
+        let _ = style.set_property(
+            "--island-pill-w",
+            &format!("{}px", settings.island.collapsed_width),
+        );
+        let _ = style.set_property(
+            "--island-pill-h",
+            &format!("{}px", settings.island.collapsed_height),
+        );
+        let _ = style.set_property(
+            "--island-exp-w",
+            &format!("{}px", settings.island.expanded_width),
+        );
+    }
+}
+
+fn prefers_dark(win: &web_sys::Window) -> bool {
+    win.match_media("(prefers-color-scheme: dark)")
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.matches())
+}
+
+// ---- Typed IPC convenience wrappers ----
+
+#[derive(Serialize)]
+struct Empty {}
+
+#[derive(Serialize)]
+struct ArgsWrap<T: Serialize> {
+    args: T,
+}
+
+#[derive(Serialize)]
+struct IdPayload {
+    id: ItemId,
+}
+
+pub async fn fetch_snapshot() -> Result<StoreSnapshotDto, UiError> {
+    invoke("store_snapshot", &Empty {}).await
+}
+
+pub async fn fetch_settings() -> Result<LocalSettingsDto, UiError> {
+    invoke("local_settings_get", &Empty {}).await
+}
+
+pub async fn fetch_auth_status() -> Result<AuthStatusDto, UiError> {
+    invoke("auth_status", &Empty {}).await
+}
+
+pub async fn login(
+    server_url: String,
+    password: String,
+    device_name: String,
+) -> Result<SessionInfo, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        server_url: String,
+        password: String,
+        device_name: String,
+    }
+    invoke(
+        "auth_login",
+        &ArgsWrap {
+            args: P {
+                server_url,
+                password,
+                device_name,
+            },
+        },
+    )
+    .await
+}
+
+pub async fn logout() -> Result<(), UiError> {
+    invoke_unit("auth_logout", &Empty {}).await
+}
+
+pub async fn item_get(id: ItemId) -> Result<Item, UiError> {
+    invoke("item_get", &ArgsWrap { args: IdPayload { id } }).await
+}
+
+pub async fn item_create(input: NewItem) -> Result<Item, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        input: NewItem,
+    }
+    invoke("item_create", &P { input }).await
+}
+
+pub async fn item_quick(text: String, default_today: bool) -> Result<Item, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        text: String,
+        default_today: bool,
+    }
+    invoke(
+        "item_quick",
+        &ArgsWrap {
+            args: P {
+                text,
+                default_today,
+            },
+        },
+    )
+    .await
+}
+
+pub async fn item_update(id: ItemId, patch: PatchItem, version: Option<u32>) -> Result<Item, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        id: ItemId,
+        patch: PatchItem,
+        version: Option<u32>,
+    }
+    invoke(
+        "item_update",
+        &ArgsWrap {
+            args: P { id, patch, version },
+        },
+    )
+    .await
+}
+
+pub async fn item_complete(id: ItemId) -> Result<Item, UiError> {
+    invoke("item_complete", &ArgsWrap { args: IdPayload { id } }).await
+}
+
+pub async fn item_reopen(id: ItemId) -> Result<Item, UiError> {
+    invoke("item_reopen", &ArgsWrap { args: IdPayload { id } }).await
+}
+
+pub async fn item_delete(id: ItemId) -> Result<Item, UiError> {
+    invoke("item_delete", &ArgsWrap { args: IdPayload { id } }).await
+}
+
+pub async fn item_restore(id: ItemId) -> Result<Item, UiError> {
+    invoke("item_restore", &ArgsWrap { args: IdPayload { id } }).await
+}
+
+pub async fn item_move(id: ItemId, target: MoveTarget) -> Result<Item, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        id: ItemId,
+        after_id: Option<ItemId>,
+        before_id: Option<ItemId>,
+    }
+    let (after_id, before_id) = match target {
+        MoveTarget::AfterId(a) => (Some(a), None),
+        MoveTarget::BeforeId(b) => (None, Some(b)),
+    };
+    invoke(
+        "item_move",
+        &ArgsWrap {
+            args: P {
+                id,
+                after_id,
+                before_id,
+            },
+        },
+    )
+    .await
+}
+
+pub async fn history_undo() -> Result<HistoryActionResultDto, UiError> {
+    invoke("history_undo", &Empty {}).await
+}
+
+pub async fn history_redo() -> Result<HistoryActionResultDto, UiError> {
+    invoke("history_redo", &Empty {}).await
+}
+
+pub async fn island_expand() {
+    let _ = invoke_unit("island_expand", &Empty {}).await;
+}
+
+pub async fn island_collapse() {
+    let _ = invoke_unit("island_collapse", &Empty {}).await;
+}
+
+pub async fn island_collapsed() {
+    let _ = invoke_unit("island_collapsed", &Empty {}).await;
+}
+
+pub async fn island_set_composing(composing: bool) {
+    #[derive(Serialize)]
+    struct P {
+        composing: bool,
+    }
+    let _ = invoke_unit("island_set_composing", &ArgsWrap { args: P { composing } }).await;
+}
+
+pub async fn island_drag_end(offset_x: i32) {
+    #[derive(Serialize)]
+    struct P {
+        offset_x: i32,
+    }
+    let _ = invoke_unit("island_drag_end", &ArgsWrap { args: P { offset_x } }).await;
+}

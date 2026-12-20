@@ -1,2 +1,9 @@
+pub mod app;
+pub mod backend;
+pub mod bridge;
+pub mod components;
+pub mod island_actions;
+pub mod island_dom;
 pub mod island_model;
 pub mod keymap;
+pub mod views;

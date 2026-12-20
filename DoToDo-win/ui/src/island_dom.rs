@@ -1,0 +1,111 @@
+use crate::keymap::{Key, KeyChord};
+use wasm_bindgen::JsCast;
+
+/// Convert a browser `KeyboardEvent` into a pure `KeyChord` for `keymap::resolve_island_key`.
+pub fn keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> {
+    let key = match ev.key().as_str() {
+        "Enter" => Key::Enter,
+        "Escape" => Key::Escape,
+        " " | "Spacebar" => Key::Space,
+        "Tab" => Key::Tab,
+        "Delete" => Key::Delete,
+        "ArrowUp" => Key::ArrowUp,
+        "ArrowDown" => Key::ArrowDown,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        s => {
+            let mut chars = s.chars();
+            let ch = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Key::Char(ch)
+        }
+    };
+    Some(KeyChord {
+        key,
+        ctrl: ev.ctrl_key(),
+        shift: ev.shift_key(),
+        alt: ev.alt_key(),
+        meta: ev.meta_key(),
+    })
+}
+
+/// Format current local wall-clock `HH:MM` via JS `Date` (works cleanly inside WebView2).
+pub fn current_local_hm() -> String {
+    let now = js_sys::Date::new_0();
+    format!("{:02}:{:02}", now.get_hours(), now.get_minutes())
+}
+
+/// Focus an `<input>` by DOM id and move the caret to the end.
+pub fn focus_input_by_id(id: &str, select_all: bool) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let Some(el) = doc.get_element_by_id(id) else {
+        return;
+    };
+    if let Ok(input) = el.dyn_into::<web_sys::HtmlInputElement>() {
+        let _ = input.focus();
+        if select_all {
+            input.select();
+        } else {
+            let len = input.value().encode_utf16().count() as u32;
+            let _ = input.set_selection_range(len, len);
+        }
+    }
+}
+
+/// Focus a focusable container (used when moving keyboard focus from input to list).
+pub fn focus_element_by_id(id: &str) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let Some(el) = doc.get_element_by_id(id) else {
+        return;
+    };
+    if let Ok(html) = el.dyn_into::<web_sys::HtmlElement>() {
+        let _ = html.focus();
+    }
+}
+
+/// Measure rendered height of the expanded island content container and write `--island-exp-h`.
+pub fn sync_expanded_height(content_id: &str, surface_id: &str) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let (Some(content), Some(surface)) = (
+        doc.get_element_by_id(content_id),
+        doc.get_element_by_id(surface_id),
+    ) else {
+        return;
+    };
+    let h = content.scroll_height().clamp(112, 540);
+    if let Ok(html) = surface.dyn_into::<web_sys::HtmlElement>() {
+        let _ = html
+            .style()
+            .set_property("--island-exp-h", &format!("{h}px"));
+    }
+}
+
+/// Schedule a one-shot timer in milliseconds (used for collapse fallback & toast dismissal).
+pub fn set_timeout_ms(ms: i32, f: impl FnOnce() + 'static) {
+    let Some(win) = web_sys::window() else { return };
+    let cb = wasm_bindgen::closure::Closure::once(f);
+    let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(
+        cb.as_ref().unchecked_ref(),
+        ms,
+    );
+    cb.forget();
+}
+
+/// Schedule a repeating interval in milliseconds (used to refresh the pill clock).
+pub fn set_interval_ms(ms: i32, f: impl Fn() + 'static) {
+    let Some(win) = web_sys::window() else { return };
+    let cb = wasm_bindgen::closure::Closure::<dyn Fn()>::new(f);
+    let _ = win.set_interval_with_callback_and_timeout_and_arguments_0(
+        cb.as_ref().unchecked_ref(),
+        ms,
+    );
+    cb.forget();
+}

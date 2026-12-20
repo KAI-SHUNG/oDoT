@@ -29,6 +29,7 @@ pub trait ApiClient: Send + Sync {
     async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError>;
 
     async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, CoreError>;
+    async fn get_item(&self, id: ItemId) -> Result<Item, CoreError>;
     async fn create_item(
         &self,
         input: &NewItem,
@@ -151,6 +152,10 @@ impl ApiClient for HttpApiClient {
 
     async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, CoreError> {
         Ok(self.client()?.sync(since, limit).await?)
+    }
+
+    async fn get_item(&self, id: ItemId) -> Result<Item, CoreError> {
+        Ok(self.client()?.get_item(id).await?)
     }
 
     async fn create_item(

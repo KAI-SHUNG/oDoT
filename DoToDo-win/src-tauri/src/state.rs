@@ -223,6 +223,15 @@ impl AppState {
         self.store.lock().unwrap().snapshot(view)
     }
 
+    pub async fn item_get(&self, id: ItemId) -> Result<Item, CoreError> {
+        if let Some(cached) = self.store.lock().unwrap().get(id).cloned() {
+            return Ok(cached);
+        }
+        let item = self.api.get_item(id).await?;
+        self.commit_item_change(item.clone(), None);
+        Ok(item)
+    }
+
     pub async fn item_create(&self, input: NewItem) -> Result<Item, CoreError> {
         let idem = uuid::Uuid::now_v7().to_string();
         let created = self.api.create_item(&input, Some(&idem)).await?;
@@ -616,6 +625,14 @@ mod tests {
         }
         async fn sync(&self, _: u64, _: Option<u32>) -> Result<SyncResponse, CoreError> {
             unreachable!()
+        }
+        async fn get_item(&self, id: ItemId) -> Result<Item, CoreError> {
+            self.items
+                .lock()
+                .unwrap()
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| CoreError::Api("not found".into()))
         }
         async fn create_item(&self, input: &NewItem, _: Option<&str>) -> Result<Item, CoreError> {
             let now: Timestamp = "2026-12-20T11:30:00+08:00".parse().unwrap();

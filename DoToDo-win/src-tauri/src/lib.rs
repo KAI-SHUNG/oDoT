@@ -124,6 +124,14 @@ pub fn run() {
             let sync_svc = state.sync_service();
             app.manage(state);
 
+            // Spawn low-frequency fullscreen watcher for Dynamic Island hide_on_fullscreen.
+            let watcher_handle = handle.clone();
+            let watcher_shutdown = shutdown_rx.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::island::watcher::run_fullscreen_watcher(watcher_handle, watcher_shutdown)
+                    .await;
+            });
+
             // Spawn background SSE & initial sync loop on Tauri's async runtime.
             tauri::async_runtime::spawn(async move {
                 if logged_in {
@@ -150,6 +158,7 @@ pub fn run() {
             commands::auth::auth_login,
             commands::auth::auth_logout,
             commands::items::store_snapshot,
+            commands::items::item_get,
             commands::items::item_create,
             commands::items::item_quick,
             commands::items::item_update,
