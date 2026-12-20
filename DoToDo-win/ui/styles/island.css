@@ -27,31 +27,32 @@ html, body {
   padding-top: 0;
 }
 
-/* 很透很润的毛玻璃 + 灵动岛形变（底层由 Win11 原生 DWM Transient Acrylic + DWMWCP_ROUND 渲染） */
+/* 亮白高通透大圆角灵动岛（15px 全圆角胶囊 <-> 22px 展开大圆角矩形，GPU 120Hz CSS 形变） */
 .island-surface {
   position: relative;
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, var(--island-a-top, 0.38)),
-    rgba(252, 254, 255, var(--island-a-bot, 0.28))
+    rgba(255, 255, 255, var(--island-a-top, 0.34)),
+    rgba(252, 254, 255, var(--island-a-bot, 0.22))
   );
   color: var(--glass-text-primary);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.86),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.54);
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.56);
   transition:
-    width 280ms cubic-bezier(.22, 1.12, .36, 1),
-    height 280ms cubic-bezier(.22, 1.12, .36, 1),
-    border-radius 260ms cubic-bezier(.22, 1, .36, 1);
+    width 240ms cubic-bezier(.22, 1, .36, 1),
+    height 240ms cubic-bezier(.22, 1, .36, 1),
+    border-radius 240ms cubic-bezier(.22, 1, .36, 1),
+    box-shadow 200ms ease;
   will-change: width, height, border-radius;
 }
 
 :root[data-theme="dark"] .island-surface {
   background: linear-gradient(
     180deg,
-    rgba(46, 52, 66, var(--island-a-top, 0.20)),
-    rgba(32, 38, 50, var(--island-a-bot, 0.14))
+    rgba(48, 55, 70, var(--island-a-top, 0.35)),
+    rgba(32, 38, 50, var(--island-a-bot, 0.25))
   );
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.34),
@@ -62,8 +63,8 @@ html, body {
   :root:not([data-theme="light"]) .island-surface {
     background: linear-gradient(
       180deg,
-      rgba(46, 52, 66, var(--island-a-top, 0.20)),
-      rgba(32, 38, 50, var(--island-a-bot, 0.14))
+      rgba(48, 55, 70, var(--island-a-top, 0.35)),
+      rgba(32, 38, 50, var(--island-a-bot, 0.25))
     );
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.34),
@@ -88,9 +89,9 @@ html, body {
 }
 
 .island-surface.collapsed {
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
+  width: var(--island-pill-w, 268px);
+  height: var(--island-pill-h, 30px);
+  border-radius: 15px;
   cursor: pointer;
 }
 
@@ -99,9 +100,35 @@ html, body {
 }
 
 .island-surface.expanded {
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
+  width: var(--island-exp-w, 384px);
+  height: var(--island-exp-h, 196px);
+  border-radius: 22px;
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.58);
+  transition:
+    width 280ms cubic-bezier(.22, 1.08, .36, 1),
+    height 280ms cubic-bezier(.22, 1.08, .36, 1),
+    border-radius 260ms cubic-bezier(.22, 1, .36, 1),
+    box-shadow 240ms ease;
+}
+
+:root[data-theme="dark"] .island-surface.expanded {
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .island-surface.expanded {
+    box-shadow:
+      0 14px 34px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.36),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.20);
+  }
 }
 
 /* 轻度文字保护光晕 */
@@ -221,9 +248,9 @@ html, body {
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.44);
-  box-shadow: inset 0 0 0 1px rgba(22, 33, 48, 0.11);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.62);
 }
 
 :root[data-theme="dark"] .island-input-box {
@@ -297,7 +324,7 @@ html, body {
   align-items: center;
   gap: 10px;
   padding: 0 8px;
-  border-radius: 9px;
+  border-radius: 11px;
   font-size: 13.5px;
   cursor: default;
 }

@@ -59,9 +59,9 @@ pub enum ThemePref {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum BackdropKind {
-    #[default]
     Acrylic,
     Mica,
+    #[default]
     None,
 }
 
@@ -104,9 +104,9 @@ impl Default for IslandSettings {
             collapsed_height: 30,
             expanded_width: 384,
             expanded_max_height_ratio: 0.65,
-            glass_alpha: 0.52,
-            glass_veil_alpha: 0.16,
-            backdrop: BackdropKind::Acrylic,
+            glass_alpha: 0.46,
+            glass_veil_alpha: 0.14,
+            backdrop: BackdropKind::None,
             hide_on_fullscreen: true,
         }
     }
@@ -354,8 +354,8 @@ mod tests {
         assert_eq!(s.island.collapsed_width, 268);
         assert_eq!(s.island.collapsed_height, 30);
         assert_eq!(s.island.expanded_width, 384);
-        assert!((s.island.glass_alpha - 0.52).abs() < 1e-9);
-        assert!((s.island.glass_veil_alpha - 0.16).abs() < 1e-9);
+        assert!((s.island.glass_alpha - 0.46).abs() < 1e-9);
+        assert!((s.island.glass_veil_alpha - 0.14).abs() < 1e-9);
         assert_eq!(s.main_window.width, 420);
         assert_eq!(s.main_window.height, 760);
     }
@@ -421,7 +421,7 @@ mod tests {
         let decoded = LocalSettings::from_toml_str(&encoded).unwrap();
         assert_eq!(decoded, s);
         assert_eq!(decoded.effective_web_url(), Some("http://127.0.0.1:5173"));
-        assert!((decoded.effective_veil_alpha(false) - 0.16).abs() < 1e-9);
-        assert!((decoded.effective_veil_alpha(true) - 0.072).abs() < 1e-9);
+        assert!((decoded.effective_veil_alpha(false) - 0.14).abs() < 1e-9);
+        assert!((decoded.effective_veil_alpha(true) - 0.063).abs() < 1e-9);
     }
 }

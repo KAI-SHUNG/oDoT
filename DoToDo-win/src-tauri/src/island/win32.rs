@@ -11,7 +11,7 @@ mod imp {
     use windows_sys::Win32::Graphics::Dwm::{
         DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
         DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -162,7 +162,12 @@ mod imp {
         }
         let ptr = hwnd as HWND;
         let dark_val: i32 = if dark_mode { 1 } else { 0 };
-        let corner_pref: i32 = DWMWCP_ROUND;
+        let corner_pref: i32 = match kind {
+            crate::settings::BackdropKind::None => DWMWCP_DONOTROUND,
+            crate::settings::BackdropKind::Acrylic | crate::settings::BackdropKind::Mica => {
+                DWMWCP_ROUND
+            }
+        };
         let border_color: u32 = DWMWA_COLOR_NONE;
         let backdrop_val: i32 = match kind {
             crate::settings::BackdropKind::Acrylic => DWMSBT_TRANSIENTWINDOW,

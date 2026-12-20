@@ -135,14 +135,15 @@ pub fn expanded_host_rect(
         .max(120.0) as u32;
 
     let width = (content_w + pad * 2).min(monitor.work_area.width);
-    let height = (max_h + pad * 2).min(monitor.work_area.height);
+    let height = (max_h + pad).min(monitor.work_area.height);
 
     let min_x = monitor.work_area.x;
     let max_x = (monitor.work_area.right() - width as i32).max(min_x);
     let x = (pill_center_x - (width as i32) / 2).clamp(min_x, max_x);
 
-    // Keep the top edge aligned so the pill morphs seamlessly downward from its exact top position.
-    let y = (pill.y - pad as i32).max(monitor.work_area.y);
+    // Keep the top edge locked to `pill.y` so the capsule morphs downward with zero vertical jump
+    // while `pad` provides left/right/bottom breathing room for soft translucent drop shadows.
+    let y = pill.y.max(monitor.work_area.y);
     let clamped_h = height.min((monitor.work_area.bottom() - y).max(1) as u32);
 
     Rect {

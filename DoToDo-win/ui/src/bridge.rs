@@ -209,19 +209,19 @@ pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
         let a = settings.island.glass_alpha.clamp(0.32, 0.76);
         let dark = settings.theme == "dark"
             || (settings.theme == "system" && prefers_dark(&win));
-        // Keep Win11 native Transient Acrylic translucent while lifting the frosted glass base
-        // brighter and cleaner; `--glass-veil` adds the extra white color-isolating layer.
+        // Bright, airy, extra-translucent glass tuned for custom large-radius Dynamic Island
+        // (15px capsule <-> 22px rounded rectangle) with white veil color isolation.
         let (a_top, a_bot, veil) = if dark {
             (
-                (a * 0.34).clamp(0.12, 0.30),
-                (a * 0.22).clamp(0.08, 0.20),
-                (settings.island.glass_veil_alpha * 0.70).clamp(0.06, 0.24),
+                (a * 0.76).clamp(0.24, 0.56),
+                (a * 0.56).clamp(0.16, 0.42),
+                (settings.island.glass_veil_alpha * 0.55).clamp(0.04, 0.16),
             )
         } else {
             (
-                (a * 0.72).clamp(0.24, 0.58),
-                (a * 0.54).clamp(0.18, 0.44),
-                (settings.island.glass_veil_alpha + 0.08).clamp(0.08, 0.36),
+                (a * 0.74).clamp(0.22, 0.56),
+                (a * 0.48).clamp(0.14, 0.38),
+                settings.island.glass_veil_alpha.clamp(0.06, 0.28),
             )
         };
         let _ = style.set_property("--island-a-top", &format!("{a_top:.3}"));

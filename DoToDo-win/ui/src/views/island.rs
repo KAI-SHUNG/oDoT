@@ -71,11 +71,12 @@ pub fn IslandView() -> impl IntoView {
             set_locked.set(s.island.position_locked);
         });
         bridge::listen_event::<serde_json::Value>("island://expand", move |_| {
-            set_expanded.set(true);
             set_editing_id.set(None);
             set_focus_zone.set(FocusZone::Input);
             set_selected_idx.set(None);
-            set_timeout_ms(16, || {
+            sync_island_expanded_height();
+            set_timeout_ms(16, move || {
+                set_expanded.set(true);
                 sync_island_expanded_height();
                 focus_input_by_id("island-quick-input", false);
             });
@@ -159,7 +160,14 @@ pub fn IslandView() -> impl IntoView {
     };
 
     view! {
-        <div class=move || if expanded.get() { "island-host is-expanded" } else { "island-host" }>
+        <div
+            class=move || if expanded.get() { "island-host is-expanded" } else { "island-host" }
+            on:click=move |_| {
+                if expanded.get_untracked() {
+                    spawn_local(bridge::island_blur());
+                }
+            }
+        >
             <div
                 id="island-surface"
                 tabindex="-1"
@@ -171,7 +179,8 @@ pub fn IslandView() -> impl IntoView {
                     )
                 }
                 on:keydown=on_keydown
-                on:click=move |_| {
+                on:click=move |ev: web_sys::MouseEvent| {
+                    ev.stop_propagation();
                     if !expanded.get_untracked() {
                         spawn_local(bridge::island_expand());
                     }
