@@ -122,8 +122,8 @@ pub struct MainWindowSettings {
 impl Default for MainWindowSettings {
     fn default() -> Self {
         Self {
-            width: 380,
-            height: 520,
+            width: 390,
+            height: 560,
         }
     }
 }
@@ -356,8 +356,8 @@ mod tests {
         assert_eq!(s.island.expanded_width, 384);
         assert!((s.island.glass_alpha - 0.46).abs() < 1e-9);
         assert!((s.island.glass_veil_alpha - 0.14).abs() < 1e-9);
-        assert_eq!(s.main_window.width, 380);
-        assert_eq!(s.main_window.height, 520);
+        assert_eq!(s.main_window.width, 390);
+        assert_eq!(s.main_window.height, 560);
     }
 
     #[test]

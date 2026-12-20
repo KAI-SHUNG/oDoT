@@ -151,7 +151,7 @@ fn create_main_window<R: Runtime>(
 fn apply_main_opacity<R: Runtime>(win: &tauri::WebviewWindow<R>) {
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
-        crate::island::win32::set_window_opacity(hwnd.0 as isize, 0.91);
+        crate::island::win32::set_window_opacity(hwnd.0 as isize, 0.955);
     }
     #[cfg(not(windows))]
     let _ = win;
