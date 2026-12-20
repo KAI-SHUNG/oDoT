@@ -12,6 +12,7 @@ secret.key
 
 # Web / Tauri build outputs
 dist/
+**/src-tauri/gen/
 
 # OS / IDE
 .DS_Store

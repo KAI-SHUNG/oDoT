@@ -1,0 +1,85 @@
+use crate::core::error::IpcError;
+use crate::island::collect_monitors;
+use crate::island::geometry::{select_monitor, snap_offset_x};
+use crate::island::state_machine::IslandInput;
+use crate::state::AppState;
+use crate::windows::{open_main_settings, toggle_main_window};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+#[derive(Debug, Deserialize)]
+pub struct DragEndArgs {
+    pub offset_x: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DragEndResult {
+    pub offset_x: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComposingArgs {
+    pub composing: bool,
+}
+
+#[tauri::command]
+pub fn island_expand(app: AppHandle, state: State<'_, AppState>) {
+    let cfg = state.settings().island;
+    state.island().dispatch(&app, &cfg, IslandInput::PillClicked);
+}
+
+#[tauri::command]
+pub fn island_collapse(app: AppHandle, state: State<'_, AppState>) {
+    let cfg = state.settings().island;
+    state.island().dispatch(&app, &cfg, IslandInput::Escape);
+}
+
+#[tauri::command]
+pub fn island_collapsed(app: AppHandle, state: State<'_, AppState>) {
+    let cfg = state.settings().island;
+    state
+        .island()
+        .dispatch(&app, &cfg, IslandInput::CollapseAnimationFinished);
+}
+
+#[tauri::command]
+pub fn island_set_composing(state: State<'_, AppState>, args: ComposingArgs) {
+    state.set_ime_composing(args.composing);
+}
+
+#[tauri::command]
+pub fn island_drag_end(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: DragEndArgs,
+) -> Result<DragEndResult, IpcError> {
+    let mut settings = state.settings();
+    if settings.island.position_locked {
+        return Ok(DragEndResult {
+            offset_x: settings.island.offset_x,
+        });
+    }
+    let monitors = collect_monitors(&app);
+    let work_w_logical = select_monitor(&monitors, &settings.island.monitor, None)
+        .map(|m| ((m.work_area.width as f64) / m.scale_factor.max(0.5)).round() as u32)
+        .unwrap_or(1920);
+    let snapped = snap_offset_x(
+        args.offset_x,
+        work_w_logical,
+        settings.island.collapsed_width,
+    );
+    settings.island.offset_x = snapped;
+    let saved = state.update_settings(settings).map_err(IpcError::from)?;
+    state.island().reposition_collapsed(&app, &saved.island);
+    Ok(DragEndResult { offset_x: snapped })
+}
+
+#[tauri::command]
+pub fn main_toggle(app: AppHandle) {
+    toggle_main_window(&app);
+}
+
+#[tauri::command]
+pub fn main_open_settings(app: AppHandle) {
+    open_main_settings(&app);
+}

@@ -230,7 +230,7 @@ sequenceDiagram
 | `item_move` | `{ id, after_id?, before_id? }` | `Item` |
 | `history_undo` / `history_redo` | — | `{ applied, summary }` |
 | `local_settings_get` / `local_settings_set` | `LocalSettings` | — |
-| `hotkey_record_test` | `{ accelerator }` | `Result<()>`（尝试注册以检测冲突） |
+| `hotkey_record_test` | `{ accelerator, for_action? }` | `Result<{ normalized }>`（校验语法、本应用内自冲突、系统级热键冲突检测） |
 | `island_expand` / `island_collapse` | — | 展开或触发灵动岛收折 |
 | `island_collapsed` | — | 前端收折动画结束回调（核心缩回胶囊宿主窗口并归还焦点） |
 | `island_drag_end` | `{ offset_x }` | 吸附后的 `{ offset_x }`（核心 `geometry.rs` 计算） |
@@ -251,7 +251,8 @@ sequenceDiagram
 `%APPDATA%\DoToDo\settings.toml`（不含任何密钥）：
 
 ```toml
-server_url = "https://api.todo.example.com"
+server_url = "https://api.todo.example.com"   # 可配置域名/IP 及自定义端口，如 http://127.0.0.1:8080
+web_base_url = "https://todo.example.com"     # 可选，留空则回退 server_url
 device_name = "WORK-PC"
 theme = "system"              # system | light | dark
 

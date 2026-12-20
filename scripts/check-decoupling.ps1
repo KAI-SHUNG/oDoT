@@ -126,6 +126,18 @@ if (Test-Path $winViewsDir) {
     }
 }
 
+$winCoreDir = Join-Path $RootDir "DoToDo-win\src-tauri\src\core"
+if (Test-Path $winCoreDir) {
+    $coreFiles = Get-ChildItem $winCoreDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "win-core-boundary" "tauri::|tauri_plugin_" $coreFiles
+}
+
+$winCommandsDir = Join-Path $RootDir "DoToDo-win\src-tauri\src\commands"
+if (Test-Path $winCommandsDir) {
+    $cmdFiles = Get-ChildItem $winCommandsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|dotodo_client::" $cmdFiles
+}
+
 if ($script:Failed) {
     Write-Host "Decoupling check FAILED."
     exit 1

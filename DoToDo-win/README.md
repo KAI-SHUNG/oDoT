@@ -7,8 +7,8 @@ Windows 端独立工作区：**顶部灵动岛润毛玻璃微胶囊 + 托盘静�
 
 - [x] **F1 · 共享视图逻辑下沉**：将 `is_event_ended` / `today_active_items` / `tomorrow_active_items` / `all_open_items` / `done_items_desc` / `trash_items_desc` 与 `today_tomorrow_summary` 下沉至 `dotodo-protocol::views`，Web 端改为复用共享实现。
 - [x] **F2 · 独立工作区骨架 + 核心纯逻辑层**：`DoToDo-win` 独立工作区、`settings.rs`、`island/state_machine.rs`、`island/geometry.rs`、`core/history.rs`、`ui/src/keymap.rs` 及全套单元测试，并补齐 `scripts/check-decoupling.*` 对 Win 端的分层边界检查。
-- [ ] **F3 · 网络、凭据、增量同步与本地 SQLite 缓存**：`core/api.rs`、`core/credential.rs`、`core/store.rs`、`core/cache.rs`、`core/sync.rs`、`core/sse.rs`。
-- [ ] **F4 · Tauri 2 应用壳、静默托盘与全局快捷键**：`island`/`main` 双窗口、`tray.rs`、`hotkeys.rs`（`Win+/`、`Win+Shift+/`）、`capabilities` 与 `commands/*`。
+- [x] **F3 · 网络、凭据、增量同步与本地 SQLite 缓存**：`core/api.rs`、`core/credential.rs`、`core/store.rs`、`core/cache.rs`、`core/sync.rs`、`core/sse.rs`（支持含端口的可配置 `server_url` 与按 origin 隔离缓存/凭据）。
+- [x] **F4 · Tauri 2 应用壳、静默托盘与全局快捷键**：`island`/`main` 双窗口、`tray.rs`、`hotkeys.rs`（可配置 `Win+/`、`Win+Shift+/`，含自冲突与系统冲突检测及失败自动回滚）、`capabilities`、`state.rs` 与 `commands/*`。
 - [ ] **F5 · Win32 灵动岛原生控制与润毛玻璃特效**：焦点捕获/归还、失焦收折、`window-vibrancy`、全屏检测、`island/mod.rs`。
 - [ ] **F6 · 顶部灵动岛前端视图与弹性形变动画**：`ui/src/bridge.rs`、`backend.rs`、`views/island.rs`、`styles/island.css`。
 - [ ] **F7 · 托盘静默主体前端（参考手机端）**：`views/main/{home,list,item_form,login}.rs`、`styles/main.css`。

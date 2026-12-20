@@ -111,6 +111,16 @@ if [ -d "$ROOT_DIR/DoToDo-win/ui/src/views" ]; then
   done
 fi
 
+if [ -d "$ROOT_DIR/DoToDo-win/src-tauri/src/core" ]; then
+  mapfile -t WIN_CORE < <(find "$ROOT_DIR/DoToDo-win/src-tauri/src/core" -name "*.rs")
+  check_forbidden "win-core-boundary" "tauri::|tauri_plugin_" "${WIN_CORE[@]}"
+fi
+
+if [ -d "$ROOT_DIR/DoToDo-win/src-tauri/src/commands" ]; then
+  mapfile -t WIN_CMDS < <(find "$ROOT_DIR/DoToDo-win/src-tauri/src/commands" -name "*.rs")
+  check_forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|dotodo_client::" "${WIN_CMDS[@]}"
+fi
+
 if [ "$FAILED" -ne 0 ]; then
   echo "Decoupling check FAILED."
   exit 1
