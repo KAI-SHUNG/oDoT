@@ -154,6 +154,26 @@ pub fn expanded_host_rect(
     }
 }
 
+/// Collapsed host rectangle for pure-transparent CSS mode (`BackdropKind::None`):
+/// keeps the EXACT same `x`, `y`, and `width` as `expanded_host_rect` while clamping `height`
+/// to the collapsed pill height, so expanding/collapsing NEVER shifts the HWND horizontally
+/// (eliminating 1-frame WebView2 left/right layout jitter). Transparent side margins pass
+/// clicks through via `WS_EX_TRANSPARENT`.
+pub fn collapsed_host_rect(
+    monitor: &MonitorInfo,
+    settings: &IslandSettings,
+    shadow_pad_logical: u32,
+) -> Rect {
+    let pill = collapsed_pill_rect(monitor, settings);
+    let exp = expanded_host_rect(monitor, settings, shadow_pad_logical);
+    Rect {
+        x: exp.x,
+        y: pill.y,
+        width: exp.width,
+        height: pill.height,
+    }
+}
+
 /// Smooth quartic ease-out curve (`0.0..=1.0 -> 0.0..=1.0`), fast initial response with silky settle.
 pub fn ease_out_quart(t: f64) -> f64 {
     let clamped = t.clamp(0.0, 1.0);
@@ -240,11 +260,16 @@ mod tests {
         let m = mon("DISPLAY1", true, 64, 48, 1856, 1032, 1.0);
         let pill = collapsed_pill_rect(&m, &settings);
         let host = expanded_host_rect(&m, &settings, 24);
+        let collapsed_host = collapsed_host_rect(&m, &settings, 24);
         assert!(host.x >= m.work_area.x);
         assert!(host.right() <= m.work_area.right());
         assert!(host.y >= m.work_area.y);
         assert!(host.bottom() <= m.work_area.bottom());
         assert!(pill.right() <= m.work_area.right());
+        assert_eq!(collapsed_host.x, host.x);
+        assert_eq!(collapsed_host.width, host.width);
+        assert_eq!(collapsed_host.y, pill.y);
+        assert_eq!(collapsed_host.height, pill.height);
     }
 
     #[test]

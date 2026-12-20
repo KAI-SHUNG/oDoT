@@ -24,7 +24,8 @@ mod imp {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
         GetWindowRect, IsWindow, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TRANSPARENT,
     };
 
     pub fn capture_foreground_window(exclude_hwnd: Option<isize>) -> Option<isize> {
@@ -123,6 +124,24 @@ mod imp {
             } else {
                 ex & !(WS_EX_NOACTIVATE as isize)
             };
+            if next != ex {
+                let _ = SetWindowLongPtrW(ptr, GWL_EXSTYLE, next);
+            }
+        }
+    }
+
+    /// Toggle click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED`) without `SWP_FRAMECHANGED` so
+    /// transparent side strips around the collapsed pill pass mouse events straight through.
+    pub fn set_window_click_through(hwnd: isize, click_through: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        let ptr = hwnd as HWND;
+        let mask = (WS_EX_TRANSPARENT | WS_EX_LAYERED) as isize;
+        // SAFETY: updating extended style on a window owned by this process.
+        unsafe {
+            let ex = GetWindowLongPtrW(ptr, GWL_EXSTYLE);
+            let next = if click_through { ex | mask } else { ex & !mask };
             if next != ex {
                 let _ = SetWindowLongPtrW(ptr, GWL_EXSTYLE, next);
             }
@@ -290,6 +309,7 @@ mod imp {
     }
     pub fn set_window_rect_atomic(_hwnd: isize, _x: i32, _y: i32, _width: u32, _height: u32) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
+    pub fn set_window_click_through(_hwnd: isize, _click_through: bool) {}
     pub fn is_system_dark_mode() -> bool {
         false
     }
@@ -301,6 +321,6 @@ mod imp {
 
 pub use imp::{
     apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
-    get_window_rect, is_system_dark_mode, restore_foreground_window, set_window_no_activate,
-    set_window_rect_atomic,
+    get_window_rect, is_system_dark_mode, restore_foreground_window, set_window_click_through,
+    set_window_no_activate, set_window_rect_atomic,
 };

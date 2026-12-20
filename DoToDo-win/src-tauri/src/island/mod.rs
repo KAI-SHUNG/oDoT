@@ -5,8 +5,8 @@ pub mod watcher;
 pub mod win32;
 
 use crate::island::geometry::{
-    MonitorInfo, Rect, collapsed_pill_rect, ease_out_quart, expanded_host_rect, lerp_rect,
-    select_monitor,
+    MonitorInfo, Rect, collapsed_host_rect, collapsed_pill_rect, ease_out_quart,
+    expanded_host_rect, lerp_rect, select_monitor,
 };
 use crate::island::state_machine::{IslandConfig, IslandEffect, IslandInput, IslandState, step};
 use crate::settings::{BackdropKind, IslandSettings, LocalSettings};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
 
 pub const ISLAND_WINDOW_LABEL: &str = "island";
-const CSS_SHADOW_PAD_LOGICAL: u32 = 16;
+pub const CSS_SHADOW_PAD_LOGICAL: u32 = 16;
 const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
 const EXPAND_ANIM_MS: u64 = 200;
 const COLLAPSE_ANIM_MS: u64 = 230;
@@ -185,6 +185,7 @@ fn apply_effects_on_ui_thread<R: Runtime>(
             }
             IslandEffect::ExpandHostWindow => {
                 if let Some(hwnd) = own_hwnd {
+                    win32::set_window_click_through(hwnd, false);
                     win32::set_window_no_activate(hwnd, false);
                 }
                 if !win.is_visible().unwrap_or(true) {
@@ -475,9 +476,24 @@ fn compute_rect<R: Runtime>(
             rect.height = desired_phys.min(rect.height);
         }
         Some(rect)
+    } else if settings.backdrop == BackdropKind::None {
+        // Keep identical x & width as expanded host to eliminate 1-frame left/right twitch.
+        Some(collapsed_host_rect(monitor, settings, CSS_SHADOW_PAD_LOGICAL))
     } else {
         Some(collapsed_pill_rect(monitor, settings))
     }
+}
+
+/// Exact physical-pixel hit-test rect of the visible collapsed pill (`268 x 30`), used by the
+/// watcher to keep transparent side margins click-through while the pill itself stays clickable.
+pub fn collapsed_pill_hit_rect<R: Runtime>(
+    app: &AppHandle<R>,
+    settings: &IslandSettings,
+) -> Option<Rect> {
+    let monitors = collect_monitors(app);
+    let cursor = win32::cursor_pos();
+    let monitor = select_monitor(&monitors, &settings.monitor, cursor)?;
+    Some(collapsed_pill_rect(monitor, settings))
 }
 
 fn apply_window_rect<R: Runtime>(app: &AppHandle<R>, rect: Rect) {
