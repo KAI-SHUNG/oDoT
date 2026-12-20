@@ -42,6 +42,23 @@ pub fn island_collapsed(app: AppHandle, state: State<'_, AppState>) {
         .dispatch(&app, &cfg, IslandInput::CollapseAnimationFinished);
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ExpandedHeightArgs {
+    pub height: u32,
+}
+
+#[tauri::command]
+pub fn island_set_expanded_height(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: ExpandedHeightArgs,
+) {
+    let cfg = state.settings().island;
+    state
+        .island()
+        .sync_expanded_height(&app, &cfg, args.height);
+}
+
 #[tauri::command]
 pub fn island_set_composing(state: State<'_, AppState>, args: ComposingArgs) {
     state.set_ime_composing(args.composing);

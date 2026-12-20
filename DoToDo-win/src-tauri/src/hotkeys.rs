@@ -261,6 +261,41 @@ impl HotkeyManager {
         })
     }
 
+    /// Startup best-effort registration: registers each configured action independently so a
+    /// conflict on one shortcut never disables the other shortcut on app launch.
+    pub fn apply_startup(&mut self, settings: &HotkeySettings) -> Vec<CoreError> {
+        let mut errors = Vec::new();
+        for (action, raw) in [
+            (HotkeyAction::IslandToggle, settings.island_toggle.as_str()),
+            (HotkeyAction::MainToggle, settings.main_toggle.as_str()),
+        ] {
+            if raw.trim().is_empty() {
+                continue;
+            }
+            match parse_accelerator(raw) {
+                Ok((sc, normalized)) => {
+                    if self.active.values().any(|(existing, _)| *existing == sc) {
+                        errors.push(CoreError::HotkeyConflict(format!(
+                            "启动跳过「{normalized}」：与另一项重复"
+                        )));
+                        continue;
+                    }
+                    match self.registrar.register(sc, action) {
+                        Ok(()) => {
+                            self.active.insert(action, (sc, normalized));
+                        }
+                        Err(reason) => errors.push(CoreError::HotkeyConflict(format!(
+                            "启动注册「{normalized}」（{}）失败：{reason}",
+                            action.label()
+                        ))),
+                    }
+                }
+                Err(err) => errors.push(err),
+            }
+        }
+        errors
+    }
+
     pub fn current_bindings(&self) -> HashMap<HotkeyAction, String> {
         self.active
             .iter()
@@ -312,17 +347,26 @@ impl<R: Runtime> TauriHotkeyRegistrar<R> {
 impl<R: Runtime> HotkeyRegistrar for TauriHotkeyRegistrar<R> {
     fn register(&self, shortcut: Shortcut, action: HotkeyAction) -> Result<(), String> {
         let cb = self.on_trigger.clone();
-        self.app
+        match self
+            .app
             .global_shortcut()
             .on_shortcut(shortcut, move |_app, _sc, event| {
                 if event.state == ShortcutState::Pressed {
                     cb(action);
                 }
-            })
-            .map_err(|e| e.to_string())
+            }) {
+            Ok(()) => Ok(()),
+            Err(err) if crate::win_hotkey_hook::can_handle(shortcut) => {
+                // Windows IME reserves `Win+/` in `RegisterHotKey`; fall back to WH_KEYBOARD_LL.
+                crate::win_hotkey_hook::register(shortcut, action, self.on_trigger.clone())
+                    .map_err(|hook_err| format!("{err}; fallback: {hook_err}"))
+            }
+            Err(err) => Err(err.to_string()),
+        }
     }
 
     fn unregister(&self, shortcut: Shortcut) -> Result<(), String> {
+        crate::win_hotkey_hook::unregister(shortcut);
         self.app
             .global_shortcut()
             .unregister(shortcut)
@@ -331,9 +375,14 @@ impl<R: Runtime> HotkeyRegistrar for TauriHotkeyRegistrar<R> {
 
     fn probe(&self, shortcut: Shortcut) -> Result<(), String> {
         let gs = self.app.global_shortcut();
-        gs.register(shortcut).map_err(|e| e.to_string())?;
-        let _ = gs.unregister(shortcut);
-        Ok(())
+        match gs.register(shortcut) {
+            Ok(()) => {
+                let _ = gs.unregister(shortcut);
+                Ok(())
+            }
+            Err(_) if crate::win_hotkey_hook::can_handle(shortcut) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        }
     }
 }
 

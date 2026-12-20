@@ -5,8 +5,12 @@
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DwmSetWindowAttribute,
+    };
     use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+        MonitorFromWindow, SetWindowRgn,
     };
     use windows_sys::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
@@ -80,6 +84,40 @@ mod imp {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
             }
+        }
+    }
+
+    /// Clip the Win32 HWND (and its DWM blur backdrop) to an exact rounded pill / rounded rectangle.
+    /// `SetWindowRgn` takes ownership of the HRGN on success, so we do not call `DeleteObject`.
+    pub fn set_rounded_window_region(hwnd: isize, width: u32, height: u32, radius: u32) {
+        if hwnd == 0 || width == 0 || height == 0 {
+            return;
+        }
+        let ptr = hwnd as HWND;
+        let diam = (radius * 2).min(width).min(height) as i32;
+        // SAFETY: creating a GDI region and handing ownership to the window we own.
+        unsafe {
+            let rgn = CreateRoundRectRgn(0, 0, (width + 1) as i32, (height + 1) as i32, diam, diam);
+            if !rgn.is_null() {
+                let _ = SetWindowRgn(ptr, rgn, 1);
+            }
+        }
+    }
+
+    /// Hide Windows 11's default 1px rectangular DWM border on borderless glass windows.
+    pub fn disable_dwm_border(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        let color: u32 = DWMWA_COLOR_NONE;
+        // SAFETY: passing valid u32 pointer for `DWMWA_BORDER_COLOR`.
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd as HWND,
+                DWMWA_BORDER_COLOR as u32,
+                (&color as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
         }
     }
 
@@ -171,12 +209,16 @@ mod imp {
 
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
 
+    pub fn set_rounded_window_region(_hwnd: isize, _width: u32, _height: u32, _radius: u32) {}
+
+    pub fn disable_dwm_border(_hwnd: isize) {}
+
     pub fn foreground_is_fullscreen(_exclude_hwnd: Option<isize>) -> bool {
         false
     }
 }
 
 pub use imp::{
-    capture_foreground_window, cursor_pos, foreground_is_fullscreen, restore_foreground_window,
-    set_window_no_activate,
+    capture_foreground_window, cursor_pos, disable_dwm_border, foreground_is_fullscreen,
+    restore_foreground_window, set_rounded_window_region, set_window_no_activate,
 };

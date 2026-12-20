@@ -69,23 +69,24 @@ pub fn focus_element_by_id(id: &str) {
     }
 }
 
-/// Measure rendered height of the expanded island content container and write `--island-exp-h`.
-pub fn sync_expanded_height(content_id: &str, surface_id: &str) {
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let (Some(content), Some(surface)) = (
-        doc.get_element_by_id(content_id),
-        doc.get_element_by_id(surface_id),
-    ) else {
-        return;
-    };
-    let h = content.scroll_height().clamp(112, 540);
+/// Measure expanded island content height, update CSS `--island-exp-h`, and notify Rust core
+/// so the native Win32 rounded clip region hugs the exact card height.
+pub fn sync_island_expanded_height() {
+    if let Some(h) = sync_expanded_height("island-exp-inner", "island-surface") {
+        wasm_bindgen_futures::spawn_local(crate::bridge::island_set_expanded_height(h));
+    }
+}
+pub fn sync_expanded_height(content_id: &str, surface_id: &str) -> Option<u32> {
+    let doc = web_sys::window().and_then(|w| w.document())?;
+    let content = doc.get_element_by_id(content_id)?;
+    let surface = doc.get_element_by_id(surface_id)?;
+    let h = content.scroll_height().clamp(112, 540) as u32;
     if let Ok(html) = surface.dyn_into::<web_sys::HtmlElement>() {
         let _ = html
             .style()
             .set_property("--island-exp-h", &format!("{h}px"));
     }
+    Some(h)
 }
 
 /// Schedule a one-shot timer in milliseconds (used for collapse fallback & toast dismissal).

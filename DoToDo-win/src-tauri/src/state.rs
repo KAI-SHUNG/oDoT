@@ -493,11 +493,10 @@ impl AppState {
         Ok(next)
     }
 
-    /// Initial registration of configured global hotkeys during app startup.
-    pub fn register_initial_hotkeys(&self) -> Result<(), CoreError> {
+    /// Initial best-effort registration of configured global hotkeys during app startup.
+    pub fn register_initial_hotkeys(&self) -> Vec<CoreError> {
         let hotkeys = self.settings().hotkeys;
-        let _ = self.hotkeys.lock().unwrap().apply(&hotkeys)?;
-        Ok(())
+        self.hotkeys.lock().unwrap().apply_startup(&hotkeys)
     }
 
     fn commit_item_change(&self, item: Item, history: Option<HistoryEntry>) {
@@ -724,7 +723,7 @@ mod tests {
             Arc::new(Notify::new()),
             shutdown_tx,
         );
-        state.register_initial_hotkeys().unwrap();
+        assert!(state.register_initial_hotkeys().is_empty());
 
         // Update configurable server URL with custom port.
         let mut s = state.settings();

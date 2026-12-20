@@ -5,6 +5,7 @@ pub mod island;
 pub mod settings;
 pub mod state;
 pub mod tray;
+pub mod win_hotkey_hook;
 pub mod windows;
 
 use crate::core::api::HttpApiClient;
@@ -117,7 +118,7 @@ pub fn run() {
 
             create_app_windows(&handle, &initial_settings, !logged_in)?;
 
-            if let Err(err) = state.register_initial_hotkeys() {
+            for err in state.register_initial_hotkeys() {
                 tracing::warn!("initial global hotkey registration warning: {err}");
             }
 
@@ -175,6 +176,7 @@ pub fn run() {
             commands::island::island_expand,
             commands::island::island_collapse,
             commands::island::island_collapsed,
+            commands::island::island_set_expanded_height,
             commands::island::island_set_composing,
             commands::island::island_drag_end,
             commands::island::main_toggle,

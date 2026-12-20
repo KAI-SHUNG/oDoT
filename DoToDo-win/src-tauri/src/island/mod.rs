@@ -13,7 +13,10 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
 
 pub const ISLAND_WINDOW_LABEL: &str = "island";
-const SHADOW_PAD_LOGICAL: u32 = 24;
+const SHADOW_PAD_LOGICAL: u32 = 0;
+const PILL_RADIUS_LOGICAL: u32 = 15;
+const EXPANDED_RADIUS_LOGICAL: u32 = 22;
+const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
 
 /// Coordinates pure `state_machine` transitions + `geometry` calculations and applies resulting
 /// side effects (host resize, Win32 foreground focus capture/restore, vibrancy) to the `island` window.
@@ -60,8 +63,24 @@ impl IslandController {
 
     pub fn reposition_collapsed<R: Runtime>(&self, app: &AppHandle<R>, settings: &IslandSettings) {
         if self.current_state() == IslandState::Collapsed {
-            if let Some(rect) = compute_rect(app, settings, false) {
-                apply_window_rect(app, rect);
+            if let Some((rect, scale)) = compute_rect(app, settings, false, None) {
+                apply_window_rect(app, rect, scaled_radius(PILL_RADIUS_LOGICAL, scale));
+            }
+        }
+    }
+
+    /// Resize the expanded native window & rounded GDI clip region to tightly match measured content height.
+    pub fn sync_expanded_height<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        settings: &IslandSettings,
+        content_height_logical: u32,
+    ) {
+        if matches!(self.current_state(), IslandState::Expanded { .. }) {
+            if let Some((rect, scale)) =
+                compute_rect(app, settings, true, Some(content_height_logical))
+            {
+                apply_window_rect(app, rect, scaled_radius(EXPANDED_RADIUS_LOGICAL, scale));
             }
         }
     }
@@ -112,8 +131,10 @@ impl IslandController {
                     if let Some(hwnd) = own_hwnd {
                         win32::set_window_no_activate(hwnd, false);
                     }
-                    if let Some(rect) = compute_rect(app, settings, true) {
-                        apply_window_rect(app, rect);
+                    if let Some((rect, scale)) =
+                        compute_rect(app, settings, true, Some(DEFAULT_EXPANDED_HEIGHT_LOGICAL))
+                    {
+                        apply_window_rect(app, rect, scaled_radius(EXPANDED_RADIUS_LOGICAL, scale));
                     }
                     let _ = win.show();
                     let _ = win.set_focus();
@@ -125,8 +146,8 @@ impl IslandController {
                     let _ = app.emit_to(ISLAND_WINDOW_LABEL, "island://collapse", ());
                 }
                 IslandEffect::ShrinkHostToPill => {
-                    if let Some(rect) = compute_rect(app, settings, false) {
-                        apply_window_rect(app, rect);
+                    if let Some((rect, scale)) = compute_rect(app, settings, false, None) {
+                        apply_window_rect(app, rect, scaled_radius(PILL_RADIUS_LOGICAL, scale));
                     }
                     if let Some(hwnd) = own_hwnd {
                         win32::set_window_no_activate(hwnd, true);
@@ -175,24 +196,44 @@ pub fn collect_monitors<R: Runtime>(app: &AppHandle<R>) -> Vec<MonitorInfo> {
         .collect()
 }
 
+fn scaled_radius(logical: u32, scale: f64) -> u32 {
+    ((logical as f64) * scale.max(0.5)).round().max(1.0) as u32
+}
+
 fn compute_rect<R: Runtime>(
     app: &AppHandle<R>,
     settings: &IslandSettings,
     expanded: bool,
-) -> Option<Rect> {
+    height_logical: Option<u32>,
+) -> Option<(Rect, f64)> {
     let monitors = collect_monitors(app);
     let cursor = win32::cursor_pos();
     let monitor = select_monitor(&monitors, &settings.monitor, cursor)?;
+    let scale = monitor.scale_factor.max(0.5);
     if expanded {
-        Some(expanded_host_rect(monitor, settings, SHADOW_PAD_LOGICAL))
+        let mut rect = expanded_host_rect(monitor, settings, SHADOW_PAD_LOGICAL);
+        if let Some(h_log) = height_logical {
+            let desired_phys = ((h_log as f64) * scale).round().max(100.0) as u32;
+            rect.height = desired_phys.min(rect.height);
+        }
+        Some((rect, scale))
     } else {
-        Some(collapsed_pill_rect(monitor, settings))
+        Some((collapsed_pill_rect(monitor, settings), scale))
     }
 }
 
-fn apply_window_rect<R: Runtime>(app: &AppHandle<R>, rect: Rect) {
+fn apply_window_rect<R: Runtime>(app: &AppHandle<R>, rect: Rect, corner_radius_phys: u32) {
     if let Some(win) = app.get_webview_window(ISLAND_WINDOW_LABEL) {
         let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
+        #[cfg(windows)]
+        if let Ok(hwnd) = win.hwnd() {
+            win32::set_rounded_window_region(
+                hwnd.0 as isize,
+                rect.width,
+                rect.height,
+                corner_radius_phys,
+            );
+        }
     }
 }

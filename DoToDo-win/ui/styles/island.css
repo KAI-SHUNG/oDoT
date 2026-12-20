@@ -24,59 +24,52 @@ html, body {
 }
 
 .island-host.is-expanded {
-  padding-top: 24px;
+  padding-top: 0;
 }
 
-/* 很透很润的毛玻璃 + 灵动岛弹性形变 */
+/* 很透很润的毛玻璃 + 灵动岛弹性形变（底层由 Win32 live blur + CreateRoundRectRgn 负责） */
 .island-surface {
   position: relative;
   overflow: hidden;
-  backdrop-filter: blur(34px) saturate(1.9) brightness(1.04);
-  -webkit-backdrop-filter: blur(34px) saturate(1.9) brightness(1.04);
+  backdrop-filter: blur(28px) saturate(1.7);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7);
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, var(--island-a-top, 0.58)),
-    rgba(248, 251, 255, var(--island-a-bot, 0.44))
+    rgba(255, 255, 255, var(--island-a-top, 0.36)),
+    rgba(248, 251, 255, var(--island-a-bot, 0.24))
   );
   color: var(--glass-text-primary);
   box-shadow:
-    0 10px 28px rgba(15, 23, 42, 0.18),
-    0 1px 3px rgba(15, 23, 42, 0.10),
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.46);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.44);
   transition:
-    width 310ms cubic-bezier(.22, 1.12, .36, 1),
-    height 310ms cubic-bezier(.22, 1.12, .36, 1),
-    border-radius 280ms cubic-bezier(.22, 1, .36, 1),
-    box-shadow 240ms ease;
+    width 280ms cubic-bezier(.22, 1.12, .36, 1),
+    height 280ms cubic-bezier(.22, 1.12, .36, 1),
+    border-radius 260ms cubic-bezier(.22, 1, .36, 1);
   will-change: width, height, border-radius;
 }
 
 :root[data-theme="dark"] .island-surface {
   background: linear-gradient(
     180deg,
-    rgba(38, 44, 56, var(--island-a-top, 0.58)),
-    rgba(22, 26, 34, var(--island-a-bot, 0.44))
+    rgba(32, 38, 48, var(--island-a-top, 0.38)),
+    rgba(20, 24, 32, var(--island-a-bot, 0.26))
   );
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.44),
-    0 2px 6px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .island-surface {
     background: linear-gradient(
       180deg,
-      rgba(38, 44, 56, var(--island-a-top, 0.58)),
-      rgba(22, 26, 34, var(--island-a-bot, 0.44))
+      rgba(32, 38, 48, var(--island-a-top, 0.38)),
+      rgba(20, 24, 32, var(--island-a-bot, 0.26))
     );
     box-shadow:
-      0 14px 36px rgba(0, 0, 0, 0.44),
-      0 2px 6px rgba(0, 0, 0, 0.24),
-      inset 0 1px 0 rgba(255, 255, 255, 0.26),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+      inset 0 1px 0 rgba(255, 255, 255, 0.30),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   }
 }
 

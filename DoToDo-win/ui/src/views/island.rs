@@ -6,7 +6,7 @@ use crate::components::island_pill::IslandPill;
 use crate::island_actions::{IslandActionCtx, dispatch_island_intent};
 use crate::island_dom::{
     current_local_hm, focus_input_by_id, keyboard_event_to_chord, set_interval_ms, set_timeout_ms,
-    sync_expanded_height,
+    sync_island_expanded_height,
 };
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
@@ -84,7 +84,7 @@ pub fn IslandView() -> impl IntoView {
             set_focus_zone.set(FocusZone::Input);
             set_selected_idx.set(None);
             set_timeout_ms(16, || {
-                sync_expanded_height("island-exp-inner", "island-surface");
+                sync_island_expanded_height();
                 focus_input_by_id("island-quick-input", false);
             });
         });
@@ -114,7 +114,7 @@ pub fn IslandView() -> impl IntoView {
         let _ = vm.get();
         let _ = toast.get();
         if expanded.get() {
-            set_timeout_ms(0, || sync_expanded_height("island-exp-inner", "island-surface"));
+            set_timeout_ms(0, sync_island_expanded_height);
         }
     });
 

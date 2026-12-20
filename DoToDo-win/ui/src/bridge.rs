@@ -207,8 +207,9 @@ pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
     if let Ok(el) = root.dyn_into::<web_sys::HtmlElement>() {
         let style = el.style();
         let a = settings.island.glass_alpha.clamp(0.32, 0.76);
-        let a_top = (a + 0.06).min(0.84);
-        let a_bot = (a - 0.08).max(0.24);
+        // Live Windows DWM blur runs underneath, so keep CSS tint genuinely translucent & silky.
+        let a_top = (a * 0.68).clamp(0.20, 0.58);
+        let a_bot = (a * 0.46).clamp(0.12, 0.44);
         let dark = settings.theme == "dark"
             || (settings.theme == "system" && prefers_dark(&win));
         let veil = if dark {
@@ -400,6 +401,20 @@ pub async fn island_collapse() {
 
 pub async fn island_collapsed() {
     let _ = invoke_unit("island_collapsed", &Empty {}).await;
+}
+
+pub async fn island_set_expanded_height(height: u32) {
+    #[derive(Serialize)]
+    struct P {
+        height: u32,
+    }
+    let _ = invoke_unit(
+        "island_set_expanded_height",
+        &ArgsWrap {
+            args: P { height },
+        },
+    )
+    .await;
 }
 
 pub async fn island_set_composing(composing: bool) {
