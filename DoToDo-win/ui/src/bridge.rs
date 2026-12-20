@@ -209,24 +209,31 @@ pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
         let a = settings.island.glass_alpha.clamp(0.32, 0.76);
         let dark = settings.theme == "dark"
             || (settings.theme == "system" && prefers_dark(&win));
-        // Bright, airy, extra-translucent glass tuned for custom large-radius Dynamic Island
-        // (15px capsule <-> 22px rounded rectangle) with white veil color isolation.
-        let (a_top, a_bot, veil) = if dark {
+        // Collapsed pill stays ultra-translucent (~35-42%) to avoid blocking content;
+        // expanded island smoothly lifts opacity (~80-82%) for effortless reading over busy screens.
+        let (pill_a, exp_a, veil_pill, veil_exp) = if dark {
             (
-                (a * 0.76).clamp(0.24, 0.56),
-                (a * 0.56).clamp(0.16, 0.42),
-                (settings.island.glass_veil_alpha * 0.55).clamp(0.04, 0.16),
+                (a * 0.65).clamp(0.20, 0.50),
+                (a + 0.32).clamp(0.68, 0.90),
+                (settings.island.glass_veil_alpha * 0.50).clamp(0.04, 0.14),
+                (settings.island.glass_veil_alpha * 0.65).clamp(0.06, 0.18),
             )
         } else {
             (
-                (a * 0.74).clamp(0.22, 0.56),
-                (a * 0.48).clamp(0.14, 0.38),
+                (a * 0.52).clamp(0.16, 0.44),
+                (a + 0.28).clamp(0.64, 0.88),
                 settings.island.glass_veil_alpha.clamp(0.06, 0.28),
+                (settings.island.glass_veil_alpha + 0.08).clamp(0.14, 0.34),
             )
         };
-        let _ = style.set_property("--island-a-top", &format!("{a_top:.3}"));
-        let _ = style.set_property("--island-a-bot", &format!("{a_bot:.3}"));
-        let _ = style.set_property("--glass-veil", &format!("rgba(255, 255, 255, {veil:.3})"));
+        let _ = style.set_property("--island-pill-a", &format!("{pill_a:.3}"));
+        let _ = style.set_property("--island-exp-a", &format!("{exp_a:.3}"));
+        let _ = style.set_property("--glass-veil-a", &format!("{veil_pill:.3}"));
+        let _ = style.set_property("--glass-veil-exp-a", &format!("{veil_exp:.3}"));
+        let _ = style.set_property(
+            "--glass-veil",
+            &format!("rgba(255, 255, 255, {veil_pill:.3})"),
+        );
         let _ = style.set_property(
             "--island-pill-w",
             &format!("{}px", settings.island.collapsed_width),
