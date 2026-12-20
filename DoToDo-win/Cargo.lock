@@ -883,7 +883,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "window-vibrancy",
  "windows-sys 0.61.2",
 ]
 

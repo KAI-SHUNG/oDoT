@@ -207,9 +207,10 @@ pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
     if let Ok(el) = root.dyn_into::<web_sys::HtmlElement>() {
         let style = el.style();
         let a = settings.island.glass_alpha.clamp(0.32, 0.76);
-        // Live Windows DWM blur runs underneath, so keep CSS tint genuinely translucent & silky.
-        let a_top = (a * 0.68).clamp(0.20, 0.58);
-        let a_bot = (a * 0.46).clamp(0.12, 0.44);
+        // Win11 native Transient Acrylic runs directly underneath, so keep CSS tint ultra-light
+        // and let the white translucent veil (`--glass-veil`) gently isolate harsh background hues.
+        let a_top = (a * 0.36).clamp(0.10, 0.32);
+        let a_bot = (a * 0.22).clamp(0.05, 0.22);
         let dark = settings.theme == "dark"
             || (settings.theme == "system" && prefers_dark(&win));
         let veil = if dark {

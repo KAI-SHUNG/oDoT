@@ -47,19 +47,9 @@ fn create_island_window<R: Runtime>(
         let rect = collapsed_pill_rect(mon, &settings.island);
         let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
-        #[cfg(windows)]
-        if let Ok(hwnd) = win.hwnd() {
-            let radius = (15.0 * mon.scale_factor.max(0.5)).round() as u32;
-            crate::island::win32::set_rounded_window_region(
-                hwnd.0 as isize,
-                rect.width,
-                rect.height,
-                radius,
-            );
-        }
     }
 
-    // Apply silky frosted-glass backdrop and WS_EX_NOACTIVATE while collapsed.
+    // Strip caption styles, apply native Win11 rounded Transient Acrylic, and WS_EX_NOACTIVATE.
     crate::island::effects::apply_island_backdrop(&win, settings.island.backdrop, settings.theme);
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {

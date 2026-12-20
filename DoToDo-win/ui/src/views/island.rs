@@ -91,7 +91,7 @@ pub fn IslandView() -> impl IntoView {
         bridge::listen_event::<serde_json::Value>("island://collapse", move |_| {
             set_editing_id.set(None);
             set_expanded.set(false);
-            set_timeout_ms(340, move || {
+            set_timeout_ms(150, move || {
                 if !expanded.get_untracked() && !collapse_notified.get_untracked() {
                     set_collapse_notified.set(true);
                     spawn_local(bridge::island_collapsed());

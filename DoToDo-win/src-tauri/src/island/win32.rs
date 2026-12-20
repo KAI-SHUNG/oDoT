@@ -1,29 +1,35 @@
-//! Isolated Win32 helpers for foreground focus capture/restore, cursor lookup,
-//! `WS_EX_NOACTIVATE`, and fullscreen detection. Pure logic remains in `state_machine.rs`
-//! and `geometry.rs`; non-Windows targets fall back to safe no-ops.
+//! Isolated Win32 helpers for borderless popup styling, native Windows 11 DWM rounded
+//! Transient Acrylic backdrop, foreground focus capture/restore, cursor lookup,
+//! `WS_EX_NOACTIVATE`, and fullscreen detection.
 
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DwmSetWindowAttribute,
+        DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
+        DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+        DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateRoundRectRgn, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-        MonitorFromWindow, SetWindowRgn,
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_sys::Win32::UI::Controls::MARGINS;
     use windows_sys::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
         SHQueryUserNotificationState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-        GetWindowRect, IsWindow, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
+        GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
+        GetWindowLongPtrW, GetWindowRect, IsWindow, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+        WS_CAPTION, WS_EX_NOACTIVATE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
+        WS_THICKFRAME,
     };
 
     pub fn capture_foreground_window(exclude_hwnd: Option<isize>) -> Option<isize> {
-        // SAFETY: `GetForegroundWindow` is a read-only Win32 query returning an opaque HWND.
+        // SAFETY: read-only Win32 query.
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.is_null() {
             return None;
@@ -59,6 +65,35 @@ mod imp {
         }
     }
 
+    /// Strip caption/thickframe/system-menu styles so Windows can never paint a classic
+    /// titlebar or minimize/maximize/close buttons on the borderless Dynamic Island window.
+    pub fn make_borderless_popup(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        let ptr = hwnd as HWND;
+        // SAFETY: updating style on a window owned by this process.
+        unsafe {
+            let style = GetWindowLongPtrW(ptr, GWL_STYLE);
+            let forbidden =
+                (WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+                    as isize;
+            let next = (style & !forbidden) | (WS_POPUP as isize);
+            if next != style {
+                let _ = SetWindowLongPtrW(ptr, GWL_STYLE, next);
+                let _ = SetWindowPos(
+                    ptr,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
     pub fn set_window_no_activate(hwnd: isize, no_activate: bool) {
         if hwnd == 0 {
             return;
@@ -87,42 +122,86 @@ mod imp {
         }
     }
 
-    /// Clip the Win32 HWND (and its DWM blur backdrop) to an exact rounded pill / rounded rectangle.
-    /// `SetWindowRgn` takes ownership of the HRGN on success, so we do not call `DeleteObject`.
-    pub fn set_rounded_window_region(hwnd: isize, width: u32, height: u32, radius: u32) {
-        if hwnd == 0 || width == 0 || height == 0 {
-            return;
-        }
-        let ptr = hwnd as HWND;
-        let diam = (radius * 2).min(width).min(height) as i32;
-        // SAFETY: creating a GDI region and handing ownership to the window we own.
-        unsafe {
-            let rgn = CreateRoundRectRgn(0, 0, (width + 1) as i32, (height + 1) as i32, diam, diam);
-            if !rgn.is_null() {
-                let _ = SetWindowRgn(ptr, rgn, 1);
-            }
-        }
+    /// Read Windows 10/11 AppsUseLightTheme registry flag (`0` = Dark, `1` = Light).
+    pub fn is_system_dark_mode() -> bool {
+        let subkey: Vec<u16> =
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+                .encode_utf16()
+                .collect();
+        let value: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
+        let mut data: u32 = 1;
+        let mut size: u32 = std::mem::size_of::<u32>() as u32;
+        // SAFETY: read-only registry query with valid stack buffer.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut data as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        status == 0 && data == 0
     }
 
-    /// Hide Windows 11's default 1px rectangular DWM border on borderless glass windows.
-    pub fn disable_dwm_border(hwnd: isize) {
+    /// Apply native Windows 11 DWM rounded corners + System Backdrop (`DWMSBT_TRANSIENTWINDOW`
+    /// for always-translucent Acrylic that never turns solid grey when unfocused, or Mica/None).
+    /// Does NOT call `SetWindowRgn`, preserving full DWM DirectComposition transparency and
+    /// anti-aliased rounded corners with zero black triangles and zero legacy titlebar.
+    pub fn apply_win11_backdrop(hwnd: isize, kind: crate::settings::BackdropKind, dark_mode: bool) {
         if hwnd == 0 {
             return;
         }
-        let color: u32 = DWMWA_COLOR_NONE;
-        // SAFETY: passing valid u32 pointer for `DWMWA_BORDER_COLOR`.
+        let ptr = hwnd as HWND;
+        let margins = MARGINS {
+            cxLeftWidth: -1,
+            cxRightWidth: -1,
+            cyTopHeight: -1,
+            cyBottomHeight: -1,
+        };
+        let dark_val: i32 = if dark_mode { 1 } else { 0 };
+        let corner_pref: i32 = DWMWCP_ROUND;
+        let border_color: u32 = DWMWA_COLOR_NONE;
+        let backdrop_val: i32 = match kind {
+            crate::settings::BackdropKind::Acrylic => DWMSBT_TRANSIENTWINDOW,
+            crate::settings::BackdropKind::Mica => DWMSBT_MAINWINDOW,
+            crate::settings::BackdropKind::None => DWMSBT_NONE,
+        };
+        let _ = DWMSBT_AUTO;
+
+        // SAFETY: standard Win11 DWM attribute calls on a window owned by this process.
         unsafe {
+            let _ = DwmExtendFrameIntoClientArea(ptr, &margins);
             let _ = DwmSetWindowAttribute(
-                hwnd as HWND,
+                ptr,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&dark_val as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                ptr,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&corner_pref as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                ptr,
                 DWMWA_BORDER_COLOR as u32,
-                (&color as *const u32).cast(),
+                (&border_color as *const u32).cast(),
                 std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                ptr,
+                DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                (&backdrop_val as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
             );
         }
     }
 
     pub fn foreground_is_fullscreen(exclude_hwnd: Option<isize>) -> bool {
-        // 1. Shell notification state detects D3D exclusive fullscreen & presentation mode.
         let mut state: i32 = 0;
         // SAFETY: `state` is a valid out-pointer.
         let hr = unsafe { SHQueryUserNotificationState(&mut state) };
@@ -134,7 +213,6 @@ mod imp {
             return true;
         }
 
-        // 2. Borderless fullscreen check: foreground window covers entire monitor rect.
         // SAFETY: Win32 read-only window & monitor queries.
         unsafe {
             let fg = GetForegroundWindow();
@@ -200,25 +278,22 @@ mod imp {
     pub fn capture_foreground_window(_exclude_hwnd: Option<isize>) -> Option<isize> {
         None
     }
-
     pub fn restore_foreground_window(_hwnd: isize) {}
-
     pub fn cursor_pos() -> Option<(i32, i32)> {
         None
     }
-
+    pub fn make_borderless_popup(_hwnd: isize) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
-
-    pub fn set_rounded_window_region(_hwnd: isize, _width: u32, _height: u32, _radius: u32) {}
-
-    pub fn disable_dwm_border(_hwnd: isize) {}
-
+    pub fn is_system_dark_mode() -> bool {
+        false
+    }
+    pub fn apply_win11_backdrop(_hwnd: isize, _kind: crate::settings::BackdropKind, _dark: bool) {}
     pub fn foreground_is_fullscreen(_exclude_hwnd: Option<isize>) -> bool {
         false
     }
 }
 
 pub use imp::{
-    capture_foreground_window, cursor_pos, disable_dwm_border, foreground_is_fullscreen,
-    restore_foreground_window, set_rounded_window_region, set_window_no_activate,
+    apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
+    is_system_dark_mode, make_borderless_popup, restore_foreground_window, set_window_no_activate,
 };

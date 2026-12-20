@@ -1,12 +1,9 @@
+use crate::island::win32;
 use crate::settings::{BackdropKind, ThemePref};
 use tauri::{Runtime, WebviewWindow};
 
-/// Apply Windows native live frosted blur to the Dynamic Island window.
-///
-/// Important Win11 detail: `apply_acrylic` uses Win10 `ACCENT_ENABLE_ACRYLICBLURBEHIND` which
-/// falls back to a solid opaque grey slab whenever the window is unfocused. `apply_blur`
-/// (`ACCENT_ENABLE_BLURBEHIND`) stays genuinely blurred and translucent 24/7 even when unfocused,
-/// and pairs cleanly with `SetWindowRgn(CreateRoundRectRgn)` for crisp pill/rounded corners.
+/// Apply borderless popup style + native Windows 11 DWM rounded Transient Acrylic backdrop
+/// synced to the resolved Light/Dark theme.
 pub fn apply_island_backdrop<R: Runtime>(
     win: &WebviewWindow<R>,
     backdrop: BackdropKind,
@@ -14,34 +11,15 @@ pub fn apply_island_backdrop<R: Runtime>(
 ) {
     #[cfg(windows)]
     {
-        let _ = window_vibrancy::clear_acrylic(win);
-        let _ = window_vibrancy::clear_mica(win);
-        let _ = window_vibrancy::clear_blur(win);
-
         if let Ok(hwnd) = win.hwnd() {
-            crate::island::win32::disable_dwm_border(hwnd.0 as isize);
-        }
-
-        match backdrop {
-            BackdropKind::Acrylic => {
-                // Live always-on blur without opaque grey unfocused fallback; CSS supplies the
-                // translucent tint gradient and white veil on top.
-                if let Err(err) = window_vibrancy::apply_blur(win, None) {
-                    tracing::debug!("apply_blur unavailable: {err}");
-                }
-            }
-            BackdropKind::Mica => {
-                let dark = match theme {
-                    ThemePref::Dark => Some(true),
-                    ThemePref::Light => Some(false),
-                    ThemePref::System => None,
-                };
-                if let Err(err) = window_vibrancy::apply_mica(win, dark) {
-                    tracing::debug!("apply_mica unavailable, falling back to blur: {err}");
-                    let _ = window_vibrancy::apply_blur(win, None);
-                }
-            }
-            BackdropKind::None => {}
+            let raw = hwnd.0 as isize;
+            let dark = match theme {
+                ThemePref::Dark => true,
+                ThemePref::Light => false,
+                ThemePref::System => win32::is_system_dark_mode(),
+            };
+            win32::make_borderless_popup(raw);
+            win32::apply_win11_backdrop(raw, backdrop, dark);
         }
     }
 
