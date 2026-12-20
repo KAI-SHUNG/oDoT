@@ -5,22 +5,30 @@ pub mod watcher;
 pub mod win32;
 
 use crate::island::geometry::{
-    MonitorInfo, Rect, collapsed_pill_rect, expanded_host_rect, select_monitor,
+    MonitorInfo, Rect, collapsed_pill_rect, ease_out_quart, expanded_host_rect, lerp_rect,
+    select_monitor,
 };
 use crate::island::state_machine::{IslandConfig, IslandEffect, IslandInput, IslandState, step};
 use crate::settings::{IslandSettings, LocalSettings};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
 
 pub const ISLAND_WINDOW_LABEL: &str = "island";
 const SHADOW_PAD_LOGICAL: u32 = 0;
 const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
+const EXPAND_ANIM_MS: u64 = 200;
+const COLLAPSE_ANIM_MS: u64 = 230;
+const RESIZE_ANIM_MS: u64 = 150;
+const ANIM_TICK_MS: u64 = 8;
 
 /// Coordinates pure `state_machine` transitions + `geometry` calculations and applies resulting
-/// side effects on the main UI thread (host resize, Win32 foreground focus capture/restore, DWM).
+/// side effects on the main UI thread (smooth atomic HWND morph, focus capture/restore, DWM).
 pub struct IslandController {
     state: Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: Arc<Mutex<Option<isize>>>,
+    anim_gen: Arc<AtomicU64>,
 }
 
 impl Default for IslandController {
@@ -34,6 +42,7 @@ impl IslandController {
         Self {
             state: Arc::new(Mutex::new(IslandState::Collapsed)),
             prev_foreground_hwnd: Arc::new(Mutex::new(None)),
+            anim_gen: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -63,8 +72,16 @@ impl IslandController {
         let settings_clone = settings.clone();
         let state_arc = self.state.clone();
         let prev_hwnd = self.prev_foreground_hwnd.clone();
+        let anim_gen = self.anim_gen.clone();
         let _ = app.run_on_main_thread(move || {
-            apply_effects_on_ui_thread(&app_clone, &settings_clone, &state_arc, &prev_hwnd, &effects);
+            apply_effects_on_ui_thread(
+                &app_clone,
+                &settings_clone,
+                &state_arc,
+                &prev_hwnd,
+                &anim_gen,
+                &effects,
+            );
         });
     }
 
@@ -72,7 +89,9 @@ impl IslandController {
         if self.current_state() == IslandState::Collapsed {
             let app_clone = app.clone();
             let settings_clone = settings.clone();
+            let anim_gen = self.anim_gen.clone();
             let _ = app.run_on_main_thread(move || {
+                anim_gen.fetch_add(1, Ordering::SeqCst);
                 if let Some(rect) = compute_rect(&app_clone, &settings_clone, false, None) {
                     apply_window_rect(&app_clone, rect);
                 }
@@ -80,7 +99,7 @@ impl IslandController {
         }
     }
 
-    /// Resize the expanded native window to tightly match measured content height.
+    /// Smoothly glide the expanded native window height to tightly match measured content height.
     pub fn sync_expanded_height<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -90,11 +109,18 @@ impl IslandController {
         if matches!(self.current_state(), IslandState::Expanded { .. }) {
             let app_clone = app.clone();
             let settings_clone = settings.clone();
+            let anim_gen = self.anim_gen.clone();
             let _ = app.run_on_main_thread(move || {
-                if let Some(rect) =
+                if let Some(target) =
                     compute_rect(&app_clone, &settings_clone, true, Some(content_height_logical))
                 {
-                    apply_window_rect(&app_clone, rect);
+                    animate_window_rect(
+                        app_clone,
+                        anim_gen,
+                        target,
+                        Duration::from_millis(RESIZE_ANIM_MS),
+                        None,
+                    );
                 }
             });
         }
@@ -131,6 +157,7 @@ fn apply_effects_on_ui_thread<R: Runtime>(
     settings: &IslandSettings,
     state_arc: &Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: &Arc<Mutex<Option<isize>>>,
+    anim_gen: &Arc<AtomicU64>,
     effects_list: &[IslandEffect],
 ) {
     let Some(win) = app.get_webview_window(ISLAND_WINDOW_LABEL) else {
@@ -147,19 +174,26 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                 let _ = win.show();
             }
             IslandEffect::HideHostWindow => {
+                anim_gen.fetch_add(1, Ordering::SeqCst);
                 let _ = win.hide();
             }
             IslandEffect::ExpandHostWindow => {
                 if let Some(hwnd) = own_hwnd {
                     win32::set_window_no_activate(hwnd, false);
                 }
-                if let Some(rect) =
-                    compute_rect(app, settings, true, Some(DEFAULT_EXPANDED_HEIGHT_LOGICAL))
-                {
-                    apply_window_rect(app, rect);
-                }
                 if !win.is_visible().unwrap_or(true) {
                     let _ = win.show();
+                }
+                if let Some(target) =
+                    compute_rect(app, settings, true, Some(DEFAULT_EXPANDED_HEIGHT_LOGICAL))
+                {
+                    animate_window_rect(
+                        app.clone(),
+                        anim_gen.clone(),
+                        target,
+                        Duration::from_millis(EXPAND_ANIM_MS),
+                        None,
+                    );
                 }
                 if let Some(hwnd) = own_hwnd {
                     win32::restore_foreground_window(hwnd);
@@ -177,8 +211,59 @@ fn apply_effects_on_ui_thread<R: Runtime>(
             }
             IslandEffect::EmitCollapse => {
                 let _ = app.emit_to(ISLAND_WINDOW_LABEL, "island://collapse", ());
+                if let Some(hwnd) = own_hwnd {
+                    win32::set_window_no_activate(hwnd, true);
+                }
+                // Restore keyboard focus immediately on Esc/hotkey dismiss so typing resumes
+                // without waiting for the 230ms visual glide to finish.
+                let should_restore = matches!(
+                    *state_arc.lock().unwrap(),
+                    IslandState::Collapsing {
+                        restore_focus: true
+                    }
+                );
+                if should_restore {
+                    if let Some(prev) = prev_foreground_hwnd.lock().unwrap().take() {
+                        win32::restore_foreground_window(prev);
+                    }
+                }
+                if let Some(target) = compute_rect(app, settings, false, None) {
+                    let st_done = state_arc.clone();
+                    let prev_done = prev_foreground_hwnd.clone();
+                    let cfg_done = settings.clone();
+                    let gen_done = anim_gen.clone();
+                    animate_window_rect(
+                        app.clone(),
+                        anim_gen.clone(),
+                        target,
+                        Duration::from_millis(COLLAPSE_ANIM_MS),
+                        Some(Box::new(move |app_end| {
+                            let cfg = IslandConfig {
+                                hide_on_fullscreen: cfg_done.hide_on_fullscreen,
+                            };
+                            let done_effects = {
+                                let mut st = st_done.lock().unwrap();
+                                let (next, eff) =
+                                    step(cfg, *st, IslandInput::CollapseAnimationFinished);
+                                *st = next;
+                                eff
+                            };
+                            if !done_effects.is_empty() {
+                                apply_effects_on_ui_thread(
+                                    app_end,
+                                    &cfg_done,
+                                    &st_done,
+                                    &prev_done,
+                                    &gen_done,
+                                    &done_effects,
+                                );
+                            }
+                        })),
+                    );
+                }
             }
             IslandEffect::ShrinkHostToPill => {
+                anim_gen.fetch_add(1, Ordering::SeqCst);
                 if let Some(rect) = compute_rect(app, settings, false, None) {
                     apply_window_rect(app, rect);
                 }
@@ -193,6 +278,101 @@ fn apply_effects_on_ui_thread<R: Runtime>(
             }
         }
     }
+}
+
+fn current_window_rect<R: Runtime>(app: &AppHandle<R>) -> Option<Rect> {
+    if let Some(hwnd) = island_hwnd(app) {
+        if let Some((x, y, width, height)) = win32::get_window_rect(hwnd) {
+            return Some(Rect {
+                x,
+                y,
+                width,
+                height,
+            });
+        }
+    }
+    let win = app.get_webview_window(ISLAND_WINDOW_LABEL)?;
+    let pos = win.outer_position().ok()?;
+    let size = win.outer_size().ok()?;
+    Some(Rect {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
+fn animate_window_rect<R: Runtime>(
+    app: AppHandle<R>,
+    anim_gen: Arc<AtomicU64>,
+    target: Rect,
+    duration: Duration,
+    on_done: Option<Box<dyn FnOnce(&AppHandle<R>) + Send + 'static>>,
+) {
+    let token = anim_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(start) = current_window_rect(&app) else {
+        apply_window_rect(&app, target);
+        if let Some(cb) = on_done {
+            cb(&app);
+        }
+        return;
+    };
+    if start == target || duration.is_zero() {
+        apply_window_rect(&app, target);
+        if let Some(cb) = on_done {
+            cb(&app);
+        }
+        return;
+    }
+
+    std::thread::spawn(move || {
+        let begin = Instant::now();
+        let total = duration.as_secs_f64();
+        let tick = Duration::from_millis(ANIM_TICK_MS);
+        let mut last = start;
+
+        loop {
+            if anim_gen.load(Ordering::SeqCst) != token {
+                return;
+            }
+            let elapsed = begin.elapsed().as_secs_f64();
+            let raw_t = (elapsed / total).clamp(0.0, 1.0);
+            let eased = ease_out_quart(raw_t);
+            let frame = if raw_t >= 1.0 {
+                target
+            } else {
+                lerp_rect(start, target, eased)
+            };
+
+            if frame != last {
+                last = frame;
+                let app_step = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    apply_window_rect(&app_step, frame);
+                });
+            }
+
+            if raw_t >= 1.0 {
+                break;
+            }
+            std::thread::sleep(tick);
+        }
+
+        if anim_gen.load(Ordering::SeqCst) != token {
+            return;
+        }
+        let app_final = app.clone();
+        let gen_final = anim_gen.clone();
+        let _ = app.run_on_main_thread(move || {
+            if gen_final.load(Ordering::SeqCst) != token {
+                return;
+            }
+            apply_window_rect(&app_final, target);
+            if let Some(cb) = on_done {
+                cb(&app_final);
+            }
+        });
+    });
 }
 
 pub fn collect_monitors<R: Runtime>(app: &AppHandle<R>) -> Vec<MonitorInfo> {
@@ -251,6 +431,11 @@ fn compute_rect<R: Runtime>(
 }
 
 fn apply_window_rect<R: Runtime>(app: &AppHandle<R>, rect: Rect) {
+    #[cfg(windows)]
+    if let Some(hwnd) = island_hwnd(app) {
+        win32::set_window_rect_atomic(hwnd, rect.x, rect.y, rect.width, rect.height);
+        return;
+    }
     if let Some(win) = app.get_webview_window(ISLAND_WINDOW_LABEL) {
         let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));

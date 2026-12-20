@@ -23,7 +23,8 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-        GetWindowRect, IsWindow, SetForegroundWindow, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+        GetWindowRect, IsWindow, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
     };
 
     pub fn capture_foreground_window(exclude_hwnd: Option<isize>) -> Option<isize> {
@@ -60,6 +61,51 @@ mod imp {
             Some((pt.x, pt.y))
         } else {
             None
+        }
+    }
+
+    /// Read current physical window rectangle (`x, y, width, height`) for smooth mid-flight animation.
+    pub fn get_window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
+        if hwnd == 0 {
+            return None;
+        }
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: valid stack `RECT` pointer for window owned by this process.
+        let ok = unsafe { GetWindowRect(hwnd as HWND, &mut rect) };
+        if ok != 0 && rect.right > rect.left && rect.bottom > rect.top {
+            Some((
+                rect.left,
+                rect.top,
+                (rect.right - rect.left) as u32,
+                (rect.bottom - rect.top) as u32,
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Move and resize a window atomically in a single DWM frame without `SWP_FRAMECHANGED`,
+    /// preventing horizontal jitter during symmetrical Dynamic Island morph animations.
+    pub fn set_window_rect_atomic(hwnd: isize, x: i32, y: i32, width: u32, height: u32) {
+        if hwnd == 0 || width == 0 || height == 0 {
+            return;
+        }
+        // SAFETY: atomic move+size on window owned by this process without mutating frame styles.
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd as HWND,
+                std::ptr::null_mut(),
+                x,
+                y,
+                width as i32,
+                height as i32,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
         }
     }
 
@@ -234,6 +280,10 @@ mod imp {
     pub fn cursor_pos() -> Option<(i32, i32)> {
         None
     }
+    pub fn get_window_rect(_hwnd: isize) -> Option<(i32, i32, u32, u32)> {
+        None
+    }
+    pub fn set_window_rect_atomic(_hwnd: isize, _x: i32, _y: i32, _width: u32, _height: u32) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
     pub fn is_system_dark_mode() -> bool {
         false
@@ -246,5 +296,6 @@ mod imp {
 
 pub use imp::{
     apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
-    is_system_dark_mode, restore_foreground_window, set_window_no_activate,
+    get_window_rect, is_system_dark_mode, restore_foreground_window, set_window_no_activate,
+    set_window_rect_atomic,
 };

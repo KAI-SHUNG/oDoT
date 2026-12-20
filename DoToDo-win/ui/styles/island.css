@@ -131,13 +131,18 @@ html, body {
   padding: 0 14px;
   font-size: 12.5px;
   white-space: nowrap;
-  transition: opacity 150ms ease, transform 220ms ease;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 140ms ease 95ms,
+    transform 180ms cubic-bezier(.22, 1, .36, 1) 85ms;
 }
 
 .island-surface.expanded .island-pill {
   opacity: 0;
   transform: scale(0.94);
   pointer-events: none;
+  transition: opacity 80ms ease 0ms, transform 120ms ease 0ms;
 }
 
 .island-dot {
@@ -186,18 +191,28 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 展开态：仅顶部输入框 + 今日/明日列表，零多余按钮 */
+/* 展开态：居中绝对定位，窗口平滑缩放时文字不换行抖动；仅顶部输入框 + 今日/明日列表，零多余按钮 */
 .island-expanded {
+  position: absolute;
+  top: 0;
+  left: 50%;
   width: var(--island-exp-w, 384px);
   padding: 12px 12px 10px;
   box-sizing: border-box;
-  transition: opacity 200ms ease 70ms, transform 260ms cubic-bezier(.22, 1, .36, 1);
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+  transition:
+    opacity 180ms ease 55ms,
+    transform 220ms cubic-bezier(.22, 1, .36, 1) 40ms;
 }
 
 .island-surface.collapsed .island-expanded {
   opacity: 0;
-  transform: translateY(-6px) scale(0.97);
+  transform: translateX(-50%) translateY(-6px) scale(0.97);
   pointer-events: none;
+  transition:
+    opacity 100ms ease 0ms,
+    transform 150ms cubic-bezier(.4, 0, 1, 1) 0ms;
 }
 
 .island-input-box {

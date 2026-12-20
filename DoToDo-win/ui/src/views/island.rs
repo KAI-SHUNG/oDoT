@@ -32,7 +32,6 @@ pub fn IslandView() -> impl IntoView {
     let (edit_text, set_edit_text) = signal(String::new());
     let (composing, set_composing) = signal(false);
     let (toast, set_toast) = signal(None::<String>);
-    let (collapse_notified, set_collapse_notified) = signal(true);
 
     let on_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
@@ -73,7 +72,6 @@ pub fn IslandView() -> impl IntoView {
         });
         bridge::listen_event::<serde_json::Value>("island://expand", move |_| {
             set_expanded.set(true);
-            set_collapse_notified.set(false);
             set_editing_id.set(None);
             set_focus_zone.set(FocusZone::Input);
             set_selected_idx.set(None);
@@ -85,12 +83,6 @@ pub fn IslandView() -> impl IntoView {
         bridge::listen_event::<serde_json::Value>("island://collapse", move |_| {
             set_editing_id.set(None);
             set_expanded.set(false);
-            set_timeout_ms(150, move || {
-                if !expanded.get_untracked() && !collapse_notified.get_untracked() {
-                    set_collapse_notified.set(true);
-                    spawn_local(bridge::island_collapsed());
-                }
-            });
         });
         listen_window_blur(move || {
             if expanded.get_untracked() && !composing.get_untracked() {
@@ -182,15 +174,6 @@ pub fn IslandView() -> impl IntoView {
                 on:click=move |_| {
                     if !expanded.get_untracked() {
                         spawn_local(bridge::island_expand());
-                    }
-                }
-                on:transitionend=move |ev: web_sys::TransitionEvent| {
-                    if !expanded.get_untracked()
-                        && !collapse_notified.get_untracked()
-                        && matches!(ev.property_name().as_str(), "height" | "width")
-                    {
-                        set_collapse_notified.set(true);
-                        spawn_local(bridge::island_collapsed());
                     }
                 }
             >
