@@ -1,4 +1,4 @@
-use crate::settings::{IslandSettings, MonitorPref};
+use crate::settings::{IslandSettings, MainWindowSettings, MonitorPref};
 
 /// Physical-pixel rectangle in virtual desktop coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +174,24 @@ pub fn collapsed_host_rect(
     }
 }
 
+/// Default physical-pixel placement for the compact desktop Main window:
+/// docked toward the bottom-right of the monitor work area (above taskbar) with a comfortable margin.
+pub fn default_main_window_rect(monitor: &MonitorInfo, settings: &MainWindowSettings) -> Rect {
+    let scale = monitor.scale_factor.max(0.5);
+    let width = to_phys_u32(settings.width, scale).min(monitor.work_area.width);
+    let height = to_phys_u32(settings.height, scale).min(monitor.work_area.height);
+    let margin = to_phys_i32(20, scale);
+
+    let x = (monitor.work_area.right() - width as i32 - margin).max(monitor.work_area.x);
+    let y = (monitor.work_area.bottom() - height as i32 - margin).max(monitor.work_area.y);
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 /// Smooth quartic ease-out curve (`0.0..=1.0 -> 0.0..=1.0`), fast initial response with silky settle.
 pub fn ease_out_quart(t: f64) -> f64 {
     let clamped = t.clamp(0.0, 1.0);
@@ -320,5 +338,12 @@ mod tests {
         assert!((ease_out_quart(0.0) - 0.0).abs() < 1e-9);
         assert!((ease_out_quart(1.0) - 1.0).abs() < 1e-9);
         assert!(ease_out_quart(0.5) > 0.9);
+
+        let m = mon("MAIN", true, 0, 0, 1920, 1032, 1.0);
+        let main_r = default_main_window_rect(&m, &MainWindowSettings::default());
+        assert_eq!(main_r.width, 560);
+        assert_eq!(main_r.height, 450);
+        assert_eq!(main_r.x, 1920 - 560 - 20);
+        assert_eq!(main_r.y, 1032 - 450 - 20);
     }
 }

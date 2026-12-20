@@ -57,10 +57,10 @@ pub fn MainHomeView(
                 <h1 class="win-home-title">"DoToDo"</h1>
                 <div class="win-home-actions">
                     <IconButton label="设置" on_click=on_open_settings>
-                        <IconSettings size=19 />
+                        <IconSettings size=16 />
                     </IconButton>
                     <IconButton label="退出登录" on_click=on_logout>
-                        <IconLogout size=19 />
+                        <IconLogout size=16 />
                     </IconButton>
                 </div>
             </header>
@@ -111,35 +111,37 @@ pub fn MainHomeView(
                 </section>
             </Card>
 
-            <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_done.run(())>
-                <span class="win-entry-title">"完成"</span>
-                <span class="win-entry-meta">
-                    <span class="win-entry-count">{move || count_str(done_count.get())}</span>
-                    <IconChevronRight size=18 />
-                </span>
-            </button>
+            <div class="win-entry-stack">
+                <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_done.run(())>
+                    <span class="win-entry-title">"完成"</span>
+                    <span class="win-entry-meta">
+                        <span class="win-entry-count">{move || count_str(done_count.get())}</span>
+                        <IconChevronRight size=15 />
+                    </span>
+                </button>
 
-            <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_all.run(())>
-                <span class="win-entry-title">"全部"</span>
-                <span class="win-entry-meta">
-                    <span class="win-entry-count">{move || count_str(open_count.get())}</span>
-                    <IconChevronRight size=18 />
-                </span>
-            </button>
+                <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_all.run(())>
+                    <span class="win-entry-title">"全部"</span>
+                    <span class="win-entry-meta">
+                        <span class="win-entry-count">{move || count_str(open_count.get())}</span>
+                        <IconChevronRight size=15 />
+                    </span>
+                </button>
 
-            <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_trash.run(())>
-                <span class="win-entry-title">"回收站"</span>
-                <span class="win-entry-meta">
-                    <span class="win-entry-count">{move || count_str(trash_count.get())}</span>
-                    <IconChevronRight size=18 />
-                </span>
-            </button>
+                <button type="button" class="dtd-card win-entry-card" on:click=move |_| on_open_trash.run(())>
+                    <span class="win-entry-title">"回收站"</span>
+                    <span class="win-entry-meta">
+                        <span class="win-entry-count">{move || count_str(trash_count.get())}</span>
+                        <IconChevronRight size=15 />
+                    </span>
+                </button>
+            </div>
         </main>
 
         <footer class="win-bottom-dock">
             <div class="win-bottom-inner">
                 <button type="button" class="win-new-btn" on:click=move |_| on_open_new.run(())>
-                    <span class="win-plus-circle"><IconPlus size=14 /></span>
+                    <span class="win-plus-circle"><IconPlus size=12 /></span>
                     <span>"新提醒事项"</span>
                 </button>
                 <div class="win-undo-group">
@@ -150,7 +152,7 @@ pub fn MainHomeView(
                         disabled=move || !can_undo.get()
                         on:click=move |_| on_undo.run(())
                     >
-                        <IconUndo size=16 />
+                        <IconUndo size=14 />
                     </button>
                     <button
                         type="button"
@@ -159,7 +161,7 @@ pub fn MainHomeView(
                         disabled=move || !can_redo.get()
                         on:click=move |_| on_redo.run(())
                     >
-                        <IconRedo size=16 />
+                        <IconRedo size=14 />
                     </button>
                 </div>
             </div>

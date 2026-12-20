@@ -1,23 +1,61 @@
-/* DoToDo-win 紧凑横矩形主窗口样式（默认 760x520 可调大小，保持居中单栏卡片布局） */
+/* DoToDo-win 紧凑窄横矩形主窗口样式（默认 560x450 右下偏置、微透明、隐藏滚动条、统一圆角与紧凑字号） */
 
 .win-main-root {
+  --win-radius: 11px;
+  --radius-card: 11px;
+  --radius-control: 9px;
   width: 100%;
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg-canvas);
   color: var(--text-body);
+  font-size: 13px;
   user-select: text;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.win-main-root::-webkit-scrollbar {
+  display: none;
 }
 
 .win-main-shell {
-  max-width: 680px;
+  width: 100%;
+  max-width: 640px;
   margin: 0 auto;
-  padding: 20px 24px 86px;
+  padding: 10px 14px 46px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 7px;
+}
+
+/* 统一卡片与快速添加栏圆角及紧凑高度 */
+.win-main-root .dtd-card {
+  border-radius: var(--win-radius);
+}
+
+.win-main-root .dtd-quick-add {
+  gap: 4px;
+}
+
+.win-main-root .dtd-quick-add-row {
+  min-height: 33px;
+  padding: 0 11px;
+  gap: 7px;
+  border-radius: var(--win-radius);
+  border: 1px solid var(--border-card);
+  background: var(--bg-card);
+}
+
+.win-main-root .dtd-quick-add-input {
+  font-size: 13px;
+}
+
+.win-main-root .dtd-quick-chip {
+  font-size: 11px;
+  padding: 1px 6px;
 }
 
 /* 首页顶部栏 */
@@ -25,46 +63,55 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 40px;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 2px;
 }
 
 .win-home-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--text-primary);
 }
 
 .win-home-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+}
+
+.win-main-root .dtd-icon-btn {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 7px;
 }
 
 /* 今日 / 明日主卡片 */
 .win-day-card {
-  padding: 4px 18px;
+  padding: 2px 12px;
 }
 
 .win-day-section {
-  padding: 12px 0;
+  padding: 5px 0;
 }
 
 .win-day-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 26px;
-  margin-bottom: var(--space-1);
+  min-height: 20px;
+  margin-bottom: 1px;
 }
 
 .win-day-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .win-day-divider {
@@ -72,7 +119,16 @@
   background: var(--border-divider);
 }
 
-/* 列表行与右键/悬浮删除操作 */
+.win-main-root .dtd-conn-dot {
+  font-size: 11px;
+}
+
+.win-main-root .dtd-empty {
+  padding: 3px 2px 5px;
+  font-size: 12px;
+}
+
+/* 紧凑待办行：字号与灵动岛展开态一致（13px / 11.5px），5 条左右免滚动 */
 .win-clean-list {
   display: flex;
   flex-direction: column;
@@ -89,14 +145,53 @@
   min-width: 0;
 }
 
+.win-main-root .clean-row {
+  min-height: 28px;
+  padding: 3px 2px;
+  gap: 8px;
+  align-items: center;
+  border-radius: 7px;
+}
+
+.win-main-root .clean-row-lead {
+  min-width: 18px;
+  min-height: 18px;
+  padding-top: 0;
+}
+
+.win-main-root .ios-check {
+  width: 16px;
+  height: 16px;
+}
+
+.win-main-root .ios-check-dot {
+  width: 8px;
+  height: 8px;
+}
+
+.win-main-root .dtd-event-calendar {
+  width: 16px;
+  height: 16px;
+}
+
+.win-main-root .clean-row-title {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.win-main-root .clean-row-sub {
+  font-size: 11.5px;
+  gap: 6px;
+}
+
 .win-row-del {
   flex: none;
   opacity: 0;
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
@@ -115,13 +210,20 @@
   background: var(--bg-danger-soft);
 }
 
-/* 集合入口卡（完成 / 全部 / 回收站） */
+/* 集合入口卡（完成 / 全部 / 回收站）：保持原有竖排布局，收紧高度与圆角统一 */
+.win-entry-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
 .win-entry-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 14px 20px;
+  padding: 7px 12px;
+  border-radius: var(--win-radius);
   text-align: left;
   font-family: var(--font-sans);
   cursor: pointer;
@@ -133,7 +235,7 @@
 }
 
 .win-entry-title {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -141,12 +243,12 @@
 .win-entry-meta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   color: var(--text-muted);
 }
 
 .win-entry-count {
-  font-size: 13.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -159,30 +261,30 @@
   z-index: 300;
   background: var(--bg-canvas);
   border-top: 1px solid var(--border-divider);
-  padding: 8px 24px 12px;
+  padding: 4px 14px 6px;
 }
 
 .win-bottom-inner {
-  max-width: 632px;
+  max-width: 612px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 .win-new-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 4px 6px;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 4px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 7px;
   background: transparent;
   color: var(--accent);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -194,8 +296,8 @@
 .win-plus-circle {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--accent);
   color: #ffffff;
@@ -204,15 +306,15 @@
 .win-undo-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .win-undo-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1px solid var(--border-control);
   background: var(--bg-card);
@@ -235,8 +337,8 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 8px;
-  min-height: 38px;
+  gap: 6px;
+  min-height: 30px;
 }
 
 .win-back-btn {
@@ -244,13 +346,13 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 8px 4px 2px;
+  padding: 3px 6px 3px 2px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 7px;
   background: transparent;
   color: var(--accent);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -261,7 +363,7 @@
 
 .win-sub-title {
   margin: 0;
-  font-size: 17px;
+  font-size: 14.5px;
   font-weight: 650;
   color: var(--text-primary);
   text-align: center;
@@ -274,9 +376,9 @@
 .win-text-btn {
   border: 0;
   background: transparent;
-  padding: 4px 8px;
+  padding: 3px 6px;
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 13px;
   color: var(--accent);
   cursor: pointer;
 }
@@ -294,7 +396,7 @@
 .win-form-card {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-card);
+  border-radius: var(--win-radius);
   overflow: hidden;
 }
 
@@ -304,9 +406,9 @@
   box-sizing: border-box;
   border: 0;
   background: transparent;
-  padding: 12px 16px;
+  padding: 9px 12px;
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 13.5px;
   color: var(--text-primary);
   outline: none;
   resize: vertical;
@@ -315,16 +417,16 @@
 .win-divider {
   height: 1px;
   background: var(--border-divider);
-  margin: 0 16px;
+  margin: 0 12px;
 }
 
 .win-form-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 46px;
-  padding: 6px 16px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 5px 12px;
 }
 
 .win-form-row.clickable {
@@ -334,16 +436,16 @@
 .win-form-lead {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .win-form-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   background: var(--bg-accent-soft);
   color: var(--accent);
   flex-shrink: 0;
@@ -356,17 +458,17 @@
 }
 
 .win-form-label {
-  font-size: 14.5px;
+  font-size: 13px;
   color: var(--text-primary);
 }
 
 .win-form-sub {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
 .win-form-val {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
@@ -378,9 +480,9 @@
   background: var(--bg-input);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13.5px;
-  padding: 6px 10px;
-  min-height: 32px;
+  font-size: 12.5px;
+  padding: 4px 8px;
+  min-height: 28px;
   outline: none;
 }
 
@@ -390,27 +492,27 @@
 }
 
 .win-inline-input.wide {
-  width: 260px;
-  max-width: 55vw;
+  width: 210px;
+  max-width: 56vw;
 }
 
 .win-time-drawer {
-  padding: 8px 16px 14px;
+  padding: 6px 12px 10px;
   border-top: 1px solid var(--border-row);
 }
 
 .win-slot-tabs {
   display: flex;
   justify-content: center;
-  gap: 16px;
-  margin-bottom: 8px;
+  gap: 14px;
+  margin-bottom: 6px;
 }
 
 .win-slot-tab {
   border: 0;
   background: transparent;
-  padding: 4px 6px;
-  font-size: 13.5px;
+  padding: 3px 5px;
+  font-size: 12.5px;
   color: var(--text-muted);
   border-bottom: 2px solid transparent;
   cursor: pointer;
@@ -424,11 +526,11 @@
 
 .win-danger-btn {
   width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   border: 0;
   background: transparent;
   color: var(--text-danger);
-  font-size: 14.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -442,8 +544,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 4px;
+  gap: 10px;
+  padding: 7px 2px;
   border-bottom: 1px solid var(--border-row);
 }
 
@@ -457,56 +559,56 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 14px;
   box-sizing: border-box;
 }
 
 .win-login-card {
   width: 100%;
-  max-width: 440px;
+  max-width: 380px;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: var(--radius-card);
-  padding: 22px 24px;
+  border-radius: var(--win-radius);
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .win-login-card h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 17px;
   color: var(--text-primary);
 }
 
 .win-login-hint {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
 .win-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12.5px;
+  gap: 3px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
 .win-field input {
-  height: 36px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 9px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-control);
   background: var(--bg-input);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* 设置页分组、滑块、快捷键录制器 */
 .win-sec-title {
-  margin: 4px 0 0 4px;
-  font-size: 12.5px;
+  margin: 3px 0 0 4px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -514,30 +616,30 @@
 .win-slider-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .win-slider-wrap input[type="range"] {
-  width: 130px;
+  width: 112px;
   accent-color: var(--accent);
 }
 
 .win-hotkey-rec {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .win-hotkey-box {
-  min-width: 126px;
-  height: 32px;
-  padding: 0 10px;
+  min-width: 112px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-control);
   background: var(--bg-input);
   color: var(--text-primary);
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -549,9 +651,9 @@
 }
 
 .win-status-msg {
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .win-status-msg.ok {
@@ -566,13 +668,13 @@
 
 .win-toast-pill {
   position: fixed;
-  right: 20px;
-  bottom: 62px;
+  right: 14px;
+  bottom: 44px;
   z-index: 400;
-  padding: 6px 12px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: var(--text-primary);
   color: var(--bg-card);
-  font-size: 12.5px;
+  font-size: 12px;
   box-shadow: var(--shadow-popover);
 }

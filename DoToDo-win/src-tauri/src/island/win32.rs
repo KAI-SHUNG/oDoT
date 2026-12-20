@@ -23,9 +23,9 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
-        GetWindowRect, IsWindow, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TRANSPARENT,
+        GetWindowRect, IsWindow, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+        SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     };
 
     pub fn capture_foreground_window(exclude_hwnd: Option<isize>) -> Option<isize> {
@@ -145,6 +145,25 @@ mod imp {
             if next != ex {
                 let _ = SetWindowLongPtrW(ptr, GWL_EXSTYLE, next);
             }
+        }
+    }
+
+    /// Apply uniform subtle window opacity (`0.2..=1.0`) via native `WS_EX_LAYERED` + `LWA_ALPHA`
+    /// on decorated desktop windows without breaking native Win11 frame, shadow, or titlebar.
+    pub fn set_window_opacity(hwnd: isize, opacity: f64) {
+        if hwnd == 0 {
+            return;
+        }
+        let ptr = hwnd as HWND;
+        let alpha = (opacity.clamp(0.2, 1.0) * 255.0).round() as u8;
+        // SAFETY: setting layered alpha attribute on a window owned by this process.
+        unsafe {
+            let ex = GetWindowLongPtrW(ptr, GWL_EXSTYLE);
+            let layered = WS_EX_LAYERED as isize;
+            if (ex & layered) == 0 {
+                let _ = SetWindowLongPtrW(ptr, GWL_EXSTYLE, ex | layered);
+            }
+            let _ = SetLayeredWindowAttributes(ptr, 0, alpha, LWA_ALPHA);
         }
     }
 
@@ -310,6 +329,7 @@ mod imp {
     pub fn set_window_rect_atomic(_hwnd: isize, _x: i32, _y: i32, _width: u32, _height: u32) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
     pub fn set_window_click_through(_hwnd: isize, _click_through: bool) {}
+    pub fn set_window_opacity(_hwnd: isize, _opacity: f64) {}
     pub fn is_system_dark_mode() -> bool {
         false
     }
@@ -322,5 +342,5 @@ mod imp {
 pub use imp::{
     apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
     get_window_rect, is_system_dark_mode, restore_foreground_window, set_window_click_through,
-    set_window_no_activate, set_window_rect_atomic,
+    set_window_no_activate, set_window_opacity, set_window_rect_atomic,
 };

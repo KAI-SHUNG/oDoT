@@ -1,4 +1,6 @@
-use crate::island::geometry::{collapsed_host_rect, collapsed_pill_rect, select_monitor};
+use crate::island::geometry::{
+    collapsed_host_rect, collapsed_pill_rect, default_main_window_rect, select_monitor,
+};
 use crate::island::state_machine::IslandInput;
 use crate::island::{CSS_SHADOW_PAD_LOGICAL, ISLAND_WINDOW_LABEL};
 use crate::settings::{BackdropKind, LocalSettings};
@@ -107,14 +109,19 @@ fn create_main_window<R: Runtime>(
         .title("DoToDo")
         .decorations(true)
         .resizable(true)
-        .min_inner_size(520.0, 380.0)
+        .min_inner_size(440.0, 340.0)
         .inner_size(
             settings.main_window.width as f64,
             settings.main_window.height as f64,
         )
-        .center()
         .visible(false)
         .build()?;
+
+    let monitors = crate::island::collect_monitors(app);
+    if let Some(mon) = select_monitor(&monitors, &crate::settings::MonitorPref::Primary, None) {
+        let rect = default_main_window_rect(mon, &settings.main_window);
+        let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
+    }
 
     // Closing the Main window saves its resized dimensions and hides back to the silent tray.
     let win_clone = win.clone();
@@ -134,10 +141,20 @@ fn create_main_window<R: Runtime>(
     if visible_on_start {
         let _ = win.unminimize();
         let _ = win.show();
+        apply_main_opacity(&win);
         let _ = win.set_focus();
     }
 
     Ok(())
+}
+
+fn apply_main_opacity<R: Runtime>(win: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        crate::island::win32::set_window_opacity(hwnd.0 as isize, 0.91);
+    }
+    #[cfg(not(windows))]
+    let _ = win;
 }
 
 fn persist_main_window_size<R: Runtime>(app: &AppHandle<R>, win: &tauri::WebviewWindow<R>) {
@@ -155,10 +172,12 @@ fn persist_main_window_size<R: Runtime>(app: &AppHandle<R>, win: &tauri::Webview
 pub fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         if win.is_visible().unwrap_or(false) {
+            persist_main_window_size(app, &win);
             let _ = win.hide();
         } else {
             let _ = win.unminimize();
             let _ = win.show();
+            apply_main_opacity(&win);
             let _ = win.set_focus();
         }
     }
@@ -168,6 +187,7 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let _ = win.unminimize();
         let _ = win.show();
+        apply_main_opacity(&win);
         let _ = win.set_focus();
     }
 }
