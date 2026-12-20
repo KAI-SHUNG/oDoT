@@ -66,7 +66,7 @@ pub fn MainShellView() -> impl IntoView {
                     if logged_in.get() {
                         view! {
                             <p>{move || format!("已连接到 {}", server_url.get())}</p>
-                            <p>"按 Win+/ 展开顶部灵动岛，按 Win+Shift+/ 切换本窗口；关闭窗口会静默回到托盘。"</p>
+                            <p>"按 Alt+/ 展开顶部灵动岛，按 Alt+Shift+/ 切换本窗口；关闭窗口会静默回到托盘。"</p>
                             <button class="main-shell-btn secondary" on:click=on_logout>"退出登录"</button>
                         }.into_any()
                     } else {

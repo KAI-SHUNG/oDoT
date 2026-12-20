@@ -19,7 +19,7 @@ const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
 /// Coordinates pure `state_machine` transitions + `geometry` calculations and applies resulting
 /// side effects on the main UI thread (host resize, Win32 foreground focus capture/restore, DWM).
 pub struct IslandController {
-    state: Mutex<IslandState>,
+    state: Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: Arc<Mutex<Option<isize>>>,
 }
 
@@ -32,7 +32,7 @@ impl Default for IslandController {
 impl IslandController {
     pub fn new() -> Self {
         Self {
-            state: Mutex::new(IslandState::Collapsed),
+            state: Arc::new(Mutex::new(IslandState::Collapsed)),
             prev_foreground_hwnd: Arc::new(Mutex::new(None)),
         }
     }
@@ -61,9 +61,10 @@ impl IslandController {
         }
         let app_clone = app.clone();
         let settings_clone = settings.clone();
+        let state_arc = self.state.clone();
         let prev_hwnd = self.prev_foreground_hwnd.clone();
         let _ = app.run_on_main_thread(move || {
-            apply_effects_on_ui_thread(&app_clone, &settings_clone, &prev_hwnd, &effects);
+            apply_effects_on_ui_thread(&app_clone, &settings_clone, &state_arc, &prev_hwnd, &effects);
         });
     }
 
@@ -128,6 +129,7 @@ fn island_hwnd<R: Runtime>(app: &AppHandle<R>) -> Option<isize> {
 fn apply_effects_on_ui_thread<R: Runtime>(
     app: &AppHandle<R>,
     settings: &IslandSettings,
+    state_arc: &Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: &Arc<Mutex<Option<isize>>>,
     effects_list: &[IslandEffect],
 ) {
@@ -156,8 +158,19 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                 {
                     apply_window_rect(app, rect);
                 }
-                let _ = win.show();
+                if !win.is_visible().unwrap_or(true) {
+                    let _ = win.show();
+                }
+                if let Some(hwnd) = own_hwnd {
+                    win32::restore_foreground_window(hwnd);
+                }
                 let _ = win.set_focus();
+                // Arm blur detection immediately after focus request so clicking the pill
+                // (when the window may already hold focus) still collapses cleanly on click-outside.
+                let mut st = state_arc.lock().unwrap();
+                if matches!(*st, IslandState::Expanded { .. }) {
+                    *st = IslandState::Expanded { focus_armed: true };
+                }
             }
             IslandEffect::EmitExpand => {
                 let _ = app.emit_to(ISLAND_WINDOW_LABEL, "island://expand", ());

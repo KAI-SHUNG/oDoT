@@ -123,8 +123,8 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 
 | 默认快捷键 | 动作 | 说明 |
 | --- | --- | --- |
-| `Win+/` | 展开 ⇄ 收起顶部灵动岛 | `MOD_WIN \| VK_OEM_2`；展开时弹性形变并立即将光标置于顶部输入框；收折时归还原窗口焦点 |
-| `Win+Shift+/` | 显示 ⇄ 隐藏主体窗口 | 静默托盘运行期间唯一唤出主体窗口的快捷键（也可从托盘打开） |
+| `Alt+/` | 展开 ⇄ 收起顶部灵动岛 | 纯原生 `RegisterHotKey`（不安装 `WH_KEYBOARD_LL` 钩子，避免与 PowerToys 键位映射冲突；Windows 中文输入法占用 `Win+/` 故默认 `Alt+/`，设置页可自由改绑） |
+| `Alt+Shift+/` | 显示 ⇄ 隐藏主体窗口 | 静默托盘运行期间唯一唤出主体窗口的快捷键（也可从托盘打开） |
 
 - 设置页提供“按下组合键”录制控件；若 `Win+/` 或 `Win+Shift+/` 在个别系统/软件下被占用，注册失败时弹出红色冲突提示并保留旧值，允许任意改绑（如 `Ctrl+Alt+/`）或单独禁用。
 
@@ -275,8 +275,8 @@ width = 420
 height = 760
 
 [hotkeys]                     # 全局快捷键；空字符串 = 不注册
-island_toggle = "Win+/"
-main_toggle = "Win+Shift+/"
+island_toggle = "Alt+/"
+main_toggle = "Alt+Shift+/"
 
 [notify]
 toast = true

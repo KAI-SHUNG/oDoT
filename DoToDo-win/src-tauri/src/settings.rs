@@ -138,8 +138,8 @@ pub struct HotkeySettings {
 impl Default for HotkeySettings {
     fn default() -> Self {
         Self {
-            island_toggle: "Win+/".into(),
-            main_toggle: "Win+Shift+/".into(),
+            island_toggle: "Alt+/".into(),
+            main_toggle: "Alt+Shift+/".into(),
         }
     }
 }
@@ -348,8 +348,8 @@ mod tests {
     #[test]
     fn defaults_match_design_spec() {
         let s = LocalSettings::default();
-        assert_eq!(s.hotkeys.island_toggle, "Win+/");
-        assert_eq!(s.hotkeys.main_toggle, "Win+Shift+/");
+        assert_eq!(s.hotkeys.island_toggle, "Alt+/");
+        assert_eq!(s.hotkeys.main_toggle, "Alt+Shift+/");
         assert!(s.island.position_locked);
         assert_eq!(s.island.collapsed_width, 268);
         assert_eq!(s.island.collapsed_height, 30);

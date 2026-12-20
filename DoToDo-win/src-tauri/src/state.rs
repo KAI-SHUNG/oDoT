@@ -747,7 +747,7 @@ mod tests {
             state.update_settings(conflict),
             Err(CoreError::HotkeyConflict(_))
         ));
-        assert_eq!(state.settings().hotkeys.island_toggle, "Win+/");
+        assert_eq!(state.settings().hotkeys.island_toggle, "Alt+/");
 
         // End-to-end item quick-create + complete + Ctrl+Z undo + Ctrl+Y redo.
         let created = state.item_quick("写文档".into(), true).await.unwrap();

@@ -347,26 +347,17 @@ impl<R: Runtime> TauriHotkeyRegistrar<R> {
 impl<R: Runtime> HotkeyRegistrar for TauriHotkeyRegistrar<R> {
     fn register(&self, shortcut: Shortcut, action: HotkeyAction) -> Result<(), String> {
         let cb = self.on_trigger.clone();
-        match self
-            .app
+        self.app
             .global_shortcut()
             .on_shortcut(shortcut, move |_app, _sc, event| {
                 if event.state == ShortcutState::Pressed {
                     cb(action);
                 }
-            }) {
-            Ok(()) => Ok(()),
-            Err(err) if crate::win_hotkey_hook::can_handle(shortcut) => {
-                // Windows IME reserves `Win+/` in `RegisterHotKey`; fall back to WH_KEYBOARD_LL.
-                crate::win_hotkey_hook::register(shortcut, action, self.on_trigger.clone())
-                    .map_err(|hook_err| format!("{err}; fallback: {hook_err}"))
-            }
-            Err(err) => Err(err.to_string()),
-        }
+            })
+            .map_err(|e| e.to_string())
     }
 
     fn unregister(&self, shortcut: Shortcut) -> Result<(), String> {
-        crate::win_hotkey_hook::unregister(shortcut);
         self.app
             .global_shortcut()
             .unregister(shortcut)
@@ -375,14 +366,9 @@ impl<R: Runtime> HotkeyRegistrar for TauriHotkeyRegistrar<R> {
 
     fn probe(&self, shortcut: Shortcut) -> Result<(), String> {
         let gs = self.app.global_shortcut();
-        match gs.register(shortcut) {
-            Ok(()) => {
-                let _ = gs.unregister(shortcut);
-                Ok(())
-            }
-            Err(_) if crate::win_hotkey_hook::can_handle(shortcut) => Ok(()),
-            Err(err) => Err(err.to_string()),
-        }
+        gs.register(shortcut).map_err(|e| e.to_string())?;
+        let _ = gs.unregister(shortcut);
+        Ok(())
     }
 }
 
@@ -504,17 +490,17 @@ mod tests {
         // Swap island and main hotkeys cleanly.
         let swapped = mgr
             .apply(&HotkeySettings {
-                island_toggle: "Win+Shift+/".into(),
-                main_toggle: "Win+/".into(),
+                island_toggle: "Alt+Shift+/".into(),
+                main_toggle: "Alt+/".into(),
             })
             .unwrap();
-        assert_eq!(swapped.island_toggle, "Win+Shift+/");
-        assert_eq!(swapped.main_toggle, "Win+/");
+        assert_eq!(swapped.island_toggle, "Alt+Shift+/");
+        assert_eq!(swapped.main_toggle, "Alt+/");
 
         // Disable main_toggle with empty string.
         let partial = mgr
             .apply(&HotkeySettings {
-                island_toggle: "Win+/".into(),
+                island_toggle: "Alt+/".into(),
                 main_toggle: String::new(),
             })
             .unwrap();

@@ -27,9 +27,12 @@ fn create_island_window<R: Runtime>(
     settings: &LocalSettings,
 ) -> tauri::Result<()> {
     let win = WebviewWindowBuilder::new(app, ISLAND_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
-        .title("DoToDo Island")
+        .title("")
         .transparent(true)
         .decorations(false)
+        .minimizable(false)
+        .maximizable(false)
+        .closable(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .shadow(false)
@@ -47,13 +50,6 @@ fn create_island_window<R: Runtime>(
         let rect = collapsed_pill_rect(mon, &settings.island);
         let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
-    }
-
-    // Strip caption styles, apply native Win11 rounded Transient Acrylic, and WS_EX_NOACTIVATE.
-    crate::island::effects::apply_island_backdrop(&win, settings.island.backdrop, settings.theme);
-    #[cfg(windows)]
-    if let Ok(hwnd) = win.hwnd() {
-        crate::island::win32::set_window_no_activate(hwnd.0 as isize, true);
     }
 
     // Track focus gain / click-outside blur to drive Dynamic Island collapse immediately.
@@ -81,7 +77,15 @@ fn create_island_window<R: Runtime>(
         _ => {}
     });
 
+    // Show first (uses SW_SHOWNOACTIVATE because `.focused(false)` is set), then apply native
+    // Win11 DWM backdrop and `WS_EX_NOACTIVATE` so `tao`'s initial `show()` style diff does not
+    // overwrite them.
     let _ = win.show();
+    crate::island::effects::apply_island_backdrop(&win, settings.island.backdrop, settings.theme);
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        crate::island::win32::set_window_no_activate(hwnd.0 as isize, true);
+    }
     Ok(())
 }
 

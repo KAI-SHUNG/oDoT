@@ -35,6 +35,15 @@ pub fn island_collapse(app: AppHandle, state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+pub fn island_blur(app: AppHandle, state: State<'_, AppState>) {
+    let cfg = state.settings().island;
+    let composing = state.is_ime_composing();
+    state
+        .island()
+        .dispatch(&app, &cfg, IslandInput::WindowBlur { composing });
+}
+
+#[tauri::command]
 pub fn island_collapsed(app: AppHandle, state: State<'_, AppState>) {
     let cfg = state.settings().island;
     state

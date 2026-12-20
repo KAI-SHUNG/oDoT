@@ -1,31 +1,29 @@
-//! Isolated Win32 helpers for borderless popup styling, native Windows 11 DWM rounded
-//! Transient Acrylic backdrop, foreground focus capture/restore, cursor lookup,
-//! `WS_EX_NOACTIVATE`, and fullscreen detection.
+//! Isolated Win32 helpers for native Windows 11 DWM rounded Transient Acrylic backdrop,
+//! foreground focus capture/restore, cursor lookup, `WS_EX_NOACTIVATE`, and fullscreen detection.
+//!
+//! IMPORTANT: Never mutate `GWL_STYLE`, call `SetWindowRgn`, call `SWP_FRAMECHANGED`, or call
+//! `DwmExtendFrameIntoClientArea(-1)` on a Tauri/tao `.decorations(false)` window — doing so
+//! breaks `tao`'s borderless frame and makes Windows paint a legacy titlebar with 3 caption buttons.
 
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
+        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
         DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
-        DwmSetWindowAttribute,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-    use windows_sys::Win32::UI::Controls::MARGINS;
     use windows_sys::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
         SHQueryUserNotificationState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow,
-        GetWindowLongPtrW, GetWindowRect, IsWindow, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-        WS_CAPTION, WS_EX_NOACTIVATE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+        GetWindowRect, IsWindow, SetForegroundWindow, SetWindowLongPtrW, WS_EX_NOACTIVATE,
     };
 
     pub fn capture_foreground_window(exclude_hwnd: Option<isize>) -> Option<isize> {
@@ -65,35 +63,7 @@ mod imp {
         }
     }
 
-    /// Strip caption/thickframe/system-menu styles so Windows can never paint a classic
-    /// titlebar or minimize/maximize/close buttons on the borderless Dynamic Island window.
-    pub fn make_borderless_popup(hwnd: isize) {
-        if hwnd == 0 {
-            return;
-        }
-        let ptr = hwnd as HWND;
-        // SAFETY: updating style on a window owned by this process.
-        unsafe {
-            let style = GetWindowLongPtrW(ptr, GWL_STYLE);
-            let forbidden =
-                (WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
-                    as isize;
-            let next = (style & !forbidden) | (WS_POPUP as isize);
-            if next != style {
-                let _ = SetWindowLongPtrW(ptr, GWL_STYLE, next);
-                let _ = SetWindowPos(
-                    ptr,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
-            }
-        }
-    }
-
+    /// Toggle `WS_EX_NOACTIVATE` without `SWP_FRAMECHANGED` so `tao`'s borderless frame stays intact.
     pub fn set_window_no_activate(hwnd: isize, no_activate: bool) {
         if hwnd == 0 {
             return;
@@ -109,15 +79,6 @@ mod imp {
             };
             if next != ex {
                 let _ = SetWindowLongPtrW(ptr, GWL_EXSTYLE, next);
-                let _ = SetWindowPos(
-                    ptr,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
             }
         }
     }
@@ -146,21 +107,14 @@ mod imp {
         status == 0 && data == 0
     }
 
-    /// Apply native Windows 11 DWM rounded corners + System Backdrop (`DWMSBT_TRANSIENTWINDOW`
-    /// for always-translucent Acrylic that never turns solid grey when unfocused, or Mica/None).
-    /// Does NOT call `SetWindowRgn`, preserving full DWM DirectComposition transparency and
-    /// anti-aliased rounded corners with zero black triangles and zero legacy titlebar.
+    /// Apply Win11 DWM attributes (`DWMWCP_ROUND`, `DWMWA_BORDER_COLOR = NONE`,
+    /// `DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMSBT_TRANSIENTWINDOW`) without mutating `GWL_STYLE`
+    /// or extending the non-client frame, preserving Tauri's pure borderless window cleanly.
     pub fn apply_win11_backdrop(hwnd: isize, kind: crate::settings::BackdropKind, dark_mode: bool) {
         if hwnd == 0 {
             return;
         }
         let ptr = hwnd as HWND;
-        let margins = MARGINS {
-            cxLeftWidth: -1,
-            cxRightWidth: -1,
-            cyTopHeight: -1,
-            cyBottomHeight: -1,
-        };
         let dark_val: i32 = if dark_mode { 1 } else { 0 };
         let corner_pref: i32 = DWMWCP_ROUND;
         let border_color: u32 = DWMWA_COLOR_NONE;
@@ -169,11 +123,9 @@ mod imp {
             crate::settings::BackdropKind::Mica => DWMSBT_MAINWINDOW,
             crate::settings::BackdropKind::None => DWMSBT_NONE,
         };
-        let _ = DWMSBT_AUTO;
 
         // SAFETY: standard Win11 DWM attribute calls on a window owned by this process.
         unsafe {
-            let _ = DwmExtendFrameIntoClientArea(ptr, &margins);
             let _ = DwmSetWindowAttribute(
                 ptr,
                 DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
@@ -282,7 +234,6 @@ mod imp {
     pub fn cursor_pos() -> Option<(i32, i32)> {
         None
     }
-    pub fn make_borderless_popup(_hwnd: isize) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
     pub fn is_system_dark_mode() -> bool {
         false
@@ -295,5 +246,5 @@ mod imp {
 
 pub use imp::{
     apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
-    is_system_dark_mode, make_borderless_popup, restore_foreground_window, set_window_no_activate,
+    is_system_dark_mode, restore_foreground_window, set_window_no_activate,
 };

@@ -5,7 +5,6 @@ pub mod island;
 pub mod settings;
 pub mod state;
 pub mod tray;
-pub mod win_hotkey_hook;
 pub mod windows;
 
 use crate::core::api::HttpApiClient;
@@ -175,6 +174,7 @@ pub fn run() {
             commands::settings::hotkey_record_test,
             commands::island::island_expand,
             commands::island::island_collapse,
+            commands::island::island_blur,
             commands::island::island_collapsed,
             commands::island::island_set_expanded_height,
             commands::island::island_set_composing,

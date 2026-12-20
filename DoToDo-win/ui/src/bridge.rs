@@ -400,6 +400,10 @@ pub async fn island_collapse() {
     let _ = invoke_unit("island_collapse", &Empty {}).await;
 }
 
+pub async fn island_blur() {
+    let _ = invoke_unit("island_blur", &Empty {}).await;
+}
+
 pub async fn island_collapsed() {
     let _ = invoke_unit("island_collapsed", &Empty {}).await;
 }

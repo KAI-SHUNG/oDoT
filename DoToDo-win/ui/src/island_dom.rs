@@ -100,6 +100,15 @@ pub fn set_timeout_ms(ms: i32, f: impl FnOnce() + 'static) {
     cb.forget();
 }
 
+/// Register a `window.addEventListener("blur", ...)` listener as a reliable backup
+/// for click-outside collapse inside WebView2.
+pub fn listen_window_blur(f: impl Fn() + 'static) {
+    let Some(win) = web_sys::window() else { return };
+    let cb = wasm_bindgen::closure::Closure::<dyn Fn()>::new(f);
+    let _ = win.add_event_listener_with_callback("blur", cb.as_ref().unchecked_ref());
+    cb.forget();
+}
+
 /// Schedule a repeating interval in milliseconds (used to refresh the pill clock).
 pub fn set_interval_ms(ms: i32, f: impl Fn() + 'static) {
     let Some(win) = web_sys::window() else { return };

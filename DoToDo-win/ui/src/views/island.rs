@@ -5,8 +5,8 @@ use crate::components::island_list::IslandItemSection;
 use crate::components::island_pill::IslandPill;
 use crate::island_actions::{IslandActionCtx, dispatch_island_intent};
 use crate::island_dom::{
-    current_local_hm, focus_input_by_id, keyboard_event_to_chord, set_interval_ms, set_timeout_ms,
-    sync_island_expanded_height,
+    current_local_hm, focus_input_by_id, keyboard_event_to_chord, listen_window_blur,
+    set_interval_ms, set_timeout_ms, sync_island_expanded_height,
 };
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
@@ -37,18 +37,12 @@ pub fn IslandView() -> impl IntoView {
     let on_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
         set_timeout_ms(2200, move || {
-            if toast.get_untracked().as_deref() == Some(msg.as_str()) {
-                set_toast.set(None);
-            }
+            if toast.get_untracked().as_deref() == Some(msg.as_str()) { set_toast.set(None); }
         });
     });
 
     let apply_snapshot = move |snap: StoreSnapshotDto| {
-        let mut map = BTreeMap::new();
-        for item in snap.items {
-            map.insert(item.id, item);
-        }
-        set_items_map.set(map);
+        set_items_map.set(snap.items.into_iter().map(|i| (i.id, i)).collect());
         set_today.set(snap.today);
         set_tz.set(snap.tz);
         set_conn.set(snap.conn);
@@ -97,6 +91,11 @@ pub fn IslandView() -> impl IntoView {
                     spawn_local(bridge::island_collapsed());
                 }
             });
+        });
+        listen_window_blur(move || {
+            if expanded.get_untracked() && !composing.get_untracked() {
+                spawn_local(bridge::island_blur());
+            }
         });
         set_interval_ms(10_000, move || set_clock.set(current_local_hm()));
     });
