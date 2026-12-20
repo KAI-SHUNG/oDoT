@@ -107,7 +107,7 @@ fn create_main_window<R: Runtime>(
         .title("DoToDo")
         .decorations(true)
         .resizable(true)
-        .min_inner_size(360.0, 560.0)
+        .min_inner_size(520.0, 380.0)
         .inner_size(
             settings.main_window.width as f64,
             settings.main_window.height as f64,
@@ -116,13 +116,19 @@ fn create_main_window<R: Runtime>(
         .visible(false)
         .build()?;
 
-    // Closing the Main window hides it back to the silent tray instead of exiting the process.
+    // Closing the Main window saves its resized dimensions and hides back to the silent tray.
     let win_clone = win.clone();
-    win.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    let app_handle = app.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
+            persist_main_window_size(&app_handle, &win_clone);
             let _ = win_clone.hide();
         }
+        WindowEvent::Focused(false) => {
+            persist_main_window_size(&app_handle, &win_clone);
+        }
+        _ => {}
     });
 
     if visible_on_start {
@@ -132,6 +138,18 @@ fn create_main_window<R: Runtime>(
     }
 
     Ok(())
+}
+
+fn persist_main_window_size<R: Runtime>(app: &AppHandle<R>, win: &tauri::WebviewWindow<R>) {
+    let Ok(size) = win.inner_size() else { return };
+    let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+    let logical_w = ((size.width as f64) / scale).round() as u32;
+    let logical_h = ((size.height as f64) / scale).round() as u32;
+    if logical_w > 0 && logical_h > 0 {
+        if let Some(state) = app.try_state::<AppState>() {
+            state.save_main_window_size(logical_w, logical_h);
+        }
+    }
 }
 
 pub fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {

@@ -1,0 +1,578 @@
+/* DoToDo-win 紧凑横矩形主窗口样式（默认 760x520 可调大小，保持居中单栏卡片布局） */
+
+.win-main-root {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-body);
+  user-select: text;
+}
+
+.win-main-shell {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 20px 24px 86px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 首页顶部栏 */
+.win-home-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 40px;
+}
+
+.win-home-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.win-home-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 今日 / 明日主卡片 */
+.win-day-card {
+  padding: 4px 18px;
+}
+
+.win-day-section {
+  padding: 12px 0;
+}
+
+.win-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  margin-bottom: var(--space-1);
+}
+
+.win-day-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.win-day-divider {
+  height: 1px;
+  background: var(--border-divider);
+}
+
+/* 列表行与右键/悬浮删除操作 */
+.win-clean-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.win-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.win-row-wrap > .clean-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.win-row-del {
+  flex: none;
+  opacity: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.win-row-wrap:hover .win-row-del,
+.win-row-del:focus-visible {
+  opacity: 1;
+}
+
+.win-row-del:hover {
+  color: var(--text-danger);
+  background: var(--bg-danger-soft);
+}
+
+/* 集合入口卡（完成 / 全部 / 回收站） */
+.win-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px 20px;
+  text-align: left;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.win-entry-card:hover {
+  background: var(--bg-hover);
+}
+
+.win-entry-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.win-entry-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.win-entry-count {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 底部悬浮新建与撤销/重做栏 */
+.win-bottom-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 300;
+  background: var(--bg-canvas);
+  border-top: 1px solid var(--border-divider);
+  padding: 8px 24px 12px;
+}
+
+.win-bottom-inner {
+  max-width: 632px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.win-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.win-new-btn:hover {
+  color: var(--accent-hover);
+}
+
+.win-plus-circle {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.win-undo-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.win-undo-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.win-undo-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* 子页面顶部栏 */
+.win-sub-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+}
+
+.win-back-btn {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.win-back-btn:hover {
+  background: var(--bg-accent-soft);
+}
+
+.win-sub-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.win-sub-right {
+  justify-self: end;
+}
+
+.win-text-btn {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.win-text-btn.primary {
+  font-weight: 600;
+}
+
+.win-text-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 表单与设置卡片 */
+.win-form-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.win-plain-input,
+.win-plain-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  padding: 12px 16px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--text-primary);
+  outline: none;
+  resize: vertical;
+}
+
+.win-divider {
+  height: 1px;
+  background: var(--border-divider);
+  margin: 0 16px;
+}
+
+.win-form-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 6px 16px;
+}
+
+.win-form-row.clickable {
+  cursor: pointer;
+}
+
+.win-form-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.win-form-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--bg-accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.win-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.win-form-label {
+  font-size: 14.5px;
+  color: var(--text-primary);
+}
+
+.win-form-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.win-form-val {
+  font-size: 12.5px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.win-inline-input,
+.win-inline-select {
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  padding: 6px 10px;
+  min-height: 32px;
+  outline: none;
+}
+
+.win-inline-input:focus,
+.win-inline-select:focus {
+  border-color: var(--accent);
+}
+
+.win-inline-input.wide {
+  width: 260px;
+  max-width: 55vw;
+}
+
+.win-time-drawer {
+  padding: 8px 16px 14px;
+  border-top: 1px solid var(--border-row);
+}
+
+.win-slot-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.win-slot-tab {
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.win-slot-tab[data-active="true"] {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.win-danger-btn {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-danger);
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.win-danger-btn:hover {
+  background: var(--bg-danger-soft);
+}
+
+/* 回收站行 */
+.win-trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.win-trash-row:last-child {
+  border-bottom: none;
+}
+
+/* 登录页 */
+.win-login-wrap {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.win-login-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.win-login-card h2 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--text-primary);
+}
+
+.win-login-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.win-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.win-field input {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+/* 设置页分组、滑块、快捷键录制器 */
+.win-sec-title {
+  margin: 4px 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.win-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.win-slider-wrap input[type="range"] {
+  width: 130px;
+  accent-color: var(--accent);
+}
+
+.win-hotkey-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win-hotkey-box {
+  min-width: 126px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.win-hotkey-box.is-recording {
+  border-color: var(--accent);
+  background: var(--bg-accent-soft);
+  color: var(--accent);
+}
+
+.win-status-msg {
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.win-status-msg.ok {
+  background: var(--bg-accent-soft);
+  color: var(--text-accent);
+}
+
+.win-status-msg.err {
+  background: var(--bg-danger-soft);
+  color: var(--text-danger);
+}
+
+.win-toast-pill {
+  position: fixed;
+  right: 20px;
+  bottom: 62px;
+  z-index: 400;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--bg-card);
+  font-size: 12.5px;
+  box-shadow: var(--shadow-popover);
+}

@@ -46,23 +46,83 @@ pub struct HistoryActionResultDto {
     pub can_redo: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IslandSettingsDto {
+    #[serde(default = "default_monitor")]
+    pub monitor: serde_json::Value,
+    #[serde(default = "default_top_margin")]
+    pub top_margin: i32,
     pub offset_x: i32,
     pub position_locked: bool,
     pub collapsed_width: u32,
     pub collapsed_height: u32,
     pub expanded_width: u32,
+    #[serde(default = "default_max_ratio")]
+    pub expanded_max_height_ratio: f64,
     pub glass_alpha: f64,
     pub glass_veil_alpha: f64,
+    #[serde(default = "default_backdrop")]
+    pub backdrop: String,
+    #[serde(default = "default_true")]
+    pub hide_on_fullscreen: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+fn default_monitor() -> serde_json::Value {
+    serde_json::Value::String("primary".into())
+}
+fn default_top_margin() -> i32 {
+    4
+}
+fn default_max_ratio() -> f64 {
+    0.65
+}
+fn default_backdrop() -> String {
+    "none".into()
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MainWindowSettingsDto {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotkeySettingsDto {
+    pub island_toggle: String,
+    pub main_toggle: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotifySettingsDto {
+    pub toast: bool,
+    pub sound: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupSettingsDto {
+    pub autostart: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocalSettingsDto {
     pub server_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_base_url: Option<String>,
     pub device_name: String,
     pub theme: String,
     pub island: IslandSettingsDto,
+    pub main_window: MainWindowSettingsDto,
+    pub hotkeys: HotkeySettingsDto,
+    pub notify: NotifySettingsDto,
+    pub startup: StartupSettingsDto,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HotkeyTestResultDto {
+    pub normalized: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,6 +250,23 @@ pub fn current_window_label() -> String {
     "island".into()
 }
 
+/// Toggle `.density-compact` on `<html>` (enabled only for `island`, removed for `main`
+/// so the desktop main window renders solid desktop cards from `tokens.css`).
+pub fn set_document_compact(compact: bool) {
+    let Some(root) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    else {
+        return;
+    };
+    let list = root.class_list();
+    if compact {
+        let _ = list.add_1("density-compact");
+    } else {
+        let _ = list.remove_1("density-compact");
+    }
+}
+
 pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
     let Some(win) = web_sys::window() else { return };
     let Some(doc) = win.document() else { return };
@@ -277,6 +354,35 @@ pub async fn fetch_snapshot() -> Result<StoreSnapshotDto, UiError> {
 
 pub async fn fetch_settings() -> Result<LocalSettingsDto, UiError> {
     invoke("local_settings_get", &Empty {}).await
+}
+
+pub async fn save_settings(settings: LocalSettingsDto) -> Result<LocalSettingsDto, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        settings: LocalSettingsDto,
+    }
+    invoke("local_settings_set", &P { settings }).await
+}
+
+pub async fn hotkey_record_test(
+    accelerator: String,
+    for_action: Option<&'static str>,
+) -> Result<HotkeyTestResultDto, UiError> {
+    #[derive(Serialize)]
+    struct P {
+        accelerator: String,
+        for_action: Option<&'static str>,
+    }
+    invoke(
+        "hotkey_record_test",
+        &ArgsWrap {
+            args: P {
+                accelerator,
+                for_action,
+            },
+        },
+    )
+    .await
 }
 
 pub async fn fetch_auth_status() -> Result<AuthStatusDto, UiError> {

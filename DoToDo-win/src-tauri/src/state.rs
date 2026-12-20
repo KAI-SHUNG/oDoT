@@ -493,6 +493,26 @@ impl AppState {
         Ok(next)
     }
 
+    /// Persist resized Main window logical dimensions (clamped to valid bounds) when changed.
+    pub fn save_main_window_size(&self, width: u32, height: u32) {
+        let mut next = self.settings();
+        next.main_window.width = width;
+        next.main_window.height = height;
+        next.normalize();
+        let changed = {
+            let mut guard = self.settings.lock().unwrap();
+            if guard.main_window == next.main_window {
+                false
+            } else {
+                guard.main_window = next.main_window.clone();
+                true
+            }
+        };
+        if changed {
+            let _ = save_settings_atomic(&self.settings_path, &next);
+        }
+    }
+
     /// Initial best-effort registration of configured global hotkeys during app startup.
     pub fn register_initial_hotkeys(&self) -> Vec<CoreError> {
         let hotkeys = self.settings().hotkeys;
