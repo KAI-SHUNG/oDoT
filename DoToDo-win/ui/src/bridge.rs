@@ -207,16 +207,22 @@ pub fn apply_theme_and_glass(settings: &LocalSettingsDto) {
     if let Ok(el) = root.dyn_into::<web_sys::HtmlElement>() {
         let style = el.style();
         let a = settings.island.glass_alpha.clamp(0.32, 0.76);
-        // Win11 native Transient Acrylic runs directly underneath, so keep CSS tint ultra-light
-        // and let the white translucent veil (`--glass-veil`) gently isolate harsh background hues.
-        let a_top = (a * 0.36).clamp(0.10, 0.32);
-        let a_bot = (a * 0.22).clamp(0.05, 0.22);
         let dark = settings.theme == "dark"
             || (settings.theme == "system" && prefers_dark(&win));
-        let veil = if dark {
-            settings.island.glass_veil_alpha * 0.45
+        // Keep Win11 native Transient Acrylic translucent while lifting the frosted glass base
+        // brighter and cleaner; `--glass-veil` adds the extra white color-isolating layer.
+        let (a_top, a_bot, veil) = if dark {
+            (
+                (a * 0.34).clamp(0.12, 0.30),
+                (a * 0.22).clamp(0.08, 0.20),
+                (settings.island.glass_veil_alpha * 0.70).clamp(0.06, 0.24),
+            )
         } else {
-            settings.island.glass_veil_alpha
+            (
+                (a * 0.72).clamp(0.24, 0.58),
+                (a * 0.54).clamp(0.18, 0.44),
+                (settings.island.glass_veil_alpha + 0.08).clamp(0.08, 0.36),
+            )
         };
         let _ = style.set_property("--island-a-top", &format!("{a_top:.3}"));
         let _ = style.set_property("--island-a-bot", &format!("{a_bot:.3}"));

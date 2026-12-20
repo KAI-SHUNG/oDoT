@@ -131,7 +131,7 @@
  * --glass-text-*：高通透润毛玻璃上的专用高对比度文字色；灵动岛内禁用 --text-muted。 */
 .density-compact {
   --bg-card: rgba(255, 255, 255, var(--glass-alpha, 0.52));
-  --glass-veil: rgba(255, 255, 255, 0.16);
+  --glass-veil: rgba(255, 255, 255, 0.22);
   --glass-text-primary: #162130;
   --glass-text-meta: #314359;
   --glass-text-danger: #9f2929;
@@ -147,7 +147,7 @@
 
 :root[data-theme="dark"] .density-compact {
   --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
-  --glass-veil: rgba(255, 255, 255, 0.07);
+  --glass-veil: rgba(255, 255, 255, 0.11);
   --shadow-card: 0 14px 36px #00000070;
   --glass-text-primary: #f5f7fb;
   --glass-text-meta: #ccd5e3;
@@ -159,7 +159,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .density-compact {
     --bg-card: rgba(26, 30, 38, var(--glass-alpha, 0.52));
-    --glass-veil: rgba(255, 255, 255, 0.07);
+    --glass-veil: rgba(255, 255, 255, 0.11);
     --shadow-card: 0 14px 36px #00000070;
     --glass-text-primary: #f5f7fb;
     --glass-text-meta: #ccd5e3;
