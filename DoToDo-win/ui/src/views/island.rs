@@ -8,6 +8,7 @@ use crate::island_dom::{
     current_local_hm, focus_input_by_id, keyboard_event_to_chord, listen_window_blur,
     set_interval_ms, set_timeout_ms, sync_island_expanded_height,
 };
+use crate::island_drag::IslandDragController;
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
 use dotodo_protocol::{Item, ItemId, Timestamp, TzName};
@@ -23,6 +24,8 @@ pub fn IslandView() -> impl IntoView {
     let (conn, set_conn) = signal(ConnStatus::LoggedOut);
     let (expanded, set_expanded) = signal(false);
     let (locked, set_locked) = signal(true);
+    let (offset_x, set_offset_x) = signal(0i32);
+    let drag = IslandDragController::new(offset_x, set_offset_x);
     let (clock, set_clock) = signal(current_local_hm());
 
     let (focus_zone, set_focus_zone) = signal(FocusZone::Input);
@@ -52,6 +55,7 @@ pub fn IslandView() -> impl IntoView {
             if let Ok(settings) = bridge::fetch_settings().await {
                 bridge::apply_theme_and_glass(&settings);
                 set_locked.set(settings.island.position_locked);
+                set_offset_x.set(settings.island.offset_x);
             }
             if let Ok(snap) = bridge::fetch_snapshot().await {
                 apply_snapshot(snap);
@@ -69,6 +73,7 @@ pub fn IslandView() -> impl IntoView {
         bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
             bridge::apply_theme_and_glass(&s);
             set_locked.set(s.island.position_locked);
+            set_offset_x.set(s.island.offset_x);
         });
         bridge::listen_event::<serde_json::Value>("island://expand", move |_| {
             set_editing_id.set(None);
@@ -145,16 +150,8 @@ pub fn IslandView() -> impl IntoView {
         };
         ev.prevent_default();
         let ctx = IslandActionCtx {
-            draft,
-            set_draft,
-            set_focus_zone,
-            selected_idx,
-            set_selected_idx,
-            editing_id,
-            set_editing_id,
-            edit_text,
-            set_edit_text,
-            on_toast,
+            draft, set_draft, set_focus_zone, selected_idx, set_selected_idx,
+            editing_id, set_editing_id, edit_text, set_edit_text, on_toast,
         };
         dispatch_island_intent(intent, &flat, &ctx);
     };
@@ -162,26 +159,26 @@ pub fn IslandView() -> impl IntoView {
     view! {
         <div
             class=move || if expanded.get() { "island-host is-expanded" } else { "island-host" }
-            on:click=move |_| {
-                if expanded.get_untracked() {
-                    spawn_local(bridge::island_blur());
-                }
-            }
+            on:click=move |_| if expanded.get_untracked() { spawn_local(bridge::island_blur()); }
         >
             <div
                 id="island-surface"
                 tabindex="-1"
-                class=move || {
-                    format!(
-                        "island-surface {}{}",
-                        if expanded.get() { "expanded" } else { "collapsed" },
-                        if !locked.get() { " unlocked" } else { "" }
-                    )
-                }
+                class=move || format!(
+                    "island-surface {}{}{}{}",
+                    if expanded.get() { "expanded" } else { "collapsed" },
+                    if !locked.get() { " unlocked" } else { "" },
+                    if drag.is_dragging() { " is-dragging" } else { "" },
+                    if drag.is_snapped() { " is-snapped" } else { "" }
+                )
                 on:keydown=on_keydown
+                on:pointerdown=move |ev| drag.on_pointer_down(ev, expanded.get_untracked(), locked.get_untracked())
+                on:pointermove=move |ev| drag.on_pointer_move(ev)
+                on:pointerup=move |ev| drag.on_pointer_end(ev, true)
+                on:pointercancel=move |ev| drag.on_pointer_end(ev, false)
                 on:click=move |ev: web_sys::MouseEvent| {
                     ev.stop_propagation();
-                    if !expanded.get_untracked() {
+                    if !drag.take_suppress_click() && !expanded.get_untracked() {
                         spawn_local(bridge::island_expand());
                     }
                 }

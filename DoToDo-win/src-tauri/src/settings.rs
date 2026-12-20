@@ -97,15 +97,15 @@ impl Default for IslandSettings {
     fn default() -> Self {
         Self {
             monitor: MonitorPref::Primary,
-            top_margin: 4,
+            top_margin: 8,
             offset_x: 0,
             position_locked: true,
             collapsed_width: 268,
             collapsed_height: 30,
             expanded_width: 384,
             expanded_max_height_ratio: 0.65,
-            glass_alpha: 0.46,
-            glass_veil_alpha: 0.14,
+            glass_alpha: 0.64,
+            glass_veil_alpha: 0.20,
             backdrop: BackdropKind::None,
             hide_on_fullscreen: true,
         }
@@ -122,8 +122,8 @@ pub struct MainWindowSettings {
 impl Default for MainWindowSettings {
     fn default() -> Self {
         Self {
-            width: 390,
-            height: 560,
+            width: 367,
+            height: 607,
         }
     }
 }
@@ -275,6 +275,8 @@ impl LocalSettings {
             self.island.expanded_max_height_ratio.clamp(0.35, 0.85);
         self.island.glass_alpha = self.island.glass_alpha.clamp(0.32, 0.76);
         self.island.glass_veil_alpha = self.island.glass_veil_alpha.clamp(0.0, 0.30);
+        // Always use large-radius translucent canvas (8px native DWM acrylic option removed).
+        self.island.backdrop = BackdropKind::None;
 
         self.main_window.width = self.main_window.width.clamp(320, 1200);
         self.main_window.height = self.main_window.height.clamp(380, 1100);
@@ -354,10 +356,11 @@ mod tests {
         assert_eq!(s.island.collapsed_width, 268);
         assert_eq!(s.island.collapsed_height, 30);
         assert_eq!(s.island.expanded_width, 384);
-        assert!((s.island.glass_alpha - 0.46).abs() < 1e-9);
-        assert!((s.island.glass_veil_alpha - 0.14).abs() < 1e-9);
-        assert_eq!(s.main_window.width, 390);
-        assert_eq!(s.main_window.height, 560);
+        assert!((s.island.glass_alpha - 0.64).abs() < 1e-9);
+        assert!((s.island.glass_veil_alpha - 0.20).abs() < 1e-9);
+        assert_eq!(s.island.top_margin, 8);
+        assert_eq!(s.main_window.width, 367);
+        assert_eq!(s.main_window.height, 607);
     }
 
     #[test]
@@ -421,7 +424,7 @@ mod tests {
         let decoded = LocalSettings::from_toml_str(&encoded).unwrap();
         assert_eq!(decoded, s);
         assert_eq!(decoded.effective_web_url(), Some("http://127.0.0.1:5173"));
-        assert!((decoded.effective_veil_alpha(false) - 0.14).abs() < 1e-9);
-        assert!((decoded.effective_veil_alpha(true) - 0.063).abs() < 1e-9);
+        assert!((decoded.effective_veil_alpha(false) - 0.20).abs() < 1e-9);
+        assert!((decoded.effective_veil_alpha(true) - 0.09).abs() < 1e-9);
     }
 }

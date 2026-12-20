@@ -37,6 +37,7 @@ pub async fn run_fullscreen_watcher<R: Runtime>(
 
             let want_click_through = if cfg.backdrop == BackdropKind::None
                 && cur_state == IslandState::Collapsed
+                && !state.island().is_dragging()
             {
                 let cursor = win32::cursor_pos();
                 let pill = collapsed_pill_hit_rect(&app, &cfg);

@@ -52,7 +52,7 @@ flowchart LR
 | 标签 | 用途 | 关键属性 |
 | --- | --- | --- |
 | `island` | 顶部灵动岛（胶囊 ⇄ 展开矩形） | `transparent: true`、`decorations: false`、`alwaysOnTop: true`、`skipTaskbar: true`、`shadow: false`、`resizable: false`、`focus: false`；**启动后始终显示**于屏幕顶部居中；收起态 `268 × 30`（逻辑像素），展开态 `384 × 自适应`（≤ 工作区 65%） |
-| `main` | 托盘静默主体（紧凑窄竖版微透明窗口，保持原有单栏卡片布局） | 默认**隐藏**（不出现在任务栏，仅静默驻留托盘）；紧凑窄竖版默认 `390 × 560`（最小 `320 × 400`，可自由缩放并记忆尺寸），默认出现在主屏**右侧偏下**工作区且轻度微透明（~95.5% 不透明）、隐藏滚动条、5 条以上事项免滚动；按第二快捷键或点托盘显示，点关闭按钮仅隐藏回托盘；首次未登录时自动弹出显示登录页 |
+| `main` | 托盘静默主体（紧凑窄竖版微透明窗口，保持原有单栏卡片布局） | 默认**隐藏**（不出现在任务栏，仅静默驻留托盘）；紧凑窄竖版默认 `367 × 607`（最小 `320 × 400`，可自由缩放并记忆尺寸），默认出现在主屏**右侧偏下**工作区且轻度微透明（~95.5% 不透明）、隐藏滚动条、5 条以上事项免滚动；按第二快捷键或点托盘显示，点关闭按钮仅隐藏回托盘；首次未登录时自动弹出显示登录页 |
 
 ## 3. 顶部灵动岛行为与形变动画
 
@@ -258,21 +258,21 @@ theme = "system"              # system | light | dark
 
 [island]
 monitor = "primary"           # primary | cursor | 显示器名
-top_margin = 4                # 距工作区顶边偏移（逻辑像素）
+top_margin = 8                # 距工作区顶边偏移（逻辑像素）
 offset_x = 0                  # 距顶部居中的水平偏移（逻辑像素）
-position_locked = true        # 锁定位置，防误拖
+position_locked = true        # 锁定位置，防误拖；解锁后按住胶囊左右拖动，靠近居中 ±24px 自动吸附
 collapsed_width = 268
 collapsed_height = 30
 expanded_width = 384
 expanded_max_height_ratio = 0.65
-glass_alpha = 0.52            # 润毛玻璃基准通透度（0.32–0.76）
-glass_veil_alpha = 0.16       # 额外白色半透明隔色蒙版强度（深色自动乘以 ~0.45 系数保持润感）
-backdrop = "acrylic"          # acrylic | mica | none
+glass_alpha = 0.64            # 大圆角通透玻璃基准不透明度（0.32–0.76）
+glass_veil_alpha = 0.20       # 额外白色半透明隔色蒙版强度
+backdrop = "none"             # 固定使用全透明大圆角画布（已移除 8px 原生毛玻璃选项）
 hide_on_fullscreen = true     # 全屏游戏/视频时临时避让
 
 [main_window]
-width = 390
-height = 560
+width = 367
+height = 607
 
 [hotkeys]                     # 全局快捷键；空字符串 = 不注册
 island_toggle = "Alt+/"

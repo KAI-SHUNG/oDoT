@@ -74,11 +74,23 @@ pub fn island_set_composing(state: State<'_, AppState>, args: ComposingArgs) {
 }
 
 #[tauri::command]
+pub fn island_drag_move(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: DragEndArgs,
+) -> DragEndResult {
+    let cfg = state.settings().island;
+    let snapped = state.island().preview_drag_offset(&app, &cfg, args.offset_x);
+    DragEndResult { offset_x: snapped }
+}
+
+#[tauri::command]
 pub fn island_drag_end(
     app: AppHandle,
     state: State<'_, AppState>,
     args: DragEndArgs,
 ) -> Result<DragEndResult, IpcError> {
+    state.island().end_drag();
     let mut settings = state.settings();
     if settings.island.position_locked {
         return Ok(DragEndResult {

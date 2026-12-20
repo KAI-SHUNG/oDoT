@@ -76,7 +76,6 @@ pub fn MainSettingsView(
 
             {move || draft.get().map(|cur| {
                 let cur_theme = Signal::derive(move || draft.get().map(|d| d.theme).unwrap_or_else(|| "system".into()));
-                let cur_backdrop = Signal::derive(move || draft.get().map(|d| d.island.backdrop).unwrap_or_else(|| "none".into()));
                 let locked = Signal::derive(move || draft.get().map(|d| d.island.position_locked).unwrap_or(true));
                 let hide_fs = Signal::derive(move || draft.get().map(|d| d.island.hide_on_fullscreen).unwrap_or(true));
                 let toast_on = Signal::derive(move || draft.get().map(|d| d.notify.toast).unwrap_or(true));
@@ -142,29 +141,17 @@ pub fn MainSettingsView(
                     <div class="win-sec-title">"顶部灵动岛外观与行为"</div>
                     <section class="win-form-card">
                         <div class="win-form-row">
-                            <span class="win-form-label">"外观材质"</span>
-                            <SegmentedControl
-                                options=vec![
-                                    SegmentedOption::new("none".to_string(), "大圆角半透"),
-                                    SegmentedOption::new("acrylic".to_string(), "毛玻璃 8px"),
-                                ]
-                                value=cur_backdrop
-                                on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.island.backdrop = v; }))
-                            />
-                        </div>
-                        <div class="win-divider"></div>
-                        <div class="win-form-row">
                             <span class="win-form-label">"基础通透度"</span>
                             <div class="win-slider-wrap">
                                 <input type="range" min="0.32" max="0.76" step="0.02"
-                                    prop:value=move || format!("{:.2}", draft.get().map(|d| d.island.glass_alpha).unwrap_or(0.46))
+                                    prop:value=move || format!("{:.2}", draft.get().map(|d| d.island.glass_alpha).unwrap_or(0.64))
                                     on:input=move |ev| {
                                         if let Ok(v) = event_target_value(&ev).parse::<f64>() {
                                             set_draft.update(|d| if let Some(s) = d { s.island.glass_alpha = v; });
                                         }
                                     }
                                 />
-                                <span class="win-form-val">{move || format!("{}%", (draft.get().map(|d| d.island.glass_alpha).unwrap_or(0.46) * 100.0).round() as i32)}</span>
+                                <span class="win-form-val">{move || format!("{}%", (draft.get().map(|d| d.island.glass_alpha).unwrap_or(0.64) * 100.0).round() as i32)}</span>
                             </div>
                         </div>
                         <div class="win-divider"></div>
@@ -172,19 +159,22 @@ pub fn MainSettingsView(
                             <span class="win-form-label">"白色隔色蒙版"</span>
                             <div class="win-slider-wrap">
                                 <input type="range" min="0.00" max="0.30" step="0.02"
-                                    prop:value=move || format!("{:.2}", draft.get().map(|d| d.island.glass_veil_alpha).unwrap_or(0.14))
+                                    prop:value=move || format!("{:.2}", draft.get().map(|d| d.island.glass_veil_alpha).unwrap_or(0.20))
                                     on:input=move |ev| {
                                         if let Ok(v) = event_target_value(&ev).parse::<f64>() {
                                             set_draft.update(|d| if let Some(s) = d { s.island.glass_veil_alpha = v; });
                                         }
                                     }
                                 />
-                                <span class="win-form-val">{move || format!("{}%", (draft.get().map(|d| d.island.glass_veil_alpha).unwrap_or(0.14) * 100.0).round() as i32)}</span>
+                                <span class="win-form-val">{move || format!("{}%", (draft.get().map(|d| d.island.glass_veil_alpha).unwrap_or(0.20) * 100.0).round() as i32)}</span>
                             </div>
                         </div>
                         <div class="win-divider"></div>
                         <div class="win-form-row">
-                            <span class="win-form-label">"锁定顶部位置"</span>
+                            <div class="win-form-stack">
+                                <span class="win-form-label">"锁定顶部位置"</span>
+                                <span class="win-form-sub">"解锁后按住胶囊左右拖动，靠近居中自动吸附"</span>
+                            </div>
                             <ToggleSwitch checked=locked on_change=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.island.position_locked = on; })) />
                         </div>
                         <div class="win-divider"></div>

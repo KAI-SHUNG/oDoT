@@ -178,6 +178,7 @@ pub fn run() {
             commands::island::island_collapsed,
             commands::island::island_set_expanded_height,
             commands::island::island_set_composing,
+            commands::island::island_drag_move,
             commands::island::island_drag_end,
             commands::island::main_toggle,
             commands::island::main_open_settings,

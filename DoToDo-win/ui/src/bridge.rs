@@ -549,10 +549,29 @@ pub async fn island_set_composing(composing: bool) {
     let _ = invoke_unit("island_set_composing", &ArgsWrap { args: P { composing } }).await;
 }
 
-pub async fn island_drag_end(offset_x: i32) {
+#[derive(Deserialize)]
+struct DragOffsetDto {
+    offset_x: i32,
+}
+
+pub async fn island_drag_move(offset_x: i32) -> Option<i32> {
     #[derive(Serialize)]
     struct P {
         offset_x: i32,
     }
-    let _ = invoke_unit("island_drag_end", &ArgsWrap { args: P { offset_x } }).await;
+    invoke::<_, DragOffsetDto>("island_drag_move", &ArgsWrap { args: P { offset_x } })
+        .await
+        .ok()
+        .map(|r| r.offset_x)
+}
+
+pub async fn island_drag_end(offset_x: i32) -> Option<i32> {
+    #[derive(Serialize)]
+    struct P {
+        offset_x: i32,
+    }
+    invoke::<_, DragOffsetDto>("island_drag_end", &ArgsWrap { args: P { offset_x } })
+        .await
+        .ok()
+        .map(|r| r.offset_x)
 }

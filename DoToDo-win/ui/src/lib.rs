@@ -5,6 +5,7 @@ pub mod components;
 pub mod hotkey_capture;
 pub mod island_actions;
 pub mod island_dom;
+pub mod island_drag;
 pub mod island_model;
 pub mod keymap;
 pub mod main_actions;

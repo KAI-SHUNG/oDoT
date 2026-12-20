@@ -109,6 +109,21 @@ pub fn listen_window_blur(f: impl Fn() + 'static) {
     cb.forget();
 }
 
+/// Capture / release pointer events on `#island-surface` for smooth horizontal dragging.
+pub fn set_surface_pointer_capture(pointer_id: i32, capture: bool) {
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("island-surface"))
+    else {
+        return;
+    };
+    if capture {
+        let _ = el.set_pointer_capture(pointer_id);
+    } else {
+        let _ = el.release_pointer_capture(pointer_id);
+    }
+}
+
 /// Schedule a repeating interval in milliseconds (used to refresh the pill clock).
 pub fn set_interval_ms(ms: i32, f: impl Fn() + 'static) {
     let Some(win) = web_sys::window() else { return };

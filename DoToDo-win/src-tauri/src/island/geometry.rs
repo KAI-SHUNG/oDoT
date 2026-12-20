@@ -255,7 +255,7 @@ mod tests {
             assert_eq!(r.width, expected_w);
             assert_eq!(r.height, expected_h);
             assert_eq!(r.x, (1920 - expected_w as i32) / 2);
-            assert_eq!(r.y, (4.0 * scale).round() as i32);
+            assert_eq!(r.y, (8.0 * scale).round() as i32);
         }
     }
 
@@ -341,9 +341,9 @@ mod tests {
 
         let m = mon("MAIN", true, 0, 0, 1920, 1032, 1.0);
         let main_r = default_main_window_rect(&m, &MainWindowSettings::default());
-        assert_eq!(main_r.width, 390);
-        assert_eq!(main_r.height, 560);
-        assert_eq!(main_r.x, 1920 - 390 - 20);
-        assert_eq!(main_r.y, 1032 - 560 - 20);
+        assert_eq!(main_r.width, 367);
+        assert_eq!(main_r.height, 607);
+        assert_eq!(main_r.x, 1920 - 367 - 20);
+        assert_eq!(main_r.y, 1032 - 607 - 20);
     }
 }

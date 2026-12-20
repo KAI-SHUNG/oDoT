@@ -10,13 +10,13 @@ use crate::island::geometry::{
 };
 use crate::island::state_machine::{IslandConfig, IslandEffect, IslandInput, IslandState, step};
 use crate::settings::{BackdropKind, IslandSettings, LocalSettings};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
 
 pub const ISLAND_WINDOW_LABEL: &str = "island";
-pub const CSS_SHADOW_PAD_LOGICAL: u32 = 16;
+pub const CSS_SHADOW_PAD_LOGICAL: u32 = 24;
 const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
 const EXPAND_ANIM_MS: u64 = 200;
 const COLLAPSE_ANIM_MS: u64 = 230;
@@ -30,6 +30,7 @@ pub struct IslandController {
     state: Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: Arc<Mutex<Option<isize>>>,
     anim_gen: Arc<AtomicU64>,
+    dragging: Arc<AtomicBool>,
 }
 
 impl Default for IslandController {
@@ -44,11 +45,57 @@ impl IslandController {
             state: Arc::new(Mutex::new(IslandState::Collapsed)),
             prev_foreground_hwnd: Arc::new(Mutex::new(None)),
             anim_gen: Arc::new(AtomicU64::new(0)),
+            dragging: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn current_state(&self) -> IslandState {
         *self.state.lock().unwrap()
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.dragging.load(Ordering::SeqCst)
+    }
+
+    /// Live horizontal drag preview while collapsed & unlocked, snapping smoothly to center (`0`)
+    /// when within `±24px`. Returns the snapped logical offset.
+    pub fn preview_drag_offset<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        settings: &IslandSettings,
+        raw_offset_x: i32,
+    ) -> i32 {
+        if self.current_state() != IslandState::Collapsed || settings.position_locked {
+            return settings.offset_x;
+        }
+        self.dragging.store(true, Ordering::SeqCst);
+        let monitors = collect_monitors(app);
+        let work_w_logical = select_monitor(&monitors, &settings.monitor, None)
+            .map(|m| ((m.work_area.width as f64) / m.scale_factor.max(0.5)).round() as u32)
+            .unwrap_or(1920);
+        let snapped = crate::island::geometry::snap_offset_x(
+            raw_offset_x,
+            work_w_logical,
+            settings.collapsed_width,
+        );
+        let mut preview_cfg = settings.clone();
+        preview_cfg.offset_x = snapped;
+        let app_clone = app.clone();
+        let anim_gen = self.anim_gen.clone();
+        let _ = app.run_on_main_thread(move || {
+            anim_gen.fetch_add(1, Ordering::SeqCst);
+            if let Some(hwnd) = island_hwnd(&app_clone) {
+                win32::set_window_click_through(hwnd, false);
+            }
+            if let Some(rect) = compute_rect(&app_clone, &preview_cfg, false, None) {
+                apply_window_rect(&app_clone, rect);
+            }
+        });
+        snapped
+    }
+
+    pub fn end_drag(&self) {
+        self.dragging.store(false, Ordering::SeqCst);
     }
 
     pub fn dispatch<R: Runtime>(
