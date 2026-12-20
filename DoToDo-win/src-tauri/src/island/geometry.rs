@@ -341,9 +341,9 @@ mod tests {
 
         let m = mon("MAIN", true, 0, 0, 1920, 1032, 1.0);
         let main_r = default_main_window_rect(&m, &MainWindowSettings::default());
-        assert_eq!(main_r.width, 560);
-        assert_eq!(main_r.height, 450);
-        assert_eq!(main_r.x, 1920 - 560 - 20);
-        assert_eq!(main_r.y, 1032 - 450 - 20);
+        assert_eq!(main_r.width, 380);
+        assert_eq!(main_r.height, 520);
+        assert_eq!(main_r.x, 1920 - 380 - 20);
+        assert_eq!(main_r.y, 1032 - 520 - 20);
     }
 }

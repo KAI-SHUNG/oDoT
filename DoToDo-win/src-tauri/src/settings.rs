@@ -122,8 +122,8 @@ pub struct MainWindowSettings {
 impl Default for MainWindowSettings {
     fn default() -> Self {
         Self {
-            width: 560,
-            height: 450,
+            width: 380,
+            height: 520,
         }
     }
 }
@@ -276,8 +276,8 @@ impl LocalSettings {
         self.island.glass_alpha = self.island.glass_alpha.clamp(0.32, 0.76);
         self.island.glass_veil_alpha = self.island.glass_veil_alpha.clamp(0.0, 0.30);
 
-        self.main_window.width = self.main_window.width.clamp(440, 1400);
-        self.main_window.height = self.main_window.height.clamp(340, 1100);
+        self.main_window.width = self.main_window.width.clamp(320, 1200);
+        self.main_window.height = self.main_window.height.clamp(380, 1100);
 
         self.hotkeys.island_toggle = self.hotkeys.island_toggle.trim().to_string();
         self.hotkeys.main_toggle = self.hotkeys.main_toggle.trim().to_string();
@@ -356,8 +356,8 @@ mod tests {
         assert_eq!(s.island.expanded_width, 384);
         assert!((s.island.glass_alpha - 0.46).abs() < 1e-9);
         assert!((s.island.glass_veil_alpha - 0.14).abs() < 1e-9);
-        assert_eq!(s.main_window.width, 560);
-        assert_eq!(s.main_window.height, 450);
+        assert_eq!(s.main_window.width, 380);
+        assert_eq!(s.main_window.height, 520);
     }
 
     #[test]
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(parsed.island.expanded_width, 320);
         assert!((parsed.island.glass_alpha - 0.32).abs() < 1e-9);
         assert!((parsed.island.glass_veil_alpha - 0.30).abs() < 1e-9);
-        assert_eq!(parsed.main_window.width, 440);
+        assert_eq!(parsed.main_window.width, 320);
         assert_eq!(parsed.main_window.height, 1100);
     }
 

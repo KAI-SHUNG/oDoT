@@ -109,7 +109,7 @@ fn create_main_window<R: Runtime>(
         .title("DoToDo")
         .decorations(true)
         .resizable(true)
-        .min_inner_size(440.0, 340.0)
+        .min_inner_size(320.0, 400.0)
         .inner_size(
             settings.main_window.width as f64,
             settings.main_window.height as f64,

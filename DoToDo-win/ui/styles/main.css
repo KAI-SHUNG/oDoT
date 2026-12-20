@@ -1,4 +1,4 @@
-/* DoToDo-win 紧凑窄横矩形主窗口样式（默认 560x450 右下偏置、微透明、隐藏滚动条、统一圆角与紧凑字号） */
+/* DoToDo-win 紧凑窄竖版主窗口样式（默认 380x520 右下偏置、微透明、隐藏滚动条、统一圆角与紧凑字号） */
 
 .win-main-root {
   --win-radius: 11px;
@@ -22,9 +22,9 @@
 
 .win-main-shell {
   width: 100%;
-  max-width: 640px;
+  max-width: 520px;
   margin: 0 auto;
-  padding: 10px 14px 46px;
+  padding: 10px 12px 46px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -492,8 +492,8 @@
 }
 
 .win-inline-input.wide {
-  width: 210px;
-  max-width: 56vw;
+  width: 178px;
+  max-width: 54vw;
 }
 
 .win-time-drawer {
@@ -620,7 +620,7 @@
 }
 
 .win-slider-wrap input[type="range"] {
-  width: 112px;
+  width: 96px;
   accent-color: var(--accent);
 }
 
@@ -631,7 +631,7 @@
 }
 
 .win-hotkey-box {
-  min-width: 112px;
+  min-width: 96px;
   height: 28px;
   padding: 0 8px;
   border-radius: var(--radius-control);
