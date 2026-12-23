@@ -110,6 +110,13 @@ pub fn MainWindowView() -> impl IntoView {
                 set_route.set(MainRoute::Settings);
             }
         });
+        bridge::listen_event::<ItemId>("nav://item", move |id| {
+            if logged_in.get_untracked() {
+                if let Some(item) = items_map.get_untracked().get(&id).cloned() {
+                    set_route.set(MainRoute::EditItem(item));
+                }
+            }
+        });
     });
 
     let all_items = Memo::new(move |_| items_map.get().into_values().collect::<Vec<Item>>());

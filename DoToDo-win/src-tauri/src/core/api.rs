@@ -3,9 +3,9 @@ use async_trait::async_trait;
 use dotodo_client::DoToDoClient;
 use dotodo_client::transport_native::ReqwestTransport;
 use dotodo_protocol::{
-    Channel, ChannelConfig, ChannelType, DesktopConfig, DeviceInfo, DeviceKind, Item, ItemId,
-    LoginRequest, LoginResponse, MoveTarget, NewChannel, NewItem, PatchItem, SessionInfo,
-    SyncResponse,
+    AckRequest, Channel, ChannelConfig, ChannelType, DesktopConfig, DeviceInfo, DeviceKind, Item,
+    ItemId, LoginRequest, LoginResponse, MoveTarget, NewChannel, NewItem, NotificationId,
+    PatchItem, SessionInfo, SyncResponse,
 };
 use std::sync::RwLock;
 
@@ -46,6 +46,8 @@ pub trait ApiClient: Send + Sync {
     async fn delete_item(&self, id: ItemId, if_match_version: Option<u32>) -> Result<(), CoreError>;
     async fn restore_item(&self, id: ItemId) -> Result<Item, CoreError>;
     async fn move_item(&self, id: ItemId, target: &MoveTarget) -> Result<Item, CoreError>;
+    async fn ack_notification(&self, id: NotificationId, req: &AckRequest) -> Result<(), CoreError>;
+    async fn snooze_notification(&self, id: NotificationId, minutes: u32) -> Result<(), CoreError>;
 }
 
 #[derive(Default)]
@@ -193,6 +195,14 @@ impl ApiClient for HttpApiClient {
 
     async fn move_item(&self, id: ItemId, target: &MoveTarget) -> Result<Item, CoreError> {
         Ok(self.client()?.move_item(id, target).await?)
+    }
+
+    async fn ack_notification(&self, id: NotificationId, req: &AckRequest) -> Result<(), CoreError> {
+        Ok(self.client()?.ack_notification(id, req).await?)
+    }
+
+    async fn snooze_notification(&self, id: NotificationId, minutes: u32) -> Result<(), CoreError> {
+        Ok(self.client()?.snooze_notification(id, minutes).await?)
     }
 }
 

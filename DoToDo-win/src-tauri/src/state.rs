@@ -9,7 +9,8 @@ use crate::hotkeys::{HotkeyAction, HotkeyManager};
 use crate::island::IslandController;
 use crate::settings::{LocalSettings, save_settings_atomic, validate_server_url};
 use dotodo_protocol::{
-    Item, ItemId, MoveTarget, NewItem, PatchItem, Schedule, SessionInfo, View,
+    AckAction, AckRequest, ChannelId, Item, ItemId, MoveTarget, NewItem, NotificationId, PatchItem,
+    Schedule, SessionInfo, View,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -50,6 +51,7 @@ pub struct AppState {
     hotkeys: Mutex<HotkeyManager>,
     island: IslandController,
     ime_composing: AtomicBool,
+    desktop_channel_id: Mutex<Option<ChannelId>>,
     sse_wake: Arc<Notify>,
     shutdown_tx: watch::Sender<bool>,
     on_settings_changed: Mutex<Option<SettingsHook>>,
@@ -88,6 +90,7 @@ impl AppState {
             hotkeys: Mutex::new(hotkeys),
             island: IslandController::new(),
             ime_composing: AtomicBool::new(false),
+            desktop_channel_id: Mutex::new(None),
             sse_wake,
             shutdown_tx,
             on_settings_changed: Mutex::new(None),
@@ -181,8 +184,9 @@ impl AppState {
         self.api.configure(origin.clone(), Some(resp.token));
 
         // Best-effort idempotent desktop channel registration.
-        if let Err(err) = self.api.register_desktop_channel(&dev).await {
-            tracing::warn!("desktop channel registration failed after login: {err}");
+        match self.api.register_desktop_channel(&dev).await {
+            Ok(ch) => *self.desktop_channel_id.lock().unwrap() = Some(ch.id),
+            Err(err) => tracing::warn!("desktop channel registration failed after login: {err}"),
         }
 
         // Persist updated configurable server URL & device name.
@@ -210,6 +214,7 @@ impl AppState {
             let _ = self.cache.clear_origin(&origin);
         }
         self.api.configure(origin, None);
+        *self.desktop_channel_id.lock().unwrap() = None;
         {
             let mut store = self.store.lock().unwrap();
             store.clear_on_logout();
@@ -217,6 +222,39 @@ impl AppState {
         self.events.emit_conn_status(ConnStatus::LoggedOut);
         self.sse_wake.notify_one();
         Ok(())
+    }
+
+    /// Ensure this session has a registered desktop notification channel ID for ack calls.
+    pub async fn ensure_desktop_channel(&self) -> Option<ChannelId> {
+        if let Some(id) = *self.desktop_channel_id.lock().unwrap() {
+            return Some(id);
+        }
+        let dev = self.settings().device_name;
+        match self.api.register_desktop_channel(&dev).await {
+            Ok(ch) => {
+                *self.desktop_channel_id.lock().unwrap() = Some(ch.id);
+                Some(ch.id)
+            }
+            Err(err) => {
+                tracing::debug!("desktop channel registration skipped: {err}");
+                None
+            }
+        }
+    }
+
+    pub async fn ack_notification(&self, id: NotificationId, action: AckAction) {
+        if let Some(channel_id) = self.ensure_desktop_channel().await {
+            let req = AckRequest { channel_id, action };
+            if let Err(err) = self.api.ack_notification(id, &req).await {
+                tracing::debug!("ack_notification failed: {err}");
+            }
+        }
+    }
+
+    pub async fn snooze_notification(&self, id: NotificationId, minutes: u32) {
+        if let Err(err) = self.api.snooze_notification(id, minutes).await {
+            tracing::warn!("snooze_notification failed: {err}");
+        }
     }
 
     pub fn store_snapshot(&self, view: Option<View>) -> StoreSnapshot {
@@ -716,6 +754,12 @@ mod tests {
         }
         async fn move_item(&self, _: ItemId, _: &MoveTarget) -> Result<Item, CoreError> {
             unreachable!()
+        }
+        async fn ack_notification(&self, _: NotificationId, _: &AckRequest) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn snooze_notification(&self, _: NotificationId, _: u32) -> Result<(), CoreError> {
+            Ok(())
         }
     }
 

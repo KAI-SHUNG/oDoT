@@ -1,8 +1,11 @@
+pub mod autostart;
 pub mod commands;
 pub mod core;
 pub mod hotkeys;
 pub mod island;
+pub mod notify;
 pub mod settings;
+pub mod single_instance;
 pub mod state;
 pub mod tray;
 pub mod windows;
@@ -15,16 +18,21 @@ use crate::core::store::{ConnStatus, StoreDelta, StoreSnapshot};
 use crate::core::sync::{DesktopNotificationPayload, UiEventSink};
 use crate::hotkeys::{HotkeyAction, HotkeyManager, TauriHotkeyRegistrar};
 use crate::island::state_machine::IslandInput;
+use crate::notify::toast::WinToastNotifier;
+use crate::notify::{Notifier, ToastAction};
 use crate::settings::{default_cache_path, default_settings_path, load_settings_or_default};
+use crate::single_instance::SingleInstanceGuard;
 use crate::state::AppState;
 use crate::tray::setup_tray;
-use crate::windows::{create_app_windows, show_main_window, toggle_main_window};
+use crate::windows::{MAIN_WINDOW_LABEL, create_app_windows, show_main_window, toggle_main_window};
+use dotodo_protocol::AckAction;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 struct TauriEventSink<R: Runtime> {
     app: AppHandle<R>,
+    notifier: Arc<dyn Notifier>,
 }
 
 impl<R: Runtime> UiEventSink for TauriEventSink<R> {
@@ -47,10 +55,34 @@ impl<R: Runtime> UiEventSink for TauriEventSink<R> {
 
     fn emit_notification(&self, payload: &DesktopNotificationPayload) {
         let _ = self.app.emit("notify://desktop", payload);
+
+        let Some(state) = self.app.try_state::<AppState>() else {
+            return;
+        };
+        let notify_cfg = state.settings().notify;
+        if !notify_cfg.toast {
+            return;
+        }
+        if let Err(err) = self.notifier.show(payload, notify_cfg.sound) {
+            tracing::warn!("native toast display failed: {err}");
+            return;
+        }
+
+        let app_ack = self.app.clone();
+        let nid = payload.id;
+        tauri::async_runtime::spawn(async move {
+            if let Some(st) = app_ack.try_state::<AppState>() {
+                st.ack_notification(nid, AckAction::Shown).await;
+            }
+        });
     }
 }
 
 pub fn run() {
+    let Some(_instance_guard) = SingleInstanceGuard::acquire() else {
+        return;
+    };
+
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
@@ -58,20 +90,29 @@ pub fn run() {
             let settings_path = default_settings_path();
             let initial_settings = load_settings_or_default(&settings_path).unwrap_or_default();
 
+            if let Err(err) = autostart::sync_autostart(initial_settings.startup.autostart) {
+                tracing::debug!("initial autostart sync skipped: {err}");
+            }
+
             let cache_path = default_cache_path();
-            let cache: Arc<dyn crate::core::cache::CacheStore> = match SqliteCacheStore::open(&cache_path) {
-                Ok(c) => Arc::new(c),
-                Err(err) => {
-                    tracing::warn!("falling back to in-memory cache: {err}");
-                    Arc::new(SqliteCacheStore::open_in_memory().expect("in-memory sqlite"))
-                }
-            };
+            let cache: Arc<dyn crate::core::cache::CacheStore> =
+                match SqliteCacheStore::open(&cache_path) {
+                    Ok(c) => Arc::new(c),
+                    Err(err) => {
+                        tracing::warn!("falling back to in-memory cache: {err}");
+                        Arc::new(SqliteCacheStore::open_in_memory().expect("in-memory sqlite"))
+                    }
+                };
+
+            let (toast_tx, mut toast_rx) = mpsc::unbounded_channel::<ToastAction>();
+            let notifier: Arc<dyn Notifier> = Arc::new(WinToastNotifier::new(toast_tx));
 
             let api: Arc<dyn crate::core::api::ApiClient> = Arc::new(HttpApiClient::new());
             let creds: Arc<dyn crate::core::credential::CredentialStore> =
                 Arc::new(KeyringCredentialStore);
             let events: Arc<dyn UiEventSink> = Arc::new(TauriEventSink {
                 app: handle.clone(),
+                notifier,
             });
 
             let hk_handle = handle.clone();
@@ -112,6 +153,9 @@ pub fn run() {
             let settings_handle = handle.clone();
             state.set_settings_hook(Arc::new(move |updated| {
                 tray_handles.sync_from_settings(updated);
+                if let Err(err) = autostart::sync_autostart(updated.startup.autostart) {
+                    tracing::debug!("autostart sync warning: {err}");
+                }
                 let _ = settings_handle.emit("settings://changed", updated);
             }));
 
@@ -124,7 +168,21 @@ pub fn run() {
             let sync_svc = state.sync_service();
             app.manage(state);
 
-            // Spawn low-frequency fullscreen watcher for Dynamic Island hide_on_fullscreen.
+            // Handle interactive Windows Toast callbacks (Complete / Snooze 10m / Open item).
+            let toast_handle = handle.clone();
+            let mut toast_shutdown = shutdown_rx.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::select! {
+                        Some(action) = toast_rx.recv() => {
+                            handle_toast_action(&toast_handle, action).await;
+                        }
+                        _ = toast_shutdown.changed() => break,
+                    }
+                }
+            });
+
+            // Spawn low-frequency cursor hit-test & fullscreen watcher for Dynamic Island.
             let watcher_handle = handle.clone();
             let watcher_shutdown = shutdown_rx.clone();
             tauri::async_runtime::spawn(async move {
@@ -133,8 +191,12 @@ pub fn run() {
             });
 
             // Spawn background SSE & initial sync loop on Tauri's async runtime.
+            let sync_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 if logged_in {
+                    if let Some(st) = sync_handle.try_state::<AppState>() {
+                        let _ = st.ensure_desktop_channel().await;
+                    }
                     let _ = sync_svc.sync_once().await;
                 }
                 let sync_for_sse = sync_svc.clone();
@@ -180,9 +242,49 @@ pub fn run() {
             commands::island::island_set_composing,
             commands::island::island_drag_move,
             commands::island::island_drag_end,
+            commands::island::open_web,
             commands::island::main_toggle,
             commands::island::main_open_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DoToDo-win");
+}
+
+async fn handle_toast_action<R: Runtime>(app: &AppHandle<R>, action: ToastAction) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    match action {
+        ToastAction::Complete {
+            item_id,
+            notification_id,
+        } => {
+            if let Err(err) = state.item_complete(item_id).await {
+                tracing::warn!("toast complete action failed: {err}");
+            }
+            if let Some(nid) = notification_id {
+                state.ack_notification(nid, AckAction::Clicked).await;
+            }
+        }
+        ToastAction::Snooze {
+            notification_id,
+            minutes,
+            ..
+        } => {
+            if let Some(nid) = notification_id {
+                state.snooze_notification(nid, minutes).await;
+                state.ack_notification(nid, AckAction::Clicked).await;
+            }
+        }
+        ToastAction::Open {
+            item_id,
+            notification_id,
+        } => {
+            show_main_window(app);
+            let _ = app.emit_to(MAIN_WINDOW_LABEL, "nav://item", item_id);
+            if let Some(nid) = notification_id {
+                state.ack_notification(nid, AckAction::Clicked).await;
+            }
+        }
+    }
 }

@@ -11,6 +11,7 @@ const MENU_MAIN: &str = "tray_main";
 const MENU_LOCK: &str = "tray_lock";
 const MENU_FULLSCREEN: &str = "tray_fullscreen";
 const MENU_SETTINGS: &str = "tray_settings";
+const MENU_OPEN_WEB: &str = "tray_open_web";
 const MENU_QUIT: &str = "tray_quit";
 
 pub struct TrayHandles<R: Runtime> {
@@ -51,6 +52,7 @@ pub fn setup_tray<R: Runtime>(
         None::<&str>,
     )?;
     let settings_item = MenuItem::with_id(app, MENU_SETTINGS, "设置…", true, None::<&str>)?;
+    let web_item = MenuItem::with_id(app, MENU_OPEN_WEB, "打开网页版", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, "退出 DoToDo", true, None::<&str>)?;
 
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -65,6 +67,7 @@ pub fn setup_tray<R: Runtime>(
             &lock_item,
             &fullscreen_item,
             &settings_item,
+            &web_item,
             &sep2,
             &quit_item,
         ],
@@ -107,6 +110,14 @@ pub fn setup_tray<R: Runtime>(
                 }
             }
             MENU_SETTINGS => open_main_settings(app),
+            MENU_OPEN_WEB => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let s = state.settings();
+                    if let Some(url) = s.effective_web_url() {
+                        crate::island::win32::open_external_url(url);
+                    }
+                }
+            }
             MENU_QUIT => {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.shutdown();

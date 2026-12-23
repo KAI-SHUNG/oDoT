@@ -198,7 +198,7 @@ sequenceDiagram
   end
 ```
 
-- 使用 `tauri-winrt-notification` 构建带按钮的交互式 Toast；应用通过安装包注册 AppUserModelID（`com.dotodo.win`），确保 Toast 显示正确的名称与图标、进入操作中心。
+- 使用 Windows 官方 WinRT API（`windows` crate `Windows.UI.Notifications.ToastNotificationManager`）构建带按钮的交互式 Toast；启动时调用 `SetCurrentProcessExplicitAppUserModelID("com.dotodo.win")` 并写入 `HKCU\Software\Classes\AppUserModelId\com.dotodo.win` 显示名，确保开发态与安装版均在 Windows 操作中心正确展示名称。
 - 遵循 Windows“专注助手/勿扰”设置（由系统处理）。
 - 离线期间的通知：服务端保留 `desktop_offline_ttl_hours`（默认 12h），重连后补发；超过 1 小时的旧通知合并为一条“你有 N 条错过的提醒”。
 - 同一通知 ID 本地去重（最近 500 条 ID 记录在缓存库），防止重连重放导致重复弹出。
@@ -208,9 +208,9 @@ sequenceDiagram
 | 能力 | 实现 |
 | --- | --- |
 | 托盘图标 | 静默常驻；左键单击切换主体窗口显隐；有逾期项时图标右下角加红/蓝提示点；悬停提示“DoToDo · 今天 3 项待办” |
-| 托盘菜单 | 展开灵动岛 (`Win+/`) / 显示主体 (`Win+Shift+/`) / ✓锁定灵动岛位置 / ✓全屏时隐藏灵动岛 / 设置… / 打开网页版 / 退出 |
-| 开机自启 | `tauri-plugin-autostart`（默认开启，静默启动至托盘 + 顶部灵动岛） |
-| 单实例 | `tauri-plugin-single-instance`：重复启动时唤出主体窗口 |
+| 托盘菜单 | 展开 / 收起灵动岛 / 显示 / 隐藏主体 / ✓锁定灵动岛位置 / ✓全屏时隐藏灵动岛 / 设置… / 打开网页版 / 退出 DoToDo |
+| 开机自启 | 写入每用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DoToDo`（`"<exe>" --silent`，默认开启，随设置页开关实时同步，无需管理员权限） |
+| 单实例 | Win32 命名互斥体 `Local\DoToDo.Win.SingleInstance`：重复启动时自动唤出已有主窗口并安全退出新进程 |
 | 自动更新 | `tauri-plugin-updater`（可选），更新源可配置为自建地址或 GitHub Releases |
 
 ## 10. IPC 命令与事件
@@ -233,7 +233,7 @@ sequenceDiagram
 | `hotkey_record_test` | `{ accelerator, for_action? }` | `Result<{ normalized }>`（校验语法、本应用内自冲突、系统级热键冲突检测） |
 | `island_expand` / `island_collapse` | — | 展开或触发灵动岛收折 |
 | `island_collapsed` | — | 前端收折动画结束回调（核心缩回胶囊宿主窗口并归还焦点） |
-| `island_drag_end` | `{ offset_x }` | 吸附后的 `{ offset_x }`（核心 `geometry.rs` 计算） |
+| `island_drag_move` / `island_drag_end` | `{ offset_x }` | 拖动中实时预览与松手持久化的吸附后 `{ offset_x }`（核心 `geometry.rs` 计算） |
 | `main_toggle` / `main_open_settings` | — | 切换主体显隐或直接打开主体设置页 |
 | `open_web` | `{ path }` | 用默认浏览器打开 `web_base_url + path` |
 

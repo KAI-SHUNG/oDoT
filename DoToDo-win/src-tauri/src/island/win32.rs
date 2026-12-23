@@ -19,7 +19,7 @@ mod imp {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
     use windows_sys::Win32::UI::Shell::{
         QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
-        SHQueryUserNotificationState,
+        SHQueryUserNotificationState, ShellExecuteW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
@@ -242,6 +242,26 @@ mod imp {
         }
     }
 
+    /// Open an HTTP(S) URL in the user's default Windows browser cleanly via `ShellExecuteW`.
+    pub fn open_external_url(url: &str) {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return;
+        }
+        let op: Vec<u16> = "open\0".encode_utf16().collect();
+        let target: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: null-terminated UTF-16 verb and HTTP(S) URL passed to ShellExecuteW.
+        unsafe {
+            let _ = ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            );
+        }
+    }
+
     pub fn foreground_is_fullscreen(exclude_hwnd: Option<isize>) -> bool {
         let mut state: i32 = 0;
         // SAFETY: `state` is a valid out-pointer.
@@ -330,6 +350,7 @@ mod imp {
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
     pub fn set_window_click_through(_hwnd: isize, _click_through: bool) {}
     pub fn set_window_opacity(_hwnd: isize, _opacity: f64) {}
+    pub fn open_external_url(_url: &str) {}
     pub fn is_system_dark_mode() -> bool {
         false
     }
@@ -341,6 +362,6 @@ mod imp {
 
 pub use imp::{
     apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
-    get_window_rect, is_system_dark_mode, restore_foreground_window, set_window_click_through,
-    set_window_no_activate, set_window_opacity, set_window_rect_atomic,
+    get_window_rect, is_system_dark_mode, open_external_url, restore_foreground_window,
+    set_window_click_through, set_window_no_activate, set_window_opacity, set_window_rect_atomic,
 };

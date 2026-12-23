@@ -297,6 +297,16 @@ mod tests {
         async fn move_item(&self, _: ItemId, _: &MoveTarget) -> Result<Item, CoreError> {
             unreachable!()
         }
+        async fn ack_notification(
+            &self,
+            _: NotificationId,
+            _: &dotodo_protocol::AckRequest,
+        ) -> Result<(), CoreError> {
+            Ok(())
+        }
+        async fn snooze_notification(&self, _: NotificationId, _: u32) -> Result<(), CoreError> {
+            Ok(())
+        }
     }
 
     #[derive(Default)]
