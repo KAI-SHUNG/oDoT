@@ -164,10 +164,10 @@ Content-Type: application/json; charset=utf-8
   - 客户端弹出 WinRT Toast 后立即回报 `POST /notifications/{id}/ack { "channel_id", "action": "shown" }` → 服务端把 `deliveries.state` 更新为 `acked`。
   - 若 30 秒内未收到 `ack`（可能发生半开连接），投递器按退避重试一次；客户端基于 `notification_id` 去重，不会重复弹窗。
 - **离线时**：`DesktopPresence` 显示该会话无活跃 SSE 连接 → 返回 `DeferredOffline`，投递保持 `queued`。
-  - 当该 Windows 客户端重新连上 SSE 时，服务端查询该通道下未过期的 `queued` 投递（默认 `desktop_offline_ttl_hours = 12h`）：
-    - 距 `fire_at ≤ 1 小时`：逐条正常下发 `notification` 事件；
-    - 距 `fire_at > 1 小时` 且关联条目仍未完成：客户端合并为一条汇总 Toast（“离线期间有 N 条待办提醒”），点击打开浮窗。
-  - 超过 TTL 仍未上线 → 标记 `expired`，避免几天后开机弹出一堆过期弹窗。
+  - 当关联条目被完成或软删除时，该条目下所有处于 `queued` 的待投递记录立即置为 `expired`；投递前也会再次核验条目仍为 `open` 且未删除，避免已完结条目在重连后误弹窗。
+  - 当同一条目在离线/静默期间产生多条 `queued` 投递（如未完成待办的每小时重复提醒）时，新投递入队及桌面端重连唤醒时均会按 `(channel_id, item_id)` 折叠为仅保留最新 1 条，其余旧记录置为 `expired`，保证刚开机/重连时同一条目最多提醒一次。
+  - 超过 TTL（默认 `desktop_offline_ttl_hours = 12h`）的投递在派发前直接标记 `expired`，避免久未开机后弹出一堆过期弹窗。
+  - 客户端收到 `notification` 时若本地已展示过、对应条目已完成/删除、或属于本次刚开机/重连补发中同一条目的重复通知，均不弹窗并静默回传 `ack(dismissed)` 终止服务端重推。
 
 ## 6. 多端投递与联动
 

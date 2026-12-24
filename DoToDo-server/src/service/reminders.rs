@@ -144,6 +144,10 @@ impl ReminderService {
             _ => return,
         };
         let now = self.clock.now();
+        let _ = self
+            .notifications
+            .collapse_queued_deliveries_for_channel(channel.id, now)
+            .await;
         if let Ok(woken) = self
             .notifications
             .wake_queued_deliveries_for_channel(channel.id, now)

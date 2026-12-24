@@ -779,3 +779,292 @@ async fn unfinished_todo_repeats_hourly_and_stops_when_completed() {
     env.clock.advance_secs(120 * 60);
     assert_eq!(env.state.scheduler.tick_once().await, 0);
 }
+
+#[tokio::test]
+async fn completed_or_deleted_item_expires_queued_desktop_deliveries() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    let (_, vs) =
+        json_req(&env.app, Method::GET, "/api/v1/sessions", Some(&token), &[], None).await;
+    let sessions: Vec<SessionInfo> = serde_json::from_value(vs).unwrap();
+    let sid = sessions[0].id;
+
+    let (sc, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORK-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+
+    let (s1, v1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "已完成不应再弹窗",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(s1, StatusCode::CREATED);
+    let item1: Item = serde_json::from_value(v1).unwrap();
+
+    let (s2, v2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "已删除不应再弹窗",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(s2, StatusCode::CREATED);
+    let item2: Item = serde_json::from_value(v2).unwrap();
+
+    // Fire while desktop is offline -> deliveries queued
+    env.clock.advance_secs(11 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 2);
+
+    // Complete item1 and delete item2 while desktop is still offline
+    let (sc1, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/complete", item1.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sc1, StatusCode::OK);
+
+    let (sd2, _) = json_req(
+        &env.app,
+        Method::DELETE,
+        &format!("/api/v1/items/{}", item2.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sd2, StatusCode::NO_CONTENT);
+
+    // Desktop comes online: must receive NO notification events
+    let mut rx = env.state.hub.subscribe();
+    env.state.hub.mark_connected(sid);
+    env.state.reminders.on_session_connected(sid).await;
+    env.state.scheduler.tick_once().await;
+
+    while let Ok(ev) = rx.try_recv() {
+        assert!(
+            !matches!(ev.event, SseEvent::Notification { .. }),
+            "completed/deleted items must never push desktop notifications"
+        );
+    }
+
+    let (_, vn) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/notifications",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    let notifs: Vec<Notification> = serde_json::from_value(vn).unwrap();
+    assert_eq!(notifs.len(), 2);
+    for n in notifs {
+        assert_eq!(n.deliveries[0].state, DeliveryState::Expired);
+    }
+}
+
+#[tokio::test]
+async fn offline_backlog_for_same_item_reminds_only_once_on_boot() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    let (_, vs) =
+        json_req(&env.app, Method::GET, "/api/v1/sessions", Some(&token), &[], None).await;
+    let sessions: Vec<SessionInfo> = serde_json::from_value(vs).unwrap();
+    let sid = sessions[0].id;
+
+    let (sc, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORK-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+
+    let (si, vi) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "长时间忽略的待办",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(si, StatusCode::CREATED);
+    let item: Item = serde_json::from_value(vi).unwrap();
+
+    // Desktop stays offline for 4 hourly reminders (10:11, 11:12, 12:13, 13:14)
+    env.clock.advance_secs(11 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 1);
+    for _ in 0..3 {
+        env.clock.advance_secs(61 * 60);
+        assert_eq!(env.state.scheduler.tick_once().await, 1);
+    }
+
+    // Older queued deliveries for the same item must be expired; only latest 1 stays queued
+    let (_, vn_before) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/notifications",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    let notifs_before: Vec<Notification> = serde_json::from_value(vn_before).unwrap();
+    assert_eq!(notifs_before.len(), 4);
+    assert_eq!(notifs_before[0].deliveries[0].state, DeliveryState::Queued);
+    for older in &notifs_before[1..] {
+        assert_eq!(older.deliveries[0].state, DeliveryState::Expired);
+    }
+    let latest_notif_id = notifs_before[0].id;
+
+    // Desktop boots and reconnects -> must receive ONLY 1 notification (the latest one)
+    let mut rx = env.state.hub.subscribe();
+    env.state.hub.mark_connected(sid);
+    env.state.reminders.on_session_connected(sid).await;
+    env.state.scheduler.tick_once().await;
+
+    let mut received = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let SseEvent::Notification { id, item_id, .. } = ev.event {
+            received.push((id, item_id));
+        }
+    }
+    assert_eq!(received, vec![(latest_notif_id, item.id)]);
+}
+
+#[tokio::test]
+async fn desktop_delivery_exceeding_offline_ttl_expires_even_when_client_online() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    let (_, vs) =
+        json_req(&env.app, Method::GET, "/api/v1/sessions", Some(&token), &[], None).await;
+    let sessions: Vec<SessionInfo> = serde_json::from_value(vs).unwrap();
+    let sid = sessions[0].id;
+
+    let (sc, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORK-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+
+    // Event (no hourly follow-up) fires at 10:10 while desktop is offline
+    let (si, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "event",
+            "title": "昨天的会议",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(si, StatusCode::CREATED);
+
+    env.clock.advance_secs(11 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 1);
+
+    // Jump 13 hours ahead (> default 12h desktop_offline_ttl_hours) and reconnect
+    env.clock.advance_secs(13 * 3600);
+    let mut rx = env.state.hub.subscribe();
+    env.state.hub.mark_connected(sid);
+    env.state.reminders.on_session_connected(sid).await;
+    env.state.scheduler.tick_once().await;
+
+    while let Ok(ev) = rx.try_recv() {
+        assert!(
+            !matches!(ev.event, SseEvent::Notification { .. }),
+            "expired desktop delivery past offline TTL must not be pushed"
+        );
+    }
+
+    let (_, vn) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/notifications",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    let notifs: Vec<Notification> = serde_json::from_value(vn).unwrap();
+    assert_eq!(notifs.len(), 1);
+    assert_eq!(notifs[0].deliveries[0].state, DeliveryState::Expired);
+}

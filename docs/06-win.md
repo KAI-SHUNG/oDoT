@@ -200,8 +200,8 @@ sequenceDiagram
 
 - 使用 Windows 官方 WinRT API（`windows` crate `Windows.UI.Notifications.ToastNotificationManager`）构建带按钮的交互式 Toast；启动时调用 `SetCurrentProcessExplicitAppUserModelID("com.dotodo.win")` 并写入 `HKCU\Software\Classes\AppUserModelId\com.dotodo.win` 显示名，确保开发态与安装版均在 Windows 操作中心正确展示名称。
 - 遵循 Windows“专注助手/勿扰”设置（由系统处理）。
-- 离线期间的通知：服务端保留 `desktop_offline_ttl_hours`（默认 12h），重连后补发；超过 1 小时的旧通知合并为一条“你有 N 条错过的提醒”。
-- 同一通知 ID 本地去重（最近 500 条 ID 记录在缓存库），防止重连重放导致重复弹出。
+- 离线期间的通知：服务端保留 `desktop_offline_ttl_hours`（默认 12h）并在完成/删除时立即作废队列投递；同一条目在离线期间积压的多条提醒在开机/重连时只保留最新 1 条做一次提醒。
+- 本地防御与必回 `ack`：收到 `notification` 时核对本地 `MemoryStore`（已完成/已删除不弹窗）、同一条目在刚开机/重连窗口内最多弹窗一次、并对已展示过或被抑制的通知统一回传 `ack(dismissed)` 终止服务端重推。
 
 ## 9. 静默托盘、自启与单实例
 

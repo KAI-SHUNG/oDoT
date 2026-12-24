@@ -60,19 +60,29 @@ impl<R: Runtime> UiEventSink for TauriEventSink<R> {
             return;
         };
         let notify_cfg = state.settings().notify;
-        if !notify_cfg.toast {
-            return;
-        }
-        if let Err(err) = self.notifier.show(payload, notify_cfg.sound) {
+        let ack_action = if !notify_cfg.toast {
+            AckAction::Dismissed
+        } else if let Err(err) = self.notifier.show(payload, notify_cfg.sound) {
             tracing::warn!("native toast display failed: {err}");
-            return;
-        }
+            AckAction::Dismissed
+        } else {
+            AckAction::Shown
+        };
 
         let app_ack = self.app.clone();
         let nid = payload.id;
         tauri::async_runtime::spawn(async move {
             if let Some(st) = app_ack.try_state::<AppState>() {
-                st.ack_notification(nid, AckAction::Shown).await;
+                st.ack_notification(nid, ack_action).await;
+            }
+        });
+    }
+
+    fn dismiss_notification(&self, id: dotodo_protocol::NotificationId) {
+        let app_ack = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(st) = app_ack.try_state::<AppState>() {
+                st.ack_notification(id, AckAction::Dismissed).await;
             }
         });
     }

@@ -1,5 +1,6 @@
 use crate::clock::Clock;
 use crate::config::NotifyConfig;
+use crate::error::AppError;
 use crate::events::EventHub;
 use crate::notify::{
     DeliveryContext, Notifier, NotifyError, SendOutcome, bark::BarkNotifier,
@@ -7,13 +8,16 @@ use crate::notify::{
 };
 use crate::security::SecretBox;
 use crate::service::channels::decrypt_stored_channel;
-use crate::store::traits::{ChannelRepo, NotificationRepo, SettingsRepo};
-use dotodo_protocol::{Channel, ChannelType, NotificationId, NotificationLevel, Timestamp};
+use crate::store::traits::{ChannelRepo, ItemRepo, NotificationRepo, SettingsRepo};
+use dotodo_protocol::{
+    Channel, ChannelType, ItemStatus, NotificationId, NotificationLevel, Timestamp,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 pub struct Dispatcher {
     notifications: Arc<dyn NotificationRepo>,
+    items: Arc<dyn ItemRepo>,
     channels: Arc<dyn ChannelRepo>,
     settings: Arc<dyn SettingsRepo>,
     clock: Arc<dyn Clock>,
@@ -23,8 +27,10 @@ pub struct Dispatcher {
 }
 
 impl Dispatcher {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         notifications: Arc<dyn NotificationRepo>,
+        items: Arc<dyn ItemRepo>,
         channels: Arc<dyn ChannelRepo>,
         settings: Arc<dyn SettingsRepo>,
         clock: Arc<dyn Clock>,
@@ -45,6 +51,7 @@ impl Dispatcher {
 
         Self {
             notifications,
+            items,
             channels,
             settings,
             clock,
@@ -102,6 +109,26 @@ impl Dispatcher {
         let offline_ttl_ms = self.config.desktop_offline_ttl_hours * 3_600_000;
 
         for d in due {
+            // Re-verify associated item is still open and not soft-deleted before dispatching
+            // to any channel (protects offline catch-up, quiet-hours delay, and retry queues).
+            if let Some(item_id) = d.item_id {
+                let still_active = match self.items.get_item(item_id).await {
+                    Ok(item) => item.status == ItemStatus::Open && item.deleted_at.is_none(),
+                    Err(AppError::NotFound(_)) => false,
+                    Err(e) => {
+                        tracing::warn!(error = %e, %item_id, "failed to verify item before dispatch");
+                        continue;
+                    }
+                };
+                if !still_active {
+                    let _ = self
+                        .notifications
+                        .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
+                        .await;
+                    continue;
+                }
+            }
+
             let channel = match self.channels.get_channel(d.channel_id).await {
                 Ok(stored) if stored.enabled => {
                     match decrypt_stored_channel(stored, &self.secret_box) {
@@ -145,6 +172,18 @@ impl Dispatcher {
                     .await;
                 continue;
             };
+
+            // Expire desktop deliveries that already exceeded the offline TTL even if the
+            // desktop client has just come back online.
+            if channel.kind == ChannelType::Desktop
+                && now.as_millisecond() - d.fire_at.as_millisecond() > offline_ttl_ms
+            {
+                let _ = self
+                    .notifications
+                    .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
+                    .await;
+                continue;
+            }
 
             let ctx = DeliveryContext {
                 notification_id: d.notification_id,

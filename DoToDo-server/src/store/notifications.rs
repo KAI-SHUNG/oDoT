@@ -109,7 +109,23 @@ impl NotificationRepo for SqliteStore {
 
         let created = inserted.rows_affected() > 0;
         if created {
+            let item_id_str = claim.item_id.to_string();
             for ch_id in channel_ids {
+                let ch_id_str = ch_id.to_string();
+                // Supersede any still-queued older deliveries for the same item on this channel
+                // so offline / quiet-hours backlog never piles up duplicate reminders per item.
+                sqlx::query(
+                    "UPDATE deliveries SET state = 'expired', next_attempt_at = NULL, updated_at = ? \
+                     WHERE channel_id = ? AND state = 'queued' \
+                       AND notification_id IN (SELECT id FROM notifications WHERE item_id = ? AND id != ?)",
+                )
+                .bind(now.as_millisecond())
+                .bind(&ch_id_str)
+                .bind(&item_id_str)
+                .bind(&notif_id_str)
+                .execute(&mut *tx)
+                .await?;
+
                 let deliv_id = Uuid::now_v7().to_string();
                 sqlx::query(
                     "INSERT OR IGNORE INTO deliveries(id, notification_id, channel_id, state, attempts, next_attempt_at, updated_at) \
@@ -117,7 +133,7 @@ impl NotificationRepo for SqliteStore {
                 )
                 .bind(&deliv_id)
                 .bind(&notif_id_str)
-                .bind(ch_id.to_string())
+                .bind(&ch_id_str)
                 .bind(claim.next_attempt_at.as_millisecond())
                 .bind(now.as_millisecond())
                 .execute(&mut *tx)
@@ -148,6 +164,42 @@ impl NotificationRepo for SqliteStore {
         ms.map(Timestamp::from_millisecond)
             .transpose()
             .map_err(|e| AppError::Internal(e.to_string()))
+    }
+
+    async fn collapse_queued_deliveries_for_channel(
+        &self,
+        channel_id: ChannelId,
+        now: Timestamp,
+    ) -> Result<u64, AppError> {
+        let res = sqlx::query(
+            "UPDATE deliveries SET state = 'expired', next_attempt_at = NULL, updated_at = ? \
+             WHERE id IN ( \
+                 SELECT d.id \
+                 FROM deliveries d \
+                 JOIN notifications n ON n.id = d.notification_id \
+                 WHERE d.channel_id = ? \
+                   AND d.state = 'queued' \
+                   AND n.item_id IS NOT NULL \
+                   AND EXISTS ( \
+                       SELECT 1 \
+                       FROM deliveries d2 \
+                       JOIN notifications n2 ON n2.id = d2.notification_id \
+                       WHERE d2.channel_id = d.channel_id \
+                         AND d2.state = 'queued' \
+                         AND n2.item_id = n.item_id \
+                         AND ( \
+                             n2.fire_at > n.fire_at \
+                             OR (n2.fire_at = n.fire_at AND n2.created_at > n.created_at) \
+                             OR (n2.fire_at = n.fire_at AND n2.created_at = n.created_at AND d2.id > d.id) \
+                         ) \
+                   ) \
+             )",
+        )
+        .bind(now.as_millisecond())
+        .bind(channel_id.to_string())
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected())
     }
 
     async fn wake_queued_deliveries_for_channel(

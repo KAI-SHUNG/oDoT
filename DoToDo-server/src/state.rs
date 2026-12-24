@@ -71,6 +71,7 @@ impl AppState {
 
         let dispatcher = Arc::new(Dispatcher::new(
             notification_repo.clone(),
+            item_repo.clone(),
             channel_repo.clone(),
             settings_repo.clone(),
             clock.clone(),

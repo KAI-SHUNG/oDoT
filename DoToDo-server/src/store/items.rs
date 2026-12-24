@@ -79,6 +79,23 @@ async fn replace_tags_tx(
     Ok(())
 }
 
+async fn expire_queued_deliveries_for_item_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    item_id: &str,
+    now: Timestamp,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE deliveries SET state = 'expired', next_attempt_at = NULL, updated_at = ? \
+         WHERE state = 'queued' \
+           AND notification_id IN (SELECT id FROM notifications WHERE item_id = ?)",
+    )
+    .bind(now.as_millisecond())
+    .bind(item_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn insert_prepared_reminders_tx(
     tx: &mut Transaction<'_, Sqlite>,
     item_id: &str,
@@ -180,6 +197,16 @@ async fn update_item_tx(
         }
     }
 
+    if update.status == dotodo_protocol::ItemStatus::Done {
+        sqlx::query(
+            "UPDATE reminders SET state = 'cancelled' WHERE item_id = ? AND state = 'pending'",
+        )
+        .bind(&id_str)
+        .execute(&mut **tx)
+        .await?;
+        expire_queued_deliveries_for_item_tx(tx, &id_str, update.now).await?;
+    }
+
     get_item_tx(tx, id).await
 }
 
@@ -212,6 +239,7 @@ async fn soft_delete_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
+    expire_queued_deliveries_for_item_tx(tx, &id_str, now).await?;
     Ok(rev)
 }
 
@@ -238,6 +266,7 @@ async fn complete_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
+    expire_queued_deliveries_for_item_tx(tx, &id_str, now).await?;
     get_item_tx(tx, id).await
 }
 
