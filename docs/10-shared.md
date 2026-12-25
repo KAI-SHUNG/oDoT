@@ -16,7 +16,7 @@
 
 ```text
 api/
-├── openapi.json                   # 由 dotodo-server openapi 导出，供契约测试比对
+├── openapi.json                   # 由 odot-server openapi 导出，供契约测试比对
 └── CHANGELOG.md                   # 协议演进记录
 
 assets/
@@ -56,12 +56,12 @@ crates/
             └── time_wheel.rs      # <IosTimeWheel/>
 ```
 
-## 3. 核心抽象：`dotodo_ui::Backend`
+## 3. 核心抽象：`ui::Backend`
 
-为了让 `DoToDo-web` 和 `DoToDo-win` 共用同一套业务组件，而又不把 HTTP 或 Tauri IPC 写死进 UI 组件，定义一个窄接口：
+为了让 `apps/web` 和 `apps/win` 共用同一套业务组件，而又不把 HTTP 或 Tauri IPC 写死进 UI 组件，定义一个窄接口：
 
 ```rust
-// DoToDo-shared/crates/dotodo-ui/src/backend.rs
+// crates/ui/src/backend.rs
 #[async_trait(?Send)]
 pub trait Backend: Clone + 'static {
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError>;
@@ -75,11 +75,11 @@ pub trait Backend: Clone + 'static {
 }
 ```
 
-- **Web 端实现**（`DoToDo-web/app/src/backend/http.rs`）：调用 `dotodo-client` 直接发 HTTPS 请求。
-- **Win 端实现**（`DoToDo-win/ui/src/backend.rs`）：调用 Tauri `invoke(...)` 委托给 Rust 核心（核心再去调 `dotodo-client`）。
+- **Web 端实现**（`apps/web/app/src/backend/http.rs`）：调用 `client` 直接发 HTTPS 请求。
+- **Win 端实现**（`apps/win/ui/src/backend.rs`）：调用 Tauri `invoke(...)` 委托给 Rust 核心（核心再去调 `client`）。
 - **组件测试实现**：内存 `MockBackend`，可在不启服务的情况下完整验证 UI 交互。
 
-## 4. `dotodo-quickadd` 语法规范
+## 4. `quickadd` 语法规范
 
 支持中文自然语言与轻量符号，且**服务端 `POST /items/quick` 与客户端实时预览调用同一函数**，保证结果 100% 一致：
 
@@ -101,8 +101,8 @@ pub trait Backend: Clone + 'static {
 
 每次 PR 自动校验：
 
-1. `DoToDo-server/Cargo.toml` 不得出现 `DoToDo-web`、`DoToDo-win`、`dotodo-client`、`dotodo-ui`。
-2. `DoToDo-web/**/Cargo.toml` 不得出现 `DoToDo-server`、`DoToDo-win`。
-3. `DoToDo-win/**/Cargo.toml` 不得出现 `DoToDo-server`、`DoToDo-web`。
-4. `DoToDo-shared/**/Cargo.toml` 不得出现任何 `DoToDo-server` / `DoToDo-web` / `DoToDo-win`。
-5. `dotodo-server openapi` 输出与 `DoToDo-shared/api/openapi.json` diff 为空。
+1. `apps/server/Cargo.toml` 不得出现 `apps/web`、`apps/win`、`client`、`ui`。
+2. `apps/web/**/Cargo.toml` 不得出现 `apps/server`、`apps/win`。
+3. `apps/win/**/Cargo.toml` 不得出现 `apps/server`、`apps/web`。
+4. `crates/**/Cargo.toml` 不得出现任何 `apps/server` / `apps/web` / `apps/win`。
+5. `odot-server openapi` 输出与 `api/openapi.json` diff 为空。

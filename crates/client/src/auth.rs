@@ -1,10 +1,10 @@
-use crate::{ClientError, DoToDoClient, HttpMethod, Transport};
+use crate::{ClientError, OdotClient, HttpMethod, Transport};
 use protocol::{
     CreateTokenRequest, LoginRequest, LoginResponse, RenameSessionRequest, SessionId, SessionInfo,
     TokenInfo,
 };
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     pub async fn login(&self, req: &LoginRequest) -> Result<LoginResponse, ClientError> {
         let http = self.build_request(HttpMethod::Post, "/auth/login");
         self.send_json(http, Some(req)).await

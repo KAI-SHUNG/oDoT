@@ -59,7 +59,7 @@ impl ChannelService {
                 device_key: key,
                 level: NotificationLevel::TimeSensitive,
                 sound: Some("minuet".to_string()),
-                group: Some("DoToDo".to_string()),
+                group: Some("oDoT".to_string()),
                 icon: None,
                 encryption: None,
             }),

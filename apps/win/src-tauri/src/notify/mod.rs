@@ -3,7 +3,7 @@ pub mod toast;
 use crate::core::sync::DesktopNotificationPayload;
 use protocol::{ItemId, NotificationId};
 
-pub const APP_USER_MODEL_ID: &str = "com.dotodo.win";
+pub const APP_USER_MODEL_ID: &str = "com.odot.win";
 
 /// Parsed user interaction returned when a Windows Toast banner or action button is clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]

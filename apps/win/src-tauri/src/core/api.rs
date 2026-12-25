@@ -1,6 +1,6 @@
 use crate::core::error::CoreError;
 use async_trait::async_trait;
-use client::DoToDoClient;
+use client::OdotClient;
 use client::transport_native::ReqwestTransport;
 use protocol::{
     AckRequest, Channel, ChannelConfig, ChannelType, DesktopConfig, DeviceInfo, DeviceKind, Item,
@@ -77,12 +77,12 @@ impl HttpApiClient {
         }
     }
 
-    fn client(&self) -> Result<DoToDoClient<ReqwestTransport>, CoreError> {
+    fn client(&self) -> Result<OdotClient<ReqwestTransport>, CoreError> {
         let guard = self.auth.read().unwrap();
         if guard.server_url.trim().is_empty() {
             return Err(CoreError::NotConfigured);
         }
-        let mut client = DoToDoClient::new(guard.server_url.clone(), self.transport.clone());
+        let mut client = OdotClient::new(guard.server_url.clone(), self.transport.clone());
         client.set_token(guard.token.clone());
         Ok(client)
     }
@@ -109,7 +109,7 @@ impl ApiClient for HttpApiClient {
         if guard.server_url.trim().is_empty() {
             return None;
         }
-        let client = DoToDoClient::new(guard.server_url.clone(), self.transport.clone());
+        let client = OdotClient::new(guard.server_url.clone(), self.transport.clone());
         Some(client.events_stream_url())
     }
 
@@ -119,7 +119,7 @@ impl ApiClient for HttpApiClient {
         password: &str,
         device_name: &str,
     ) -> Result<LoginResponse, CoreError> {
-        let client = DoToDoClient::new(server_url.to_string(), self.transport.clone());
+        let client = OdotClient::new(server_url.to_string(), self.transport.clone());
         let req = LoginRequest {
             password: password.to_string(),
             device: DeviceInfo {

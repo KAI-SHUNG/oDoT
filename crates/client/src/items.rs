@@ -1,4 +1,4 @@
-use crate::{ClientError, DoToDoClient, HttpMethod, Transport};
+use crate::{ClientError, OdotClient, HttpMethod, Transport};
 use protocol::{
     BatchRequest, BatchResponse, Item, ItemId, ItemKind, ListItemsQuery, ListItemsResponse,
     MoveTarget, NewItem, PatchItem, QuickCreateRequest, QuickCreateResponse, View,
@@ -22,7 +22,7 @@ fn kind_str(kind: ItemKind) -> &'static str {
     }
 }
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     pub async fn list_items(&self, query: &ListItemsQuery) -> Result<ListItemsResponse, ClientError> {
         let mut params: Vec<String> = Vec::new();
         if let Some(view) = query.view {

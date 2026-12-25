@@ -4,9 +4,9 @@ use utoipa::OpenApi;
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "DoToDo API",
+        title = "oDoT API",
         version = "1.0.0",
-        description = "Unified HTTP API (v1) for DoToDo web, Windows overlay, and CLI clients."
+        description = "Unified HTTP API (v1) for oDoT web, Windows overlay, and CLI clients."
     ),
     paths(
         crate::api::system::healthz,

@@ -2,7 +2,7 @@ use crate::core::error::CoreError;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-const KEYRING_SERVICE: &str = "DoToDo";
+const KEYRING_SERVICE: &str = "oDoT";
 
 /// Narrow abstraction over OS secret storage (Windows Credential Manager in production,
 /// in-memory store in unit tests). Tokens are keyed by canonical server origin (including port).

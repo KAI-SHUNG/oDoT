@@ -7,7 +7,7 @@
 ```mermaid
 sequenceDiagram
   participant C as 客户端（Web / Win / CLI）
-  participant S as dotodo-server
+  participant S as odot-server
   participant DB as SQLite
 
   C->>S: POST /api/v1/auth/login { password, device }
@@ -28,14 +28,14 @@ sequenceDiagram
 ```
 
 > [!NOTE]
-> **与 `music-player` 挑战-响应方案的差异说明**：`music-player` 面向纯内网 HTTP 场景，在前端手写 PBKDF2 挑战响应以避开明文密码；但 DoToDo 面向**公网远程部署**，无论是否做挑战响应，令牌和日程数据都必须在 HTTPS 上传输。因此 DoToDo 直接要求对外走 HTTPS（由 Caddy 自动申请证书），密码经 TLS 传输后由服务端执行 Argon2id 校验——同时保持了统一 API 对 `curl`、iOS 快捷指令、Windows 客户端的极致友好（一行 `POST /auth/login` 即可登录）。
+> **与 `music-player` 挑战-响应方案的差异说明**：`music-player` 面向纯内网 HTTP 场景，在前端手写 PBKDF2 挑战响应以避开明文密码；但 oDoT 面向**公网远程部署**，无论是否做挑战响应，令牌和日程数据都必须在 HTTPS 上传输。因此 oDoT 直接要求对外走 HTTPS（由 Caddy 自动申请证书），密码经 TLS 传输后由服务端执行 Argon2id 校验——同时保持了统一 API 对 `curl`、iOS 快捷指令、Windows 客户端的极致友好（一行 `POST /auth/login` 即可登录）。
 
 ## 2. 密码存储与轮换
 
 - **算法**：Argon2id（`m = 19456 KiB`、`t = 2`、`p = 1`，OWASP 推荐默认参数），每盐 16 字节随机。
-- **生成**：部署时运行 `dotodo-server hash-password`，将 `$argon2id$...` 写入 `/etc/dotodo/server.toml`（权限 `0600`）或环境变量 `DOTODO_AUTH__PASSWORD_HASH`。服务端启动时若未配置密码哈希，**拒绝启动**（不内置默认弱密码）。
+- **生成**：部署时运行 `odot-server hash-password`，将 `$argon2id$...` 写入 `/etc/odot/server.toml`（权限 `0600`）或环境变量 `ODOT_AUTH__PASSWORD_HASH`。服务端启动时若未配置密码哈希，**拒绝启动**（不内置默认弱密码）。
 - **无用户名枚举**：系统只有一把密码，错误时统一返回 `401 invalid_password`。
-- **密码轮换**：运行 `dotodo-server rotate-password`（或更新哈希并递增 `kv.password_epoch`），所有旧会话（不含显式保留的 API 令牌，或可选一并吊销）立即失效，所有端退回登录页。
+- **密码轮换**：运行 `odot-server rotate-password`（或更新哈希并递增 `kv.password_epoch`），所有旧会话（不含显式保留的 API 令牌，或可选一并吊销）立即失效，所有端退回登录页。
 
 ## 3. 令牌设计
 
@@ -55,9 +55,9 @@ sequenceDiagram
 
 | 客户端 | 存储位置 | 生命周期 | 安全措施 |
 | --- | --- | --- | --- |
-| `DoToDo-web`（默认） | `localStorage["dotodo.auth.v1"]` | 90 天滑动续期，直至退出或吊销 | 严格 CSP（无 `unsafe-inline`）防 XSS 窃取；绑定 `api_base`；退出与 401 立即清除 |
-| `DoToDo-web`（勾选“公共设备”） | `sessionStorage["dotodo.auth.v1"]` | 关闭标签页即清除 | 同样受 CSP 保护，且不写入本地快照 |
-| `DoToDo-win` | Windows 凭据管理器（`keyring`） | 90 天滑动续期 | 仅 Rust 核心访问，WebView 前端永不接触明文令牌 |
+| `apps/web`（默认） | `localStorage["odot.auth.v1"]` | 90 天滑动续期，直至退出或吊销 | 严格 CSP（无 `unsafe-inline`）防 XSS 窃取；绑定 `api_base`；退出与 401 立即清除 |
+| `apps/web`（勾选“公共设备”） | `sessionStorage["odot.auth.v1"]` | 关闭标签页即清除 | 同样受 CSP 保护，且不写入本地快照 |
+| `apps/win` | Windows 凭据管理器（`keyring`） | 90 天滑动续期 | 仅 Rust 核心访问，WebView 前端永不接触明文令牌 |
 | CLI / 快捷指令 | 用户自行管理（API 令牌） | 可随时在网页“设置 → API 令牌”单独吊销 | 权限隔离，不能修改设置或管理其他设备 |
 
 > [!TIP]
@@ -66,7 +66,7 @@ sequenceDiagram
 ## 5. 服务端密钥与通道敏感配置加密
 
 - 通道表 `channels.config` 中包含 Bark `device_key`、Bark AES 密钥、Webhook `secret` 等敏感字段。
-- `dotodo-server` 首次启动在 `<data_dir>/secret.key` 生成 32 字节随机主密钥（权限 `0600`，也可通过 `DOTODO_SECRET_KEY` 环境变量注入）。
+- `odot-server` 首次启动在 `<data_dir>/secret.key` 生成 32 字节随机主密钥（权限 `0600`，也可通过 `ODOT_SECRET_KEY` 环境变量注入）。
 - 敏感字段入库前使用 **XChaCha20-Poly1305** 加密（附带 `channel_id` 作为 AAD 防字段置换）；查询返回 API 时永远脱敏，不回传明文。
 
 ## 6. 限流与防暴力破解
@@ -84,8 +84,8 @@ sequenceDiagram
 | 项 | 规则 |
 | --- | --- |
 | TLS | 对外强制 HTTPS（TLS 1.2+），Caddy 自动签发 Let's Encrypt 证书并下发 `Strict-Transport-Security: max-age=31536000` |
-| CORS | `dotodo-server` 只允许 `cors.allowed_origins` 中的白名单来源（即 `DoToDo-web` 域名）；禁止通配符 `*` |
-| CSP | `dotodo-web-host` 下发严格 CSP（见 [05-web §6.3](05-web.md)），禁止内联任意脚本、禁止 `frame-ancestors`、限制 `connect-src` |
+| CORS | `odot-server` 只允许 `cors.allowed_origins` 中的白名单来源（即 `apps/web` 域名）；禁止通配符 `*` |
+| CSP | `odot-web-host` 下发严格 CSP（见 [05-web §6.3](05-web.md)），禁止内联任意脚本、禁止 `frame-ancestors`、限制 `connect-src` |
 | 响应头 | `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`；API 响应强制 `Cache-Control: no-store` |
 | 日志脱敏 | `Secret<T>` 类型包装密码、令牌、Bark Key；日志中间件屏蔽 `Authorization` 头与 `ticket` 查询参数 |
 
@@ -99,5 +99,5 @@ sequenceDiagram
 | CSRF 跨站操作 | API 仅认 `Authorization: Bearer`，不认 Cookie；CORS 白名单 |
 | 数据库备份泄露 | 密码存 Argon2id、令牌存 SHA-256、通道密钥 XChaCha20 加密（密钥独立于 DB） |
 | 某台设备丢失 | 在任意其他设备“设置 → 设备管理”一键吊销该会话，服务端立即通过 SSE 踢下线并禁用其 desktop 通道 |
-| 恶意输入 / 注入 | 全程 SQLx 参数化查询；`dotodo-protocol` 统一校验长度/字符/范围；256KB 请求体上限 |
+| 恶意输入 / 注入 | 全程 SQLx 参数化查询；`protocol` 统一校验长度/字符/范围；256KB 请求体上限 |
 | SSRF（自建 Bark / Webhook） | 仅已鉴权用户可配；生产默认拒绝指向链路本地（`169.254.0.0/16`）与未白名单的内网地址，禁止 HTTP 重定向到私有网段 |

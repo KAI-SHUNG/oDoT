@@ -4,7 +4,7 @@ use crate::services::{
 };
 use crate::store::AppStore;
 use async_trait::async_trait;
-use client::{ClientError, DoToDoClient, transport_wasm::WasmTransport};
+use client::{ClientError, OdotClient, transport_wasm::WasmTransport};
 use protocol::{
     Channel, ChannelId, ChannelTestResponse, ErrorCode, Item, ItemId, LoginRequest, LoginResponse,
     MoveTarget, NewChannel, NewItem, PatchItem, SessionInfo, Settings, SseTicketResponse,
@@ -15,12 +15,12 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct HttpBackend {
-    client: DoToDoClient<WasmTransport>,
+    client: OdotClient<WasmTransport>,
 }
 
 impl HttpBackend {
     pub fn new(api_base: impl Into<String>, token: Option<String>) -> Self {
-        let mut client = DoToDoClient::new(api_base, WasmTransport);
+        let mut client = OdotClient::new(api_base, WasmTransport);
         client.set_token(token);
         Self { client }
     }

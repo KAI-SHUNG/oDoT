@@ -257,7 +257,7 @@ pub fn run() {
             commands::island::main_open_settings,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running DoToDo-win");
+        .expect("error while running apps/win");
 }
 
 async fn handle_toast_action<R: Runtime>(app: &AppHandle<R>, action: ToastAction) {

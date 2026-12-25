@@ -1,16 +1,16 @@
-# 05 · DoToDo-web 设计
+# 05 · apps/web 设计
 
-`DoToDo-web` 包含两个产物：
+`apps/web` 包含两个产物：
 
 1. **app**：Leptos 编写、编译为 WASM 的单页应用（SPA），是用户看到的网页。
-2. **host**：`dotodo-web-host`，一个极小的 Rust 静态托管程序，监听**网页端口（默认 8080）**，提供页面文件、运行时配置 `config.json` 与安全响应头。
+2. **host**：`odot-web-host`，一个极小的 Rust 静态托管程序，监听**网页端口（默认 8080）**，提供页面文件、运行时配置 `config.json` 与安全响应头。
 
 网页与 API 服务是两个进程、两个端口；网页只通过 `/api/v1` 与服务端交互。
 
 ## 1. 文件树
 
 ```text
-DoToDo-web/
+apps/web/
 ├── Cargo.toml                    # 独立工作区：members = ["app", "host"]，resolver = "3"
 ├── Cargo.lock
 ├── README.md
@@ -44,7 +44,7 @@ DoToDo-web/
 │       │   └── guard.rs          # <RequireAuth/>：无有效会话则跳转 /login
 │       ├── backend/
 │       │   ├── mod.rs
-│       │   └── http.rs           # HttpBackend：实现 dotodo_ui::Backend，内部用 dotodo-client
+│       │   └── http.rs           # HttpBackend：实现 ui::Backend，内部用 client
 │       ├── store/
 │       │   ├── mod.rs            # AppStore：items、rev、settings、连接状态等信号
 │       │   ├── optimistic.rs     # 乐观更新与失败回滚
@@ -69,7 +69,7 @@ DoToDo-web/
 │       ├── theme.rs              # 主题切换（跟随系统/浅色/深色）、同步 html[data-theme] 与 theme-color
 │       └── pwa.rs                # 注册 SW、standalone 检测、beforeinstallprompt 与 iOS 添加到主屏幕引导
 │
-├── host/                         # —— 静态托管程序 dotodo-web-host（native）——
+├── host/                         # —— 静态托管程序 odot-web-host（native）——
 │   ├── Cargo.toml
 │   ├── build.rs                  # 可选：将 ../app/dist 嵌入二进制（feature = "embed"）
 │   └── src/
@@ -79,7 +79,7 @@ DoToDo-web/
 │       ├── spa.rs                # 非文件路径回退到 index.html
 │       ├── runtime_config.rs     # 动态生成 /config.json
 │       ├── headers.rs            # CSP（自动计算 Trunk 内联启动脚本哈希）、缓存、安全头
-│       └── proxy.rs              # 可选：/api/* 反向代理到 dotodo-server（单端口部署时用）
+│       └── proxy.rs              # 可选：/api/* 反向代理到 odot-server（单端口部署时用）
 │
 ├── tests/
 │   └── e2e/                      # 端到端测试（fantoccini + WebDriver，或 Playwright 可选）
@@ -88,7 +88,7 @@ DoToDo-web/
 │       └── ios_viewport.rs
 │
 └── deploy/
-    ├── dotodo-web.service        # systemd 单元
+    ├── odot-web.service        # systemd 单元
     └── Dockerfile                # 多阶段：trunk build → 编译 host（嵌入 dist）→ 运行镜像
 ```
 
@@ -114,9 +114,9 @@ flowchart TD
 
 | 键 | 存储 | 内容 |
 | --- | --- | --- |
-| `dotodo.auth.v1` | `localStorage`（默认）或 `sessionStorage`（勾选“这是公共设备”） | `{ token, session_id, expires_at, api_base }` |
-| `dotodo.snapshot.v1` | `localStorage` | `{ rev, today, items: [...最多 500 条], saved_at }` |
-| `dotodo.ui.v1` | `localStorage` | 上次视图、侧栏折叠、快速添加的默认类型、主题偏好（`system` / `light` / `dark`） |
+| `odot.auth.v1` | `localStorage`（默认）或 `sessionStorage`（勾选“这是公共设备”） | `{ token, session_id, expires_at, api_base }` |
+| `odot.snapshot.v1` | `localStorage` | `{ rev, today, items: [...最多 500 条], saved_at }` |
+| `odot.ui.v1` | `localStorage` | 上次视图、侧栏折叠、快速添加的默认类型、主题偏好（`system` / `light` / `dark`） |
 
 规则：
 
@@ -129,7 +129,7 @@ flowchart TD
 ## 3. 状态管理与同步
 
 - **AppStore**（Leptos `RwSignal` 集合）：`items: HashMap<ItemId, Item>`、`rev`、`today`、`settings`、`conn: Online | Syncing | Offline`。
-- 视图（今天/即将到来/…）是对 `items` 的 `Memo` 派生，筛选与排序规则来自 `dotodo-protocol::views`（与服务端同一份纯函数），切换视图不需要请求网络。
+- 视图（今天/即将到来/…）是对 `items` 的 `Memo` 派生，筛选与排序规则来自 `protocol::views`（与服务端同一份纯函数），切换视图不需要请求网络。
 - **写操作 = 乐观更新**：立即修改本地 `items`，同时发请求；失败回滚并显示错误；成功后以服务端返回的条目覆盖（获取权威 `version`、`fire_at`）。
 - **增量同步**：收到 SSE `changed{rev}` 且 `rev > store.rev` → `GET /sync?since=store.rev`。同一时刻只运行一个同步任务，期间到达的事件合并。
 - **iOS 后台限制**：Safari 在页面进入后台后会断开 SSE。`visibilitychange(visible)`、`pageshow`、`online` 事件触发立即补同步并重建 SSE。
@@ -155,9 +155,9 @@ flowchart TD
 
 - **桌面端（`≥ 640px`）**：列表顶部常驻快速添加栏，单行输入框 + 类型切换（待办 / 日程）+ 日期按钮。
   - 日期按钮弹出：`无日期`、`今天`、`明天`、`下周一`、`选择日期…`（原生 `<input type="date">`）、`添加时间`（原生 `<input type="time">`）。日程额外提供“结束时间”。
-  - 输入时由 `dotodo-quickadd` 实时解析，识别到的日期片段以蓝色底高亮，并在输入框下方预览“📅 明天 15:00 · 提前 10 分钟提醒”；按 `Esc` 可撤销识别（视为纯文本）。
+  - 输入时由 `quickadd` 实时解析，识别到的日期片段以蓝色底高亮，并在输入框下方预览“📅 明天 15:00 · 提前 10 分钟提醒”；按 `Esc` 可撤销识别（视为纯文本）。
   - 回车保存；保存后输入框清空并保持焦点，便于连续添加。当前视图决定默认日期：在“今天”中添加默认今天，在“收件箱”中默认无日期。
-- **移动端（`< 640px`）**：主界面顶部仅保留 `DoToDo` 标题，不常驻快速添加栏；底部固定展示 **“⊕ 新提醒事项”** 按钮（不设“添加列表”）。
+- **移动端（`< 640px`）**：主界面顶部仅保留 `oDoT` 标题，不常驻快速添加栏；底部固定展示 **“⊕ 新提醒事项”** 按钮（不设“添加列表”）。
   - 点击后弹出单页新建表单（`new_item.rs`），**不嵌套二级“详细信息”页**：标题、备注、类型、日期开关与选择器、时间开关与选择器、提醒、优先级全部平铺在同页中，不含“位置”与“列表”项（线框见 [08-ui-design §3.3](08-ui-design.md)）。
   - 主界面条目列表仿照 iOS 提醒事项：点击左侧圆形复选框直接完成，**左滑露出红色「删除」按钮（点击或二段续滑直接删除，带撤销提示）**，点击正文打开详情编辑；标题与时间副行拉开字号与颜色层次。
 
@@ -178,10 +178,10 @@ flowchart TD
 
 | 项 | 方案 |
 | --- | --- |
-| 添加到主屏幕（PWA） | `manifest.webmanifest`：`name: "DoToDo"`、`short_name: "DoToDo"`、`display: "standalone"`、`start_url: "/"`、`scope: "/"`、`background_color: "#f1f3f6"`、`theme_color: "#f1f3f6"`；提供 `192×192`、`512×512`、`maskable-512` 图标与 iOS `apple-touch-icon`（180×180） |
-| iOS 独立窗口与状态栏 | `<meta name="apple-mobile-web-app-capable" content="yes">`、`<meta name="apple-mobile-web-app-title" content="DoToDo">`、`<meta name="apple-mobile-web-app-status-bar-style" content="default">`；并配置双 `<meta name="theme-color">`（浅色 `#f1f3f6` / 暗色 `#0f141c`）随主题实时同步，使刘海区与状态栏底色与页面融为一体 |
+| 添加到主屏幕（PWA） | `manifest.webmanifest`：`name: "oDoT"`、`short_name: "oDoT"`、`display: "standalone"`、`start_url: "/"`、`scope: "/"`、`background_color: "#f1f3f6"`、`theme_color: "#f1f3f6"`；提供 `192×192`、`512×512`、`maskable-512` 图标与 iOS `apple-touch-icon`（180×180） |
+| iOS 独立窗口与状态栏 | `<meta name="apple-mobile-web-app-capable" content="yes">`、`<meta name="apple-mobile-web-app-title" content="oDoT">`、`<meta name="apple-mobile-web-app-status-bar-style" content="default">`；并配置双 `<meta name="theme-color">`（浅色 `#f1f3f6` / 暗色 `#0f141c`）随主题实时同步，使刘海区与状态栏底色与页面融为一体 |
 | 安装引导 | ① iOS Safari 非 standalone 时，设置页展示分步图文引导（“点底部分享按钮 → 添加到主屏幕”）；<br>② Android / 桌面 Chrome/Edge 捕获 `beforeinstallprompt`，设置页提供一键“安装到主屏幕 / 桌面”按钮；<br>③ 已处于 `standalone` 模式后自动隐藏引导，外链统一 `target="_blank"` 防止跳离独立窗口 |
-| 暗色模式 | 支持 `跟随系统（默认）` / `浅色` / `深色` 三档，存 `localStorage["dotodo.ui.v1"]`；`index.html` `<head>` 放极小同步初始化脚本提前写入 `data-theme`，彻底消除暗色首屏闪白；监听 `matchMedia("(prefers-color-scheme: dark)")` 随系统实时切换 |
+| 暗色模式 | 支持 `跟随系统（默认）` / `浅色` / `深色` 三档，存 `localStorage["odot.ui.v1"]`；`index.html` `<head>` 放极小同步初始化脚本提前写入 `data-theme`，彻底消除暗色首屏闪白；监听 `matchMedia("(prefers-color-scheme: dark)")` 随系统实时切换 |
 | 刘海 / 底部条 | `viewport-fit=cover` + `padding: env(safe-area-inset-*)`，底部“⊕ 新提醒事项”栏自动避让 Home Indicator |
 | 输入框缩放 | 所有输入控件 `font-size ≥ 16px`，避免 Safari 聚焦自动放大 |
 | 日期时间选择 | 使用原生 `type="date"` / `type="time"`，调用 iOS 原生滚轮 |
@@ -189,7 +189,7 @@ flowchart TD
 | 离线 | SW 缓存应用壳与图标；离线时显示快照只读并提示，避免主屏幕打开白屏 |
 | 通知 | iOS 端通知走 Bark，网页不申请 Web Push 权限，保持简单 |
 
-## 6. dotodo-web-host
+## 6. odot-web-host
 
 ### 6.1 职责
 
@@ -198,7 +198,7 @@ flowchart TD
 | 监听网页端口 | 默认 `0.0.0.0:8080`（前置 Caddy 时 `127.0.0.1:8080`） |
 | 静态资源 | 目录模式 `--dist ./dist`；或嵌入模式（单二进制，`--features embed`） |
 | SPA 回退 | 非静态文件路径 → `index.html` |
-| 运行时配置 | `GET /config.json` 由参数/环境变量生成：`{ "api_base": "https://api.todo.example.com/api/v1", "app_name": "DoToDo" }` |
+| 运行时配置 | `GET /config.json` 由参数/环境变量生成：`{ "api_base": "https://api.todo.example.com/api/v1", "app_name": "oDoT" }` |
 | 缓存策略 | 带哈希的资源 `Cache-Control: public, max-age=31536000, immutable`；`index.html`、`config.json`、`sw.js` 为 `no-cache` |
 | 安全头 | CSP、`X-Content-Type-Options`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`X-Frame-Options: DENY` |
 | 可选反代 | `--api-proxy http://127.0.0.1:8081`：把 `/api/*` 转发给服务端，此时 `api_base` 自动为同源 `/api/v1`（只能开放一个端口时使用） |
@@ -206,12 +206,12 @@ flowchart TD
 ### 6.2 CLI
 
 ```text
-dotodo-web-host [--bind 0.0.0.0] [--port 8080]
+odot-web-host [--bind 0.0.0.0] [--port 8080]
                 [--dist ./dist]                  # 嵌入模式下可省略
                 --api-base https://api.todo.example.com/api/v1
                 [--api-proxy http://127.0.0.1:8081]
                 [--csp-connect-extra https://…]  # 额外允许连接的来源
-环境变量：DOTODO_WEB_BIND / DOTODO_WEB_PORT / DOTODO_WEB_DIST / DOTODO_WEB_API_BASE / DOTODO_WEB_API_PROXY
+环境变量：ODOT_WEB_BIND / ODOT_WEB_PORT / ODOT_WEB_DIST / ODOT_WEB_API_BASE / ODOT_WEB_API_PROXY
 ```
 
 ### 6.3 CSP
@@ -232,10 +232,10 @@ host 启动时读取 `index.html`，自动计算其中全部内联 `<script>`（
 
 ```bash
 # 开发：前端热重载，代理 API 到本机服务端
-cd DoToDo-web/app && trunk serve --port 8080 --proxy-backend=http://127.0.0.1:8081/api/
+cd apps/web/app && trunk serve --port 8080 --proxy-backend=http://127.0.0.1:8081/api/
 
 # 发布：构建前端，再编译嵌入 dist 的 host 单二进制
-cd DoToDo-web/app && trunk build --release
+cd apps/web/app && trunk build --release
 cd ../host && cargo build --release --features embed
 ```
 
@@ -246,4 +246,4 @@ cd ../host && cargo build --release --features embed
 | 图标 | 内联 SVG，无图标字体 |
 
 > [!TIP]
-> 若 WASM 体积超出预算，优先排查 `regex`、`chrono` 一类重依赖是否被带入前端；`dotodo-quickadd` 采用手写分词，不依赖 `regex`。
+> 若 WASM 体积超出预算，优先排查 `regex`、`chrono` 一类重依赖是否被带入前端；`quickadd` 采用手写分词，不依赖 `regex`。

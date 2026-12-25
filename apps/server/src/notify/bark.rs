@@ -52,7 +52,7 @@ impl Notifier for BarkNotifier {
         if let Some(group) = &cfg.group {
             payload["group"] = serde_json::json!(group);
         } else {
-            payload["group"] = serde_json::json!("DoToDo");
+            payload["group"] = serde_json::json!("oDoT");
         }
         if let Some(sound) = &cfg.sound {
             payload["sound"] = serde_json::json!(sound);

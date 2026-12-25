@@ -107,7 +107,7 @@ async fn system_and_auth_flow() {
     let (status, val) = json_req(&env.app, Method::GET, "/api/v1/meta", None, &[], None).await;
     assert_eq!(status, StatusCode::OK);
     let meta: MetaResponse = serde_json::from_value(val).unwrap();
-    assert_eq!(meta.name, "DoToDo");
+    assert_eq!(meta.name, "oDoT");
     assert_eq!(meta.api_version.0, 1);
 
     // Wrong password -> 401

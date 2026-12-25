@@ -106,7 +106,7 @@ fn create_main_window<R: Runtime>(
     visible_on_start: bool,
 ) -> tauri::Result<()> {
     let win = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
-        .title("DoToDo")
+        .title("oDoT")
         .decorations(true)
         .resizable(true)
         .min_inner_size(320.0, 400.0)

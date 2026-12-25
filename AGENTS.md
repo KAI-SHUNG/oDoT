@@ -1,4 +1,4 @@
-# AGENTS.md — DoToDo 开发与架构守则
+# AGENTS.md — oDoT 开发与架构守则
 
 本文档面向所有参与本仓库开发、重构与缺陷修复的 AI Agent（以及人类贡献者）。**无论改动大小（包括新增小功能、加一个字段、修一个小 Bug），都必须严格遵守以下契约与分层解耦红线，不得以“改动很小”为由抄近路击穿抽象。**
 
@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | `src/pages/` | 薄页面组装与用户意图分发，通过 Context 消费 `AppStore` 与 `WebServices`；**单文件严格控制在 250 行以内** | 严禁出现 `client::`、`.client()`、具体 `HttpBackend` 类型、`web_sys::TouchEvent`、`scroll_top`、`jiff::` 时间计算、手写内联业务 `<svg>`、直接调用 `store.save_snapshot()` 或 `local_storage` |
 | `src/services/` | 用例协调、输入规范化、调用 Gateway/`Backend` trait、维护本地 `AppStore` 状态一致性（如软删除语义） | 严禁依赖 `client::ClientError` 或具体传输实现（错误统一映射为应用级错误 / `UiError`） |
-| `src/backend.rs` | 唯一适配 `DoToDoClient<WasmTransport>` 并实现各领域 Gateway / `Backend` trait 的基础设施层 | **严禁**向外暴露 `pub fn client(...)` 穿透抽象 |
+| `src/backend.rs` | 唯一适配 `OdotClient<WasmTransport>` 并实现各领域 Gateway / `Backend` trait 的基础设施层 | **严禁**向外暴露 `pub fn client(...)` 穿透抽象 |
 | `crates/ui/src/forms.rs` & `src/view_model.rs` | 脱离 UI 框架的纯表单状态转换、校验、视图分组与计数计算（必须可独立单元测试） | 严禁引入网络请求或 DOM 操作 |
 | `src/components/` & `crates/ui` | 通用可复用 UI 控件优先沉淀到 `crates/ui`；Web 专属交互壳（如 `SwipeToDeleteRow`、`NavShell`、`ItemList`）放 `src/components/` | 严禁在通用手势/基础控件里耦合业务 API 请求或 `AppStore` |
 | 基础设施单一出口 | 浏览器 Storage 统一走 `src/storage.rs`；SSE 生命周期（含重连与登出清理）统一走 `src/sync.rs`（`SyncController`）；路由统一走 `src/router.rs` | 严禁在页面或业务模块中零散读写 `local_storage` / `session_storage` 或裸创建 `EventSource` 且丢弃句柄 |

@@ -1,7 +1,7 @@
-use crate::{ClientError, DoToDoClient, HttpMethod, Transport};
+use crate::{ClientError, OdotClient, HttpMethod, Transport};
 use protocol::{Channel, ChannelId, ChannelTestResponse, NewChannel, PatchChannel};
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     pub async fn list_channels(&self) -> Result<Vec<Channel>, ClientError> {
         let http = self.build_request(HttpMethod::Get, "/channels");
         self.send_json::<(), _>(http, None).await

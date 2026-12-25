@@ -265,7 +265,7 @@ mod tests {
             device_key: "real…-key".into(),
             level: NotificationLevel::TimeSensitive,
             sound: Some("minuet".into()),
-            group: Some("DoToDo".into()),
+            group: Some("oDoT".into()),
             icon: None,
             encryption: None,
         });

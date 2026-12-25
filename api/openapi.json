@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "DoToDo API",
-    "description": "Unified HTTP API (v1) for DoToDo web, Windows overlay, and CLI clients.",
+    "title": "oDoT API",
+    "description": "Unified HTTP API (v1) for oDoT web, Windows overlay, and CLI clients.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"

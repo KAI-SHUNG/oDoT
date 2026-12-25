@@ -26,7 +26,7 @@ impl SecretBox {
     }
 
     pub fn load_or_create(path: &Path) -> Result<Self, std::io::Error> {
-        if let Ok(env_key) = std::env::var("DOTODO_SECRET_KEY")
+        if let Ok(env_key) = std::env::var("ODOT_SECRET_KEY")
             && !env_key.trim().is_empty()
         {
             let bytes = STANDARD
@@ -39,7 +39,7 @@ impl SecretBox {
             }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "DOTODO_SECRET_KEY must decode to exactly 32 bytes",
+                "ODOT_SECRET_KEY must decode to exactly 32 bytes",
             ));
         }
 

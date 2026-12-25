@@ -1,18 +1,18 @@
-# 06 · DoToDo-win 设计（Windows 灵动岛浮窗 + 托盘静默主体）
+# 06 · apps/win 设计（Windows 灵动岛浮窗 + 托盘静默主体）
 
-`DoToDo-win` 是一个**静默常驻系统托盘**的 Windows 客户端，由两部分组成：
+`apps/win` 是一个**静默常驻系统托盘**的 Windows 客户端，由两部分组成：
 
 1. **顶部灵动岛（`island`）**：屏幕顶部始终显示一条**很透很润的毛玻璃微胶囊**；按下全局快捷键 **`Win+/`** 时，以灵动岛风格的弹性过渡动画，从胶囊平滑扩展为圆角弧度一致的矩形，光标直接进入顶部输入框，下方仅列出**今日与明日**所有待办（**无任何多余按钮**），全程键盘完成添加、完成、撤销/重做与 `Esc` 收折。
 2. **托盘静默主体（`main`）**：应用全程在系统托盘静默运行，**平时不显示主体窗口**；仅在按下第二个全局快捷键（默认 **`Win+Shift+/`**）或点击托盘时才显示主体，界面参考手机端卡片布局（见 [08-ui-design §3.3](08-ui-design.md)），承载“完成 / 全部 / 回收站 / 完整新建编辑 / 设置”。
 
-它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `DoToDo-shared` 中的协议、客户端与 UI 组件。同时作为桌面通知通道接收服务端推送并弹出 Windows Toast。
+它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `crates` 中的协议、客户端与 UI 组件。同时作为桌面通知通道接收服务端推送并弹出 Windows Toast。
 
 ## 1. 进程内架构
 
 ```mermaid
 flowchart LR
   subgraph Core["Rust 核心（src-tauri）"]
-    API["core::api<br/>dotodo-client + 令牌"]
+    API["core::api<br/>client + 令牌"]
     CRED["core::credential<br/>Windows 凭据管理器"]
     SYNC["core::sync + sse<br/>增量同步 / 事件流"]
     STORE["core::store<br/>内存条目 + rev + 撤销/重做栈"]
@@ -23,11 +23,11 @@ flowchart LR
     TOAST["notify::toast<br/>WinRT Toast"]
     TRAY["tray<br/>静默托盘"]
   end
-  subgraph UI["WebView2（ui，Leptos + dotodo-ui）"]
+  subgraph UI["WebView2（ui，Leptos + ui）"]
     V1["灵动岛视图（island）"]
     V2["主体视图（main，参考手机端）"]
   end
-  SERVER[("dotodo-server")]
+  SERVER[("odot-server")]
 
   UI -- "invoke 命令" --> Core
   Core -- "emit 事件" --> UI
@@ -45,7 +45,7 @@ flowchart LR
 
 - **Rust 核心**拥有一切“有副作用”的能力：网络、令牌、SSE、缓存、操作撤销/重做编排、窗口显隐与尺寸控制、全屏检测、全局快捷键、Toast、系统托盘。
 - **WebView 前端**只负责渲染与交互，通过 Tauri `invoke` 调用核心暴露的命令；它**不直接持有令牌、不直接访问网络**（`tauri.conf.json` 的 CSP 禁止外部 `connect-src`）。
-- 前端复用 `dotodo-ui` 组件，通过实现 `dotodo_ui::Backend` trait 的 `TauriBackend`（底层是 `invoke`）获取数据——与网页端的 `HttpBackend` 对称。
+- 前端复用 `ui` 组件，通过实现 `ui::Backend` trait 的 `TauriBackend`（底层是 `invoke`）获取数据——与网页端的 `HttpBackend` 对称。
 
 ## 2. 窗口清单
 
@@ -111,7 +111,7 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 - **按需唤出**：按下第二个全局快捷键（默认 **`Win+Shift+/`**）或左键单击托盘图标，才显示/隐藏主体窗口；点击窗口关闭按钮（`×`）仅隐藏回托盘，不退出应用。
 - **界面布局（参考手机端，见 [08-ui-design §3.3](08-ui-design.md)）**：
   - 紧凑窄竖版桌面窗口（默认 `390 × 560`，最小 `320 × 400`，默认右下偏置、轻度微透明、隐藏滚动条、舒适紧凑字号与统一圆角，5 条以上事项免滚动），内部保持原有单栏卡片布局不变：
-    - 顶栏（卡片外）：`DoToDo` 标题 + `[⚙ 设置]` `[退出]`；
+    - 顶栏（卡片外）：`oDoT` 标题 + `[⚙ 设置]` `[退出]`；
     - 第一张卡片：`今天`（含逾期 + 同步状态点）+ 细分隔线 + `明天`（空区块显示“无”）；
     - 下方入口卡片：`完成`（带计数 `›`）、`全部`（带计数 `›`）、`回收站`；
     - 底部固定栏：`⊕ 新提醒事项`（打开与移动端一致的单页平铺新建/编辑表单，不嵌套二级“详细信息”页）与撤销/重做按钮。
@@ -134,7 +134,7 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 
 | 区域 | 按键 | 动作 |
 | --- | --- | --- |
-| 输入框 | `Enter` | 经 `dotodo-quickadd` 解析日期/时间并保存（未指定日期默认归入“今天”），清空输入框并**保持聚焦**便于连续录入 |
+| 输入框 | `Enter` | 经 `quickadd` 解析日期/时间并保存（未指定日期默认归入“今天”），清空输入框并**保持聚焦**便于连续录入 |
 | 输入框 | `Ctrl+Z` / `Ctrl+Y` | 输入框有草稿时走原生文本撤销/重做；输入框为空时触发待办操作撤销/重做 |
 | 输入框 | `↓` / `Tab` | 光标进入今日/明日列表并选中第一项 |
 | 列表（光标选中态） | `↑` / `↓` / `Home` / `End` | 移动选中项；在第一项按 `↑`（或 `Shift+Tab`）回到输入框 |
@@ -160,7 +160,7 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 | 边缘折射高光 | 顶部 1px 亮折射边（浅色 `rgba(255,255,255,0.78)` / 深色 `rgba(255,255,255,0.26)`）+ 1px 柔雾环边 + 柔和多层外阴影（在 WebView 内绘制，关闭系统原生阴影防灰框） |
 | 通透下的文字清晰度 | 使用专用高对比度玻璃文字色（`--glass-text-*`）+ 极轻同色系保护光晕（浅色 `0 1px 6px rgba(255,255,255,0.65)` / 深色 `0 1px 6px rgba(0,0,0,0.55)`），在极透玻璃下跨明暗背景依然清晰；禁用 `--text-muted` |
 | 圆角弧度一致性 | 胶囊态高 `30px`、`border-radius: 15px`；展开态宽 `384px`、`border-radius: 22px`，四角弧度与胶囊视觉连贯 |
-| 主体窗口视觉 | 与网页/移动端完全共享 `tokens.css` 与 `dotodo-ui` 组件，支持跟随系统 / 浅色 / 深色三档，并与灵动岛同步切换明暗材质 |
+| 主体窗口视觉 | 与网页/移动端完全共享 `tokens.css` 与 `ui` 组件，支持跟随系统 / 浅色 / 深色三档，并与灵动岛同步切换明暗材质 |
 
 ## 7. 网络、令牌与同步
 
@@ -168,11 +168,11 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 | --- | --- |
 | 服务器地址 | 首次运行自动打开主体窗口登录页填写（如 `https://api.todo.example.com`），保存在本地设置 |
 | 登录 | `POST /auth/login`，`device.kind = "win"`，设备名默认取计算机名 |
-| 令牌保存 | `keyring` → Windows 凭据管理器（服务名 `DoToDo`，账户名为服务器源），不写入任何文件 |
+| 令牌保存 | `keyring` → Windows 凭据管理器（服务名 `oDoT`，账户名为服务器源），不写入任何文件 |
 | 注册桌面通道 | 登录成功后 `POST /channels { "type": "desktop", "name": "<计算机名>" }`，服务端按会话幂等返回同一通道 |
 | 实时 | `reqwest-eventsource` 连接 `GET /events`（带 Authorization 头）；指数退避重连；系统从睡眠恢复或网络变化时立即重连 |
 | 同步 | 收到 `changed` → `GET /sync?since=rev` → 更新内存 Store → 向 `island` 与 `main` 同步 emit `store://delta` |
-| 本地缓存 | `%LOCALAPPDATA%\DoToDo\cache.db`（rusqlite）保存条目快照与 `rev`；启动先显示缓存再同步 |
+| 本地缓存 | `%LOCALAPPDATA%\oDoT\cache.db`（rusqlite）保存条目快照与 `rev`；启动先显示缓存再同步 |
 | 离线 | 只读显示缓存，胶囊状态点变琥珀色；v1 离线时禁用写入并提示，v2 引入本地写队列（outbox） |
 | 401 / `session_revoked` | 删除凭据，弹出主体窗口登录页，托盘图标显示警告 |
 
@@ -180,7 +180,7 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 
 ```mermaid
 sequenceDiagram
-  participant S as dotodo-server
+  participant S as odot-server
   participant C as Win 核心
   participant T as Windows Toast
   S-)C: SSE notification {id, item_id, title, body, actions}
@@ -198,7 +198,7 @@ sequenceDiagram
   end
 ```
 
-- 使用 Windows 官方 WinRT API（`windows` crate `Windows.UI.Notifications.ToastNotificationManager`）构建带按钮的交互式 Toast；启动时调用 `SetCurrentProcessExplicitAppUserModelID("com.dotodo.win")` 并写入 `HKCU\Software\Classes\AppUserModelId\com.dotodo.win` 显示名，确保开发态与安装版均在 Windows 操作中心正确展示名称。
+- 使用 Windows 官方 WinRT API（`windows` crate `Windows.UI.Notifications.ToastNotificationManager`）构建带按钮的交互式 Toast；启动时调用 `SetCurrentProcessExplicitAppUserModelID("com.odot.win")` 并写入 `HKCU\Software\Classes\AppUserModelId\com.odot.win` 显示名，确保开发态与安装版均在 Windows 操作中心正确展示名称。
 - 遵循 Windows“专注助手/勿扰”设置（由系统处理）。
 - 离线期间的通知：服务端保留 `desktop_offline_ttl_hours`（默认 12h）并在完成/删除时立即作废队列投递；同一条目在离线期间积压的多条提醒在开机/重连时只保留最新 1 条做一次提醒。
 - 本地防御与必回 `ack`：收到 `notification` 时核对本地 `MemoryStore`（已完成/已删除不弹窗）、同一条目在刚开机/重连窗口内最多弹窗一次、并对已展示过或被抑制的通知统一回传 `ack(dismissed)` 终止服务端重推。
@@ -207,10 +207,10 @@ sequenceDiagram
 
 | 能力 | 实现 |
 | --- | --- |
-| 托盘图标 | 静默常驻；左键单击切换主体窗口显隐；有逾期项时图标右下角加红/蓝提示点；悬停提示“DoToDo · 今天 3 项待办” |
-| 托盘菜单 | 展开 / 收起灵动岛 / 显示 / 隐藏主体 / ✓锁定灵动岛位置 / ✓全屏时隐藏灵动岛 / 设置… / 打开网页版 / 退出 DoToDo |
-| 开机自启 | 写入每用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DoToDo`（`"<exe>" --silent`，默认开启，随设置页开关实时同步，无需管理员权限） |
-| 单实例 | Win32 命名互斥体 `Local\DoToDo.Win.SingleInstance`：重复启动时自动唤出已有主窗口并安全退出新进程 |
+| 托盘图标 | 静默常驻；左键单击切换主体窗口显隐；有逾期项时图标右下角加红/蓝提示点；悬停提示“oDoT · 今天 3 项待办” |
+| 托盘菜单 | 展开 / 收起灵动岛 / 显示 / 隐藏主体 / ✓锁定灵动岛位置 / ✓全屏时隐藏灵动岛 / 设置… / 打开网页版 / 退出 oDoT |
+| 开机自启 | 写入每用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\oDoT`（`"<exe>" --silent`，默认开启，随设置页开关实时同步，无需管理员权限） |
+| 单实例 | Win32 命名互斥体 `Local\oDoT.Win.SingleInstance`：重复启动时自动唤出已有主窗口并安全退出新进程 |
 | 自动更新 | `tauri-plugin-updater`（可选），更新源可配置为自建地址或 GitHub Releases |
 
 ## 10. IPC 命令与事件
@@ -248,7 +248,7 @@ sequenceDiagram
 
 ## 11. 本地设置
 
-`%APPDATA%\DoToDo\settings.toml`（不含任何密钥）：
+`%APPDATA%\oDoT\settings.toml`（不含任何密钥）：
 
 ```toml
 server_url = "https://api.todo.example.com"   # 可配置域名/IP 及自定义端口，如 http://127.0.0.1:8080
@@ -289,7 +289,7 @@ autostart = true
 ## 12. 文件树
 
 ```text
-DoToDo-win/
+apps/win/
 ├── Cargo.toml                     # 独立工作区：members = ["src-tauri", "ui"]
 ├── Cargo.lock
 ├── README.md
@@ -298,7 +298,7 @@ DoToDo-win/
 ├── src-tauri/                     # —— Rust 核心（native）——
 │   ├── Cargo.toml
 │   ├── build.rs                   # tauri_build::build()
-│   ├── tauri.conf.json            # 应用标识 com.dotodo.win、island/main 窗口定义、CSP、打包
+│   ├── tauri.conf.json            # 应用标识 com.odot.win、island/main 窗口定义、CSP、打包
 │   ├── capabilities/
 │   │   ├── island.json
 │   │   └── main.json
@@ -319,7 +319,7 @@ DoToDo-win/
 │       │   └── island.rs          # 展开/收折、吸附、主体切换
 │       ├── core/
 │       │   ├── mod.rs
-│       │   ├── api.rs             # dotodo-client 封装、错误映射为前端可读信息
+│       │   ├── api.rs             # client 封装、错误映射为前端可读信息
 │       │   ├── credential.rs      # keyring 读写
 │       │   ├── store.rs           # 内存条目 + rev，计算差量推给前端
 │       │   ├── history.rs         # 操作撤销/重做栈（纯逻辑，单测覆盖）
@@ -338,7 +338,7 @@ DoToDo-win/
 │           └── toast.rs           # WinRT Toast、按钮回调、去重
 │
 ├── ui/                            # —— WebView 前端（wasm32）——
-│   ├── Cargo.toml                 # 依赖 dotodo-ui、dotodo-protocol、dotodo-quickadd
+│   ├── Cargo.toml                 # 依赖 ui、protocol、quickadd
 │   ├── Trunk.toml
 │   ├── index.html                 # 单入口，按窗口标签渲染 Island / Main
 │   ├── styles/
@@ -348,7 +348,7 @@ DoToDo-win/
 │       ├── main.rs
 │       ├── app.rs                 # 读取当前窗口 label → Island / Main
 │       ├── bridge.rs              # invoke / listen 的 wasm-bindgen 绑定
-│       ├── backend.rs             # TauriBackend：实现 dotodo_ui::Backend
+│       ├── backend.rs             # TauriBackend：实现 ui::Backend
 │       ├── keymap.rs              # 灵动岛按键 → Intent 纯函数（含 Ctrl+Z/Y、IME 保护，单测覆盖）
 │       └── views/
 │           ├── island.rs          # 胶囊视图 + 展开态（仅输入框 + 今日/明日，零多余按钮）
@@ -373,7 +373,7 @@ DoToDo-win/
 
 ## 14. 落地前置：视图分组与历史逻辑下沉到共享层
 
-灵动岛需要与网页/手机端完全一致的“今天（含逾期）/ 明天 / 日程是否已结束”筛选与排序规则。目前这些纯函数（`is_event_ended`、`today_active_items`、`tomorrow_active_items`、`all_open_items`、`done_items_desc`）位于 `DoToDo-web/app/src/view_model.rs`，Win 端按 D1 不能依赖 `DoToDo-web`。
+灵动岛需要与网页/手机端完全一致的“今天（含逾期）/ 明天 / 日程是否已结束”筛选与排序规则。目前这些纯函数（`is_event_ended`、`today_active_items`、`tomorrow_active_items`、`all_open_items`、`done_items_desc`）位于 `apps/web/app/src/view_model.rs`，Win 端按 D1 不能依赖 `apps/web`。
 
-- M3 开工前先把上述纯函数下沉到 `DoToDo-shared/crates/dotodo-protocol/src/views.rs`（无 I/O，随单测一起迁移），网页端与 Windows 端共同调用；
-- **禁止**在 `DoToDo-win/ui` 内复制平行的今明过滤/排序逻辑（“两张皮”）。
+- M3 开工前先把上述纯函数下沉到 `crates/protocol/src/views.rs`（无 I/O，随单测一起迁移），网页端与 Windows 端共同调用；
+- **禁止**在 `apps/win/ui` 内复制平行的今明过滤/排序逻辑（“两张皮”）。

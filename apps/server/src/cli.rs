@@ -2,7 +2,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
-#[command(name = "dotodo-server", version, about = "DoToDo backend API and reminder server")]
+#[command(name = "odot-server", version, about = "oDoT backend API and reminder server")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
@@ -12,7 +12,7 @@ pub struct Cli {
 pub enum Commands {
     /// Start the HTTP API server and reminder scheduler
     Serve {
-        #[arg(long, env = "DOTODO_CONFIG")]
+        #[arg(long, env = "ODOT_CONFIG")]
         config: Option<PathBuf>,
         #[arg(long)]
         port: Option<u16>,
@@ -29,7 +29,7 @@ pub enum Commands {
     },
     /// Run pending SQLite migrations
     Migrate {
-        #[arg(long, env = "DOTODO_CONFIG")]
+        #[arg(long, env = "ODOT_CONFIG")]
         config: Option<PathBuf>,
     },
     /// Export OpenAPI 3.1 specification JSON
@@ -39,12 +39,12 @@ pub enum Commands {
     },
     /// Validate configuration and print effective redacted values
     CheckConfig {
-        #[arg(long, env = "DOTODO_CONFIG")]
+        #[arg(long, env = "ODOT_CONFIG")]
         config: Option<PathBuf>,
     },
     /// Increment password_epoch to invalidate all existing device sessions
     RotatePassword {
-        #[arg(long, env = "DOTODO_CONFIG")]
+        #[arg(long, env = "ODOT_CONFIG")]
         config: Option<PathBuf>,
     },
 }

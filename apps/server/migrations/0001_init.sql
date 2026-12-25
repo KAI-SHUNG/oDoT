@@ -1,4 +1,4 @@
--- 0001_init.sql: Core DoToDo schema
+-- 0001_init.sql: Core oDoT schema
 
 CREATE TABLE IF NOT EXISTS kv (
   key   TEXT PRIMARY KEY,

@@ -1,7 +1,7 @@
-use crate::{ClientError, DoToDoClient, HttpMethod, Transport};
+use crate::{ClientError, OdotClient, HttpMethod, Transport};
 use protocol::{AckRequest, Notification, NotificationId, SnoozeRequest};
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     pub async fn list_notifications(&self) -> Result<Vec<Notification>, ClientError> {
         let http = self.build_request(HttpMethod::Get, "/notifications");
         self.send_json::<(), _>(http, None).await

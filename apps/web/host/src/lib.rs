@@ -157,7 +157,7 @@ mod tests {
             api_base: "https://api.example.com/api/v1".into(),
             api_proxy: None,
             csp_connect_extra: None,
-            app_name: "DoToDo".into(),
+            app_name: "oDoT".into(),
         };
         let app = build_host_app(&cfg);
 
@@ -207,7 +207,7 @@ mod tests {
         // 3. /manifest.webmanifest -> no-cache and JSON manifest content
         std::fs::write(
             tmp.path().join("manifest.webmanifest"),
-            r#"{"name":"DoToDo","display":"standalone"}"#,
+            r#"{"name":"oDoT","display":"standalone"}"#,
         )
         .unwrap();
         let resp3 = app

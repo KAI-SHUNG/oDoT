@@ -1,6 +1,6 @@
 # 02 · 统一 API 规范（v1）
 
-所有客户端——网页、Windows 浮窗、脚本、iOS 快捷指令——都使用这一套接口，**不存在客户端专用的私有接口**。OpenAPI 文档由服务端代码生成，提交到 `DoToDo-shared/api/openapi.json`；服务端运行时也在 `GET /api/v1/openapi.json` 提供（需鉴权）。
+所有客户端——网页、Windows 浮窗、脚本、iOS 快捷指令——都使用这一套接口，**不存在客户端专用的私有接口**。OpenAPI 文档由服务端代码生成，提交到 `api/openapi.json`；服务端运行时也在 `GET /api/v1/openapi.json` 提供（需鉴权）。
 
 ## 1. 通用约定
 
@@ -50,7 +50,7 @@
 | 502 | `upstream_failed` | 通知通道测试时上游（Bark）失败 |
 | 503 | `unavailable` | 正在维护或数据库不可用 |
 
-`dotodo-protocol` 中以 `enum ErrorCode` 定义，客户端据此显示本地化文案。
+`protocol` 中以 `enum ErrorCode` 定义，客户端据此显示本地化文案。
 
 ## 2. 端点总览
 
@@ -98,7 +98,7 @@
 
 ```json
 {
-  "name": "DoToDo",
+  "name": "oDoT",
   "server_version": "1.0.0",
   "api_version": 1,
   "min_client_version": { "web": "1.0.0", "win": "1.0.0" },
@@ -283,7 +283,7 @@ Idempotency-Key: 6f1d9c1e-3a3b-4d4e-9f5a-0b1c2d3e4f5a
 { "item": { "...": "条目对象" }, "parsed": { "title": "和小王开会", "matched": ["明天下午3点", "#工作", "@提前10分钟"] } }
 ```
 
-解析逻辑位于公共组件 `dotodo-quickadd`，客户端也在本地实时预览同样的解析结果（所见即所得）。支持 `?dry_run=true` 只解析不创建。
+解析逻辑位于公共组件 `quickadd`，客户端也在本地实时预览同样的解析结果（所见即所得）。支持 `?dry_run=true` 只解析不创建。
 
 ### 5.7 `PATCH /items/{id}`
 
@@ -376,7 +376,7 @@ data: {"id":"…","item_id":"…","title":"牙医","body":"14:00–15:00 · 1 �
     "device_key": "abcd…wxyz",
     "level": "time_sensitive",
     "sound": "minuet",
-    "group": "DoToDo",
+    "group": "oDoT",
     "icon": null,
     "encryption": null
   },
@@ -392,7 +392,7 @@ data: {"id":"…","item_id":"…","title":"牙医","body":"14:00–15:00 · 1 �
 
 ### 8.2 `POST /channels/{id}/test`
 
-同步发送一条“DoToDo 测试通知”，返回 `{ "ok": true, "latency_ms": 312 }` 或 `502 upstream_failed`（附上游错误信息）。
+同步发送一条“oDoT 测试通知”，返回 `{ "ok": true, "latency_ms": 312 }` 或 `502 upstream_failed`（附上游错误信息）。
 
 ### 8.3 通知回执与稍后提醒
 

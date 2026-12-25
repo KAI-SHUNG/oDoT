@@ -1,6 +1,6 @@
 //! Web view-model re-exports backed by the shared `protocol::views` single source of truth.
 //!
-//! Both `DoToDo-web` and `DoToDo-win` consume these canonical grouping/sorting functions
+//! Both `apps/web` and `apps/win` consume these canonical grouping/sorting functions
 //! from `protocol` so there is never duplicated date/view filtering logic across clients.
 
 pub use protocol::{

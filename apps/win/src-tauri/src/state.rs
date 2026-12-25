@@ -765,7 +765,7 @@ mod tests {
 
     #[tokio::test]
     async fn settings_validates_url_port_and_rolls_back_conflicting_hotkeys() {
-        let dir = std::env::temp_dir().join(format!("dotodo-win-test-{}", uuid::Uuid::now_v7()));
+        let dir = std::env::temp_dir().join(format!("odot-win-test-{}", uuid::Uuid::now_v7()));
         let settings_path = dir.join("settings.toml");
         let reg = Arc::new(StubRegistrar::default());
         let (occupied_sc, _) = parse_accelerator("Ctrl+Alt+Z").unwrap();

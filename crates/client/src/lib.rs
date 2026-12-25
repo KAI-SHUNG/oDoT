@@ -20,13 +20,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 #[derive(Debug, Clone)]
-pub struct DoToDoClient<T: Transport> {
+pub struct OdotClient<T: Transport> {
     base_url: String,
     token: Option<String>,
     transport: T,
 }
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     /// Create a client from either an origin (`https://api.example.com`) or a versioned API base
     /// (`https://api.example.com/api/v1` or `/api/v1`).
     pub fn new(base_url: impl Into<String>, transport: T) -> Self {
@@ -234,7 +234,7 @@ mod tests {
                 body: serde_json::to_vec(&item).unwrap(),
             },
         };
-        let client = DoToDoClient::new("https://api.example.com/", transport).with_token("tok_123");
+        let client = OdotClient::new("https://api.example.com/", transport).with_token("tok_123");
         let created = block_on(client.create_item(
             &NewItem {
                 title: "买牛奶".into(),
@@ -266,7 +266,7 @@ mod tests {
                 .unwrap(),
             },
         };
-        let client = DoToDoClient::new("https://api.example.com", t412);
+        let client = OdotClient::new("https://api.example.com", t412);
         let err = block_on(client.patch_item(item.id, &PatchItem::default(), Some(1))).unwrap_err();
         assert!(matches!(err, ClientError::VersionMismatch(_)));
 
@@ -278,7 +278,7 @@ mod tests {
                 body: vec![],
             },
         };
-        let client = DoToDoClient::new("https://api.example.com", t429);
+        let client = OdotClient::new("https://api.example.com", t429);
         let err = block_on(client.session()).unwrap_err();
         assert!(matches!(err, ClientError::RateLimited(30)));
     }
@@ -294,7 +294,7 @@ mod tests {
                     body: vec![],
                 },
             };
-            DoToDoClient::new(base, t)
+            OdotClient::new(base, t)
         };
 
         assert_eq!(
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn native_client_futures_are_send() {
         fn assert_send<T: Send>(_: &T) {}
-        let client = DoToDoClient::new(
+        let client = OdotClient::new(
             "https://api.example.com",
             crate::transport_native::ReqwestTransport::default(),
         );

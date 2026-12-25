@@ -26,7 +26,7 @@ impl AuthService {
         let req = LoginRequest {
             password,
             device: DeviceInfo {
-                name: "DoToDo Web".to_string(),
+                name: "oDoT Web".to_string(),
                 kind: DeviceKind::Web,
                 platform: Some("Browser".to_string()),
             },

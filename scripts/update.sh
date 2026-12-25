@@ -2,18 +2,18 @@
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$PATH"
-REPO_DIR="${DOTODO_REPO_DIR:-$HOME/DoToDo}"
+REPO_DIR="${ODOT_REPO_DIR:-$HOME/oDoT}"
 
 echo "==> [1/5] Resetting tracked drift and pulling latest main..."
 cd "$REPO_DIR"
 git checkout -- .
 git pull --ff-only
 
-echo "==> [2/5] Building dotodo-server (release)..."
+echo "==> [2/5] Building odot-server (release)..."
 cd "$REPO_DIR/apps/server"
 cargo build --release
 
-echo "==> [3/5] Building dotodo-web-host and web-app (release)..."
+echo "==> [3/5] Building odot-web-host and web-app (release)..."
 cd "$REPO_DIR/apps/web"
 cargo build --release -p web-host
 cd "$REPO_DIR/apps/web/app"
@@ -24,7 +24,7 @@ cd "$REPO_DIR"
 git checkout -- .
 
 echo "==> [5/5] Restarting systemd services and verifying..."
-sudo systemctl restart dotodo-server dotodo-web
+sudo systemctl restart odot-server odot-web
 sleep 1
 curl -fsS http://127.0.0.1:8081/api/v1/readyz >/dev/null
 curl -fsS http://127.0.0.1:8080/config.json >/dev/null

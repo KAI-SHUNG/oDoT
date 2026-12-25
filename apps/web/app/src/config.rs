@@ -8,7 +8,7 @@ pub struct RuntimeConfig {
 }
 
 fn default_app_name() -> String {
-    "DoToDo".to_string()
+    "oDoT".to_string()
 }
 
 impl Default for RuntimeConfig {

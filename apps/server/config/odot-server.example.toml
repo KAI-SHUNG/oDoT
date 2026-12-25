@@ -9,7 +9,7 @@ max_body_bytes = 262144
 allowed_origins = ["http://127.0.0.1:8080", "http://localhost:8080"]
 
 [auth]
-# 使用 `dotodo-server hash-password` 生成，或通过环境变量 DOTODO_AUTH__PASSWORD_HASH 注入
+# 使用 `odot-server hash-password` 生成，或通过环境变量 ODOT_AUTH__PASSWORD_HASH 注入
 password_hash = ""
 session_ttl_days = 90
 login_max_failures = 10

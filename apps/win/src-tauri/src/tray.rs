@@ -53,7 +53,7 @@ pub fn setup_tray<R: Runtime>(
     )?;
     let settings_item = MenuItem::with_id(app, MENU_SETTINGS, "设置…", true, None::<&str>)?;
     let web_item = MenuItem::with_id(app, MENU_OPEN_WEB, "打开网页版", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT, "退出 DoToDo", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, MENU_QUIT, "退出 oDoT", true, None::<&str>)?;
 
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
@@ -73,8 +73,8 @@ pub fn setup_tray<R: Runtime>(
         ],
     )?;
 
-    let mut builder = TrayIconBuilder::with_id("dotodo-tray")
-        .tooltip("DoToDo")
+    let mut builder = TrayIconBuilder::with_id("odot-tray")
+        .tooltip("oDoT")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {

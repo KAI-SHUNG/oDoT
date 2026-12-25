@@ -195,12 +195,12 @@ impl Config {
         if let Some(path) = config_path {
             figment = figment.merge(Toml::file(path));
         }
-        figment = figment.merge(Env::prefixed("DOTODO_").split("__"));
+        figment = figment.merge(Env::prefixed("ODOT_").split("__"));
         figment.extract()
     }
 
     pub fn db_path(&self) -> PathBuf {
-        self.storage.data_dir.join("dotodo.db")
+        self.storage.data_dir.join("odot.db")
     }
 
     pub fn secret_key_path(&self) -> PathBuf {

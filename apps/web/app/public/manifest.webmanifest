@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "DoToDo",
-  "short_name": "DoToDo",
+  "name": "oDoT",
+  "short_name": "oDoT",
   "display": "standalone",
   "start_url": "/",
   "scope": "/",

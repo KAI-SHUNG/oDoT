@@ -4,7 +4,7 @@
 
 | 编号 | 原始需求 | 设计落点 |
 | --- | --- | --- |
-| R1 | 远程部署于服务器 | Linux 服务器上运行 `dotodo-server`（API）与 `dotodo-web-host`（网页）两个进程，见 [11-deployment](11-deployment.md) |
+| R1 | 远程部署于服务器 | Linux 服务器上运行 `odot-server`（API）与 `odot-web-host`（网页）两个进程，见 [11-deployment](11-deployment.md) |
 | R2 | 开放网页端口和 API 端口 | 网页 `8080`、API `8081`，两个独立进程、两个独立端口；对外经 Caddy 提供 HTTPS |
 | R3 | 简单纯密码鉴权，浏览器缓存凭据 | 无用户名，仅一个访问密码；登录换取长效令牌，网页存 `localStorage`，自动续期，见 [09-security](09-security.md) |
 | R4 | 统一 API 接口交互 | 所有客户端（网页、Windows、脚本、iOS 快捷指令）均调用 `/api/v1/*`，无私有后门接口，见 [02-api](02-api.md) |
@@ -13,8 +13,8 @@
 | R7 | 通知通过 iOS Bark 或电脑本地应用发送，支持多端 | 服务端统一调度，多通道并行投递；每台设备可独立启停，见 [07-notifications](07-notifications.md) |
 | R8 | iOS 访问 Web 端 | 响应式网页 + PWA（可添加到主屏幕，独立窗口，安全区适配） |
 | R9 | Win 采用顶部灵动岛润毛玻璃浮窗 + 托盘静默主体，快捷键全键盘操作 | 顶部微胶囊始终显示（极透润毛玻璃 + 白色半透明隔色蒙版，可锁定位置）；按 `Win+/` 弹性扩展为同弧度圆角矩形，光标进输入框，仅列今日/明日待办且无多余按钮，支持完成/编辑/删除、光标选中时 `Ctrl+Z`/`Ctrl+Y`，按 `Esc` 或点击外部失焦即收折；主体静默驻留托盘，按第二快捷键（默认 `Win+Shift+/`）才显示（参考手机端界面），见 [06-win](06-win.md) |
-| R10 | 解耦！分为 DoToDo-web / DoToDo-server / DoToDo-win 三个独立文件夹和应用 | 三个独立 Cargo 工作区，互不依赖、独立构建发布；只通过 HTTP 协议耦合，见 [01-architecture](01-architecture.md) |
-| R11 | 允许公有组件 | `DoToDo-shared/`：协议类型、API 客户端、UI 组件、快速输入解析 |
+| R10 | 解耦！分为 apps/web / apps/server / apps/win 三个独立文件夹和应用 | 三个独立 Cargo 工作区，互不依赖、独立构建发布；只通过 HTTP 协议耦合，见 [01-architecture](01-architecture.md) |
+| R11 | 允许公有组件 | `crates/`：协议类型、API 客户端、UI 组件、快速输入解析 |
 | R12 | 内部清晰的文件树结构 | 每个应用文档均给出完整文件树与每个文件的职责 |
 | R13 | 技术栈 Rust/Go 最佳 | 全栈 Rust；不引入 Node.js 运行时依赖 |
 

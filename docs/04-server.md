@@ -1,6 +1,6 @@
-# 04 · DoToDo-server 设计
+# 04 · apps/server 设计
 
-`dotodo-server` 是一个单二进制 Rust 程序：监听 API 端口、持有 SQLite、运行提醒调度器与通知投递器。它**不提供网页**，也不依赖网页或 Windows 端的任何代码。
+`odot-server` 是一个单二进制 Rust 程序：监听 API 端口、持有 SQLite、运行提醒调度器与通知投递器。它**不提供网页**，也不依赖网页或 Windows 端的任何代码。
 
 ## 1. 分层架构
 
@@ -19,7 +19,7 @@ flowchart TB
   subgraph DOMAIN["domain/ 领域层（纯函数，无 IO）"]
     SCH["schedule：日期/逾期/分组"]
     REM["reminder：fire_at 计算"]
-    VAL["校验（复用 dotodo-protocol）"]
+    VAL["校验（复用 protocol）"]
   end
   subgraph INFRA["基础设施"]
     ST["store/ 存储<br/>trait Store + SqliteStore"]
@@ -48,13 +48,13 @@ flowchart TB
 ## 2. 文件树
 
 ```text
-DoToDo-server/
+apps/server/
 ├── Cargo.toml                     # 独立工作区（[workspace] 仅含本 crate）
 ├── Cargo.lock
 ├── README.md                      # 构建、运行、配置速查
 ├── build.rs                       # 注入 git commit / 构建时间到版本信息
 ├── config/
-│   └── dotodo-server.example.toml # 配置示例（含全部字段与注释）
+│   └── odot-server.example.toml # 配置示例（含全部字段与注释）
 ├── migrations/
 │   ├── 0001_init.sql              # 见 03-data-model §5
 │   └── 0002_fts.sql               # FTS5 虚表与触发器
@@ -62,7 +62,7 @@ DoToDo-server/
 │   ├── main.rs                    # 入口：解析 CLI → 分发子命令
 │   ├── cli.rs                     # clap 定义：serve / hash-password / migrate / backup / openapi / check-config
 │   ├── lib.rs                     # 对外暴露 build_app() 供集成测试
-│   ├── config.rs                  # Config 结构、figment 分层加载（文件 → 环境变量 DOTODO_*）
+│   ├── config.rs                  # Config 结构、figment 分层加载（文件 → 环境变量 ODOT_*）
 │   ├── state.rs                   # AppState：Store、EventHub、Clock、Settings 缓存、Dispatcher 句柄
 │   ├── app.rs                     # 组装 Router 与中间件栈
 │   ├── error.rs                   # AppError ↔ protocol::ErrorCode ↔ HTTP 状态码
@@ -85,7 +85,7 @@ DoToDo-server/
 │   ├── service/                   # —— 用例层：事务边界、业务编排 ——
 │   │   ├── mod.rs
 │   │   ├── item_service.rs        # 创建/更新/完成/删除/移动/批量；维护提醒与 rev；发 changed 事件
-│   │   ├── quick_service.rs       # 调用 dotodo-quickadd 解析后转交 item_service
+│   │   ├── quick_service.rs       # 调用 quickadd 解析后转交 item_service
 │   │   ├── auth_service.rs        # 登录、令牌签发、校验、滑动续期、吊销
 │   │   ├── sync_service.rs        # 增量同步与墓碑
 │   │   ├── channel_service.rs     # 通道 CRUD、脱敏、测试发送、desktop 通道自动绑定
@@ -153,7 +153,7 @@ DoToDo-server/
 │   └── contract_openapi.rs        # 生成的 OpenAPI 与 shared/api/openapi.json 一致
 │
 └── deploy/
-    ├── dotodo-server.service      # systemd 单元
+    ├── odot-server.service      # systemd 单元
     ├── Dockerfile                 # 多阶段构建，distroless/static 运行镜像
     └── logrotate.conf             # 若输出到文件
 ```
@@ -162,15 +162,15 @@ DoToDo-server/
 
 ```toml
 [package]
-name = "dotodo-server"
+name = "odot-server"
 version = "1.0.0"
 edition = "2024"
 
 [workspace]   # 独立工作区
 
 [dependencies]
-dotodo-protocol = { path = "../DoToDo-shared/crates/dotodo-protocol" }
-dotodo-quickadd = { path = "../DoToDo-shared/crates/dotodo-quickadd" }
+protocol = { path = "../crates/protocol" }
+quickadd = { path = "../crates/quickadd" }
 tokio        = { version = "1", features = ["full"] }
 axum         = { version = "0.8", features = ["macros"] }
 tower-http   = { version = "0.6", features = ["cors", "compression-full", "trace", "timeout", "limit", "request-id"] }
@@ -204,9 +204,9 @@ axum-test = "17"
 
 ### 3.1 加载优先级
 
-`内置默认值` < `配置文件（--config 或 /etc/dotodo/server.toml）` < `环境变量 DOTODO_*` < `命令行参数`。
+`内置默认值` < `配置文件（--config 或 /etc/odot/server.toml）` < `环境变量 ODOT_*` < `命令行参数`。
 
-### 3.2 `dotodo-server.example.toml`
+### 3.2 `odot-server.example.toml`
 
 ```toml
 [server]
@@ -218,18 +218,18 @@ request_timeout_secs = 30
 max_body_bytes = 262144
 
 [cors]
-# 允许调用 API 的网页来源（DoToDo-web 的对外地址）。Tauri 客户端不受 CORS 限制，无需列入
+# 允许调用 API 的网页来源（apps/web 的对外地址）。Tauri 客户端不受 CORS 限制，无需列入
 allowed_origins = ["https://todo.example.com"]
 
 [auth]
-# 用 `dotodo-server hash-password` 生成；也可用环境变量 DOTODO_AUTH__PASSWORD_HASH
+# 用 `odot-server hash-password` 生成；也可用环境变量 ODOT_AUTH__PASSWORD_HASH
 password_hash = "$argon2id$v=19$m=19456,t=2,p=1$…$…"
 session_ttl_days = 90       # 网页/客户端会话有效期（滑动续期）
 login_max_failures = 10     # 每 IP 窗口内最大失败次数
 login_window_secs = 300
 
 [storage]
-data_dir = "/var/lib/dotodo"   # dotodo.db、secret.key、backups/ 所在目录
+data_dir = "/var/lib/odot"   # odot.db、secret.key、backups/ 所在目录
 backup_keep = 14               # 每日自动备份保留份数
 
 [scheduler]
@@ -254,13 +254,13 @@ format = "text"             # text | json
 ### 3.3 CLI
 
 ```text
-dotodo-server serve        [--config PATH] [--port N] [--bind ADDR] [--no-migrate]
-dotodo-server hash-password             # 交互式输入两次密码，输出 Argon2id 哈希
-dotodo-server migrate      [--config PATH]
-dotodo-server backup       [--config PATH] [--out FILE]   # SQLite 在线备份 API，服务运行中可用
-dotodo-server openapi      [--out FILE]                   # 导出 OpenAPI，供 shared/api 使用
-dotodo-server check-config [--config PATH]                # 校验配置并打印生效值（敏感字段打码）
-dotodo-server rotate-password           # 写入新哈希提示 + password_epoch+1，使所有旧会话失效
+odot-server serve        [--config PATH] [--port N] [--bind ADDR] [--no-migrate]
+odot-server hash-password             # 交互式输入两次密码，输出 Argon2id 哈希
+odot-server migrate      [--config PATH]
+odot-server backup       [--config PATH] [--out FILE]   # SQLite 在线备份 API，服务运行中可用
+odot-server openapi      [--out FILE]                   # 导出 OpenAPI，供 shared/api 使用
+odot-server check-config [--config PATH]                # 校验配置并打印生效值（敏感字段打码）
+odot-server rotate-password           # 写入新哈希提示 + password_epoch+1，使所有旧会话失效
 ```
 
 ## 4. HTTP 中间件栈

@@ -1,5 +1,5 @@
-// DoToDo Service Worker: caches app shell only, never API responses.
-const CACHE_NAME = "dotodo-shell-v1";
+// oDoT Service Worker: caches app shell only, never API responses.
+const CACHE_NAME = "odot-shell-v1";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/favicon.svg"];
 
 self.addEventListener("install", (event) => {

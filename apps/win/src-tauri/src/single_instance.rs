@@ -1,4 +1,4 @@
-/// Process-wide single-instance guard backed by a Win32 named mutex (`Local\DoToDo.Win.SingleInstance`).
+/// Process-wide single-instance guard backed by a Win32 named mutex (`Local\oDoT.Win.SingleInstance`).
 /// If another instance is already running, wakes its hidden/minimized Main window and returns `None`.
 pub struct SingleInstanceGuard {
     #[cfg(windows)]
@@ -14,7 +14,7 @@ impl SingleInstanceGuard {
             FindWindowW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
         };
 
-        let mutex_name: Vec<u16> = "Local\\DoToDo.Win.SingleInstance\0".encode_utf16().collect();
+        let mutex_name: Vec<u16> = "Local\\oDoT.Win.SingleInstance\0".encode_utf16().collect();
         // SAFETY: creating/opening a named per-session Win32 mutex.
         let handle = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
         if handle.is_null() {
@@ -25,8 +25,8 @@ impl SingleInstanceGuard {
         // SAFETY: checking immediately after CreateMutexW whether the named mutex already existed.
         let already = unsafe { GetLastError() == ERROR_ALREADY_EXISTS };
         if already {
-            let title: Vec<u16> = "DoToDo\0".encode_utf16().collect();
-            // SAFETY: waking the existing DoToDo Main window (unique title "DoToDo").
+            let title: Vec<u16> = "oDoT\0".encode_utf16().collect();
+            // SAFETY: waking the existing oDoT Main window (unique title "oDoT").
             unsafe {
                 let existing = FindWindowW(std::ptr::null(), title.as_ptr());
                 if !existing.is_null() {

@@ -97,7 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             if cfg.auth.password_hash.is_empty() {
                 tracing::error!(
-                    "auth.password_hash is not configured; run `dotodo-server hash-password` and set DOTODO_AUTH__PASSWORD_HASH or server.toml"
+                    "auth.password_hash is not configured; run `odot-server hash-password` and set ODOT_AUTH__PASSWORD_HASH or server.toml"
                 );
                 std::process::exit(1);
             }
@@ -119,7 +119,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let app = build_app(state);
             let listener = tokio::net::TcpListener::bind(addr).await?;
-            tracing::info!(%addr, "dotodo-server listening");
+            tracing::info!(%addr, "odot-server listening");
 
             axum::serve(
                 listener,

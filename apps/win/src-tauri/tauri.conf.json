@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DoToDo",
+  "productName": "oDoT",
   "version": "0.1.0",
-  "identifier": "com.dotodo.win",
+  "identifier": "com.odot.win",
   "build": {
     "frontendDist": "../ui/dist"
   },
@@ -16,8 +16,8 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "publisher": "DoToDo",
-    "shortDescription": "DoToDo Windows 顶部灵动岛与托盘待办客户端",
+    "publisher": "oDoT",
+    "shortDescription": "oDoT Windows 顶部灵动岛与托盘待办客户端",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

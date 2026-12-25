@@ -10,32 +10,32 @@ Caddy 在 443 统一终止 TLS，按域名分别转发到本机两个内部端�
 
 | 角色 | 对外地址 | 内部监听 | 进程 |
 | --- | --- | --- | --- |
-| 网页端（Web / iOS） | `https://todo.example.com` | `127.0.0.1:8080` | `dotodo-web-host` |
-| API 端（统一接口） | `https://api.todo.example.com` | `127.0.0.1:8081` | `dotodo-server` |
+| 网页端（Web / iOS） | `https://todo.example.com` | `127.0.0.1:8080` | `odot-web-host` |
+| API 端（统一接口） | `https://api.todo.example.com` | `127.0.0.1:8081` | `odot-server` |
 
 ### 方案 B：直接开放两个独立端口（无子域或纯 IP / 自定义端口场景）
 
 | 角色 | 对外端口（经 Caddy HTTPS） | 内部监听 | 进程 |
 | --- | --- | --- | --- |
-| 网页端口 | `:8443`（或 `:8080`） | `127.0.0.1:8080` | `dotodo-web-host` |
-| API 端口 | `:8444`（或 `:8081`） | `127.0.0.1:8081` | `dotodo-server` |
+| 网页端口 | `:8443`（或 `:8080`） | `127.0.0.1:8080` | `odot-web-host` |
+| API 端口 | `:8444`（或 `:8081`） | `127.0.0.1:8081` | `odot-server` |
 
 > [!TIP]
-> 若服务器只开放了一个对外端口（例如受防火墙限制），可在 `dotodo-web-host` 开启 `--api-proxy http://127.0.0.1:8081`（或在 Caddy 中按 `/api/*` 路径分流），网页与 API 依然是两个独立进程。
+> 若服务器只开放了一个对外端口（例如受防火墙限制），可在 `odot-web-host` 开启 `--api-proxy http://127.0.0.1:8081`（或在 Caddy 中按 `/api/*` 路径分流），网页与 API 依然是两个独立进程。
 
 ## 2. 目录与权限布局（Linux）
 
 ```text
 /usr/local/bin/
-├── dotodo-server          # 服务端单二进制
-└── dotodo-web-host        # 网页静态托管单二进制（嵌入 dist，或配 /var/www/dotodo）
+├── odot-server          # 服务端单二进制
+└── odot-web-host        # 网页静态托管单二进制（嵌入 dist，或配 /var/www/odot）
 
-/etc/dotodo/               # root:dotodo 0750
+/etc/odot/               # root:odot 0750
 ├── server.toml            # 0640（含 Argon2id 密码哈希）
 └── web.env                # 0640（网页端口与 API_BASE）
 
-/var/lib/dotodo/           # dotodo:dotodo 0700
-├── dotodo.db              # SQLite 主库（WAL）
+/var/lib/odot/           # odot:odot 0700
+├── odot.db              # SQLite 主库（WAL）
 ├── secret.key             # 0600，通道敏感配置主密钥
 └── backups/               # 每日自动在线备份，保留 14 份
 ```
@@ -43,26 +43,26 @@ Caddy 在 443 统一终止 TLS，按域名分别转发到本机两个内部端�
 创建专用低权限系统用户：
 
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin dotodo
-sudo install -d -o dotodo -g dotodo -m 0700 /var/lib/dotodo
-sudo install -d -o root -g dotodo -m 0750 /etc/dotodo
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin odot
+sudo install -d -o odot -g odot -m 0700 /var/lib/odot
+sudo install -d -o root -g odot -m 0750 /etc/odot
 ```
 
 ## 3. systemd 部署（推荐裸机方式）
 
-### 3.1 `dotodo-server.service`
+### 3.1 `odot-server.service`
 
 ```ini
 [Unit]
-Description=DoToDo API & Reminder Server
+Description=oDoT API & Reminder Server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=dotodo
-Group=dotodo
-ExecStart=/usr/local/bin/dotodo-server serve --config /etc/dotodo/server.toml
+User=odot
+Group=odot
+ExecStart=/usr/local/bin/odot-server serve --config /etc/odot/server.toml
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15
@@ -72,7 +72,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/dotodo
+ReadWritePaths=/var/lib/odot
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
@@ -80,19 +80,19 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 ```
 
-### 3.2 `dotodo-web.service`
+### 3.2 `odot-web.service`
 
 ```ini
 [Unit]
-Description=DoToDo Web Static Host
+Description=oDoT Web Static Host
 After=network-online.target
 
 [Service]
 Type=simple
-User=dotodo
-Group=dotodo
-EnvironmentFile=/etc/dotodo/web.env
-ExecStart=/usr/local/bin/dotodo-web-host
+User=odot
+Group=odot
+EnvironmentFile=/etc/odot/web.env
+ExecStart=/usr/local/bin/odot-web-host
 Restart=on-failure
 RestartSec=3
 
@@ -107,27 +107,27 @@ RestrictAddressFamilies=AF_INET AF_INET6
 WantedBy=multi-user.target
 ```
 
-`/etc/dotodo/web.env` 示例：
+`/etc/odot/web.env` 示例：
 
 ```bash
-DOTODO_WEB_BIND=127.0.0.1
-DOTODO_WEB_PORT=8080
-DOTODO_WEB_API_BASE=https://api.todo.example.com/api/v1
+ODOT_WEB_BIND=127.0.0.1
+ODOT_WEB_PORT=8080
+ODOT_WEB_API_BASE=https://api.todo.example.com/api/v1
 ```
 
 ### 3.3 首次初始化命令
 
 ```bash
-# 1. 生成密码哈希并写入 /etc/dotodo/server.toml
-dotodo-server hash-password
+# 1. 生成密码哈希并写入 /etc/odot/server.toml
+odot-server hash-password
 
 # 2. 校验配置
-sudo -u dotodo dotodo-server check-config --config /etc/dotodo/server.toml
+sudo -u odot odot-server check-config --config /etc/odot/server.toml
 
 # 3. 启用两个独立服务
 sudo systemctl daemon-reload
-sudo systemctl enable --now dotodo-server dotodo-web
-sudo systemctl status dotodo-server dotodo-web
+sudo systemctl enable --now odot-server odot-web
+sudo systemctl status odot-server odot-web
 ```
 
 ## 4. Caddy 反向代理（自动 HTTPS + SSE 无缓冲）
@@ -154,27 +154,27 @@ api.todo.example.com {
 
 ```yaml
 services:
-  dotodo-server:
-    image: ghcr.io/<org>/dotodo-server:1
+  odot-server:
+    image: ghcr.io/<org>/odot-server:1
     restart: unless-stopped
     volumes:
-      - ./data:/var/lib/dotodo
-      - ./server.toml:/etc/dotodo/server.toml:ro
+      - ./data:/var/lib/odot
+      - ./server.toml:/etc/odot/server.toml:ro
     ports:
       - "127.0.0.1:8081:8081"
     healthcheck:
-      test: ["CMD", "/usr/local/bin/dotodo-server", "check-config", "--config", "/etc/dotodo/server.toml"]
+      test: ["CMD", "/usr/local/bin/odot-server", "check-config", "--config", "/etc/odot/server.toml"]
       interval: 30s
       timeout: 5s
       retries: 3
 
-  dotodo-web:
-    image: ghcr.io/<org>/dotodo-web:1
+  odot-web:
+    image: ghcr.io/<org>/odot-web:1
     restart: unless-stopped
     environment:
-      DOTODO_WEB_BIND: "0.0.0.0"
-      DOTODO_WEB_PORT: "8080"
-      DOTODO_WEB_API_BASE: "https://api.todo.example.com/api/v1"
+      ODOT_WEB_BIND: "0.0.0.0"
+      ODOT_WEB_PORT: "8080"
+      ODOT_WEB_API_BASE: "https://api.todo.example.com/api/v1"
     ports:
       - "127.0.0.1:8080:8080"
 
@@ -198,10 +198,10 @@ volumes:
 
 ### 6.1 备份与恢复
 
-- **自动备份**：`dotodo-server` 每日 `04:10` 调用 SQLite 在线备份 API（`VACUUM INTO` 或 `sqlite3_backup`），写入 `/var/lib/dotodo/backups/dotodo-YYYYMMDD.db`，自动保留最近 14 份。
-- **手动热备**：`sudo -u dotodo dotodo-server backup --config /etc/dotodo/server.toml --out /tmp/dotodo.db`（服务运行中安全执行，不锁死写入）。
+- **自动备份**：`odot-server` 每日 `04:10` 调用 SQLite 在线备份 API（`VACUUM INTO` 或 `sqlite3_backup`），写入 `/var/lib/odot/backups/odot-YYYYMMDD.db`，自动保留最近 14 份。
+- **手动热备**：`sudo -u odot odot-server backup --config /etc/odot/server.toml --out /tmp/odot.db`（服务运行中安全执行，不锁死写入）。
 - **异地备份**：配合 `restic` / `rclone` 同步 `backups/` 与 `secret.key`（切记单独加密保管 `secret.key`，否则恢复后 Bark Key 无法解密）。
-- **恢复**：`systemctl stop dotodo-server` → 替换 `dotodo.db`（删除旧 `-wal` / `-shm`）→ `systemctl start dotodo-server`。
+- **恢复**：`systemctl stop odot-server` → 替换 `odot.db`（删除旧 `-wal` / `-shm`）→ `systemctl start odot-server`。
 
 ### 6.2 独立升级
 
@@ -209,15 +209,15 @@ volumes:
 
 | 目标 | 升级方式 | 影响 |
 | --- | --- | --- |
-| `DoToDo-server` | 替换二进制 → `systemctl restart dotodo-server`（自动先备份再迁移） | 中断 < 2 秒，客户端 SSE 自动重连补同步；旧会话保留 |
-| `DoToDo-web` | 替换 `dotodo-web-host`（或更新 `dist/`）→ `systemctl restart dotodo-web` | API 与提醒零中断；用户刷新即用新版 |
-| `DoToDo-win` | 运行新版本 NSIS 安装包（或应用内更新） | 自动覆盖安装，保留凭据管理器令牌与 `%APPDATA%\DoToDo\settings.toml` |
+| `apps/server` | 替换二进制 → `systemctl restart odot-server`（自动先备份再迁移） | 中断 < 2 秒，客户端 SSE 自动重连补同步；旧会话保留 |
+| `apps/web` | 替换 `odot-web-host`（或更新 `dist/`）→ `systemctl restart odot-web` | API 与提醒零中断；用户刷新即用新版 |
+| `apps/win` | 运行新版本 NSIS 安装包（或应用内更新） | 自动覆盖安装，保留凭据管理器令牌与 `%APPDATA%\oDoT\settings.toml` |
 
 ## 7. 监控与排查
 
 | 检查项 | 方式 |
 | --- | --- |
 | 存活 / 就绪 | `GET /api/v1/healthz`（200）、`GET /api/v1/readyz`（检查 SQLite 读写） |
-| 实时日志 | `journalctl -u dotodo-server -f`、`journalctl -u dotodo-web -f` |
+| 实时日志 | `journalctl -u odot-server -f`、`journalctl -u odot-web -f` |
 | 提醒未送达排查 | 网页“设置 → 通知 → 最近记录”看 `deliveries.state` 与 `last_error`；点“发送测试”复现 |
 | 外部探活 | 可选 Uptime Kuma 监控 `https://api.todo.example.com/api/v1/readyz` 与 `https://todo.example.com/config.json` |

@@ -1,7 +1,7 @@
-use crate::{ClientError, DoToDoClient, HttpMethod, Transport};
+use crate::{ClientError, OdotClient, HttpMethod, Transport};
 use protocol::{SseTicketResponse, SyncResponse};
 
-impl<T: Transport> DoToDoClient<T> {
+impl<T: Transport> OdotClient<T> {
     pub async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, ClientError> {
         let path = match limit {
             Some(l) => format!("/sync?since={since}&limit={l}"),

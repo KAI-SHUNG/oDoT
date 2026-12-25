@@ -1,8 +1,8 @@
 use serde::{Serialize, de::DeserializeOwned};
 
-pub const AUTH_KEY: &str = "dotodo.auth.v1";
-pub const SNAPSHOT_KEY: &str = "dotodo.snapshot.v1";
-pub const UI_KEY: &str = "dotodo.ui.v1";
+pub const AUTH_KEY: &str = "odot.auth.v1";
+pub const SNAPSHOT_KEY: &str = "odot.snapshot.v1";
+pub const UI_KEY: &str = "odot.ui.v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageScope {

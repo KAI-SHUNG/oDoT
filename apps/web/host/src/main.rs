@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         %addr,
         dist = %cfg.dist.display(),
         api_base = %cfg.effective_api_base(),
-        "dotodo-web-host listening"
+        "odot-web-host listening"
     );
 
     axum::serve(listener, app)

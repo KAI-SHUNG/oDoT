@@ -6,14 +6,14 @@
 
 | 层级 | 范围 | 工具与方法 |
 | --- | --- | --- |
-| **共享纯逻辑单测** | `dotodo-protocol`（校验、视图筛选排序、分数索引）、`dotodo-quickadd`（100+ 中英文自然语言用例） | `cargo test`（在 `DoToDo-shared` 独立运行），加 `wasm32-unknown-unknown` 编译检查 |
+| **共享纯逻辑单测** | `protocol`（校验、视图筛选排序、分数索引）、`quickadd`（100+ 中英文自然语言用例） | `cargo test`（在 `crates` 独立运行），加 `wasm32-unknown-unknown` 编译检查 |
 | **服务端领域单测** | `domain::schedule`（五种日期、跨日、夏令时、改时区）、`reminder`（`fire_at` 重算）、`quiet_hours`、`notification_text` | `cargo test --lib` |
 | **服务端集成测试** | 全部 `/api/v1/*` 端点、限流、幂等、`If-Match` 412、增量同步与 410、SSE 广播、调度器（`MockClock` 快进）、Bark 通道（`wiremock` 模拟 200/400/500/超时） | `cargo test --test '*'`（临时目录 SQLite + 真实 axum Router） |
-| **契约测试** | `dotodo-server openapi` 输出与 `DoToDo-shared/api/openapi.json` 一致；`dotodo-client` 反序列化服务端真实响应 | CI 强制门禁 |
+| **契约测试** | `odot-server openapi` 输出与 `api/openapi.json` 一致；`client` 反序列化服务端真实响应 | CI 强制门禁 |
 | **解耦检查** | `scripts/check-decoupling.sh` 扫描全部 `Cargo.toml` 依赖图 | CI 强制门禁 |
-| **前端组件 & E2E** | `dotodo-ui` 借助 `MockBackend` 做逻辑测试；`DoToDo-web` 启本地测试 server + host，验证登录、缓存恢复、创建五种日期、iOS 视口 | `wasm-bindgen-test` + Playwright/WebDriver |
+| **前端组件 & E2E** | `ui` 借助 `MockBackend` 做逻辑测试；`apps/web` 启本地测试 server + host，验证登录、缓存恢复、创建五种日期、iOS 视口 | `wasm-bindgen-test` + Playwright/WebDriver |
 | **Windows 端单测** | `island/state_machine.rs`（Collapsed ⇄ Expanded、FullscreenHidden、Esc/Hotkey 归还焦点 vs 点击外部失焦不抢焦点）、`island/geometry.rs`（多屏、DPI 100%/125%/150%/200%、胶囊/展开包络矩形、居中吸附）、`core/history.rs`（操作撤销/重做栈）、`ui/src/keymap.rs`（输入框/列表焦点 × `Ctrl+Z`/`Ctrl+Y`/`Esc` × IME 组字） | `cargo test`（纯 Rust，无需 GUI） |
-| **Windows 真机清单** | 透明亚克力渲染、快捷键冲突提示、全屏游戏/视频屏蔽、睡眠唤醒 SSE 重连、WinRT Toast 按钮回调、安装与卸载 | `DoToDo-win/tests/README.md` 发布前逐项勾选 |
+| **Windows 真机清单** | 透明亚克力渲染、快捷键冲突提示、全屏游戏/视频屏蔽、睡眠唤醒 SSE 重连、WinRT Toast 按钮回调、安装与卸载 | `apps/win/tests/README.md` 发布前逐项勾选 |
 
 ## 2. 开发里程碑
 
@@ -21,24 +21,24 @@
 
 ### M1 · 协议与核心服务端（第 1–2 周）
 
-- 初始化仓库骨架、`DoToDo-shared/crates/dotodo-protocol`、`dotodo-client`、`scripts/check-decoupling`。
-- 实现 `DoToDo-server`：SQLite 迁移、纯密码鉴权与会话、条目 CRUD（含五种日期）、视图查询、增量同步、SSE `changed`、OpenAPI 导出。
+- 初始化仓库骨架、`crates/protocol`、`client`、`scripts/check-decoupling`。
+- 实现 `apps/server`：SQLite 迁移、纯密码鉴权与会话、条目 CRUD（含五种日期）、视图查询、增量同步、SSE `changed`、OpenAPI 导出。
 - **验收**：用 `curl` 与集成测试跑通登录、创建待办/日程（有日期与无日期）、完成、同步。
 
 ### M2 · 通知系统与网页端 v1（第 3–4 周）
 
 - 服务端补齐：提醒调度器、宕机补发、静默时段、投递器重试、`BarkNotifier`、`DesktopNotifier`、通道管理 API。
-- 实现 `DoToDo-shared/crates/dotodo-ui` + `dotodo-quickadd` + `tokens.css`。
-- 实现 `DoToDo-web`（Leptos app + `dotodo-web-host`）：登录与凭据缓存、五视图、快速添加、详情编辑、Bark 通道配置与测试、iOS PWA 适配。
+- 实现 `crates/ui` + `quickadd` + `tokens.css`。
+- 实现 `apps/web`（Leptos app + `odot-web-host`）：登录与凭据缓存、五视图、快速添加、详情编辑、Bark 通道配置与测试、iOS PWA 适配。
 - **验收**：部署到测试服务器，iPhone Safari 添加到主屏幕，创建一条 2 分钟后提醒的日程并收到 Bark 推送，点击推送直达条目详情。
 
 ### M3 · Windows 透明浮窗客户端（第 5–6 周）
 
-- 实现 `DoToDo-win`（Tauri 2 核心 + Leptos UI，复用 `dotodo-ui`）：
+- 实现 `apps/win`（Tauri 2 核心 + Leptos UI，复用 `ui`）：
   - 登录与 Windows 凭据管理器、桌面通道自动注册、SSE + 本地快照缓存；
   - 顶部常驻灵动岛微胶囊（极透润毛玻璃 + 可锁定位置）、`Win+/` 弹性形变展开为圆角矩形（仅输入框 + 今日/明日待办、零多余按钮）、全屏自动避让与多屏 DPI；
   - 全局快捷键（`Win+/` 灵动岛、`Win+Shift+/` 托盘静默主体）与全键盘操作（`keymap.rs` + `core/history.rs`，含光标选中时 `Ctrl+Z`/`Ctrl+Y`、IME 组字保护与焦点归还）、参考手机端的主体窗口、静默托盘与开机自启；
-  - 前置：今明视图筛选纯函数从 `DoToDo-web/app/src/view_model.rs` 下沉到 `dotodo-protocol::views`（见 [06-win §14](06-win.md)）；
+  - 前置：今明视图筛选纯函数从 `apps/web/app/src/view_model.rs` 下沉到 `protocol::views`（见 [06-win §14](06-win.md)）；
   - WinRT 交互式 Toast（完成 / 稍后 10 分钟 / 点击在主体定位条目）。
 - **验收**：电脑按 `Win+/` 顶部胶囊弹性展开，光标直接输入新增待办，iPhone 网页 1 秒内同步；列表选中项可 `Space` 完成并 `Ctrl+Z`/`Ctrl+Y` 撤销重做，`Esc` 收折回胶囊；平时托盘静默，按 `Win+Shift+/` 显示手机端风格主体；到点时 iPhone Bark 与 Windows Toast 同时送达。
 
@@ -59,7 +59,7 @@
 ### ADR-02：服务端与网页端分离为两个独立进程与端口
 
 - **背景**：需求明确要求“解耦，分为三个独立文件夹和应用，开放网页端口和 API 端口”。
-- **决策**：`dotodo-server` 只服务 `/api/v1/*`（:8081），`dotodo-web-host` 只托管静态资源与 `/config.json`（:8080）。
+- **决策**：`odot-server` 只服务 `/api/v1/*`（:8081），`odot-web-host` 只托管静态资源与 `/config.json`（:8080）。
 - **权衡**：多维护一个极轻量的静态托管服务（~5MB 内存），但彻底切断服务端与网页的构建与发布耦合，网页可单独换主机、上 CDN 或改用 Nginx 托管。
 
 ### ADR-03：纯密码 → 不透明 Bearer 令牌（`localStorage` / 凭据管理器）而非 Cookie
@@ -95,4 +95,4 @@
 | iOS Safari 后台挂起断开 SSE | 切回页面数据滞后 | 监听 `visibilitychange`/`pageshow`/`online` 立即补拉 `/sync` 并重建 SSE |
 | Bark 公共服务偶尔延迟或限流 | iPhone 提醒晚到 | 指数退避重试 + 支持用户配置自建 Bark 地址 |
 | 全局快捷键 `Win+/` 或 `Win+Shift+/` 被其他软件占用 | 无法唤起灵动岛或主体 | 注册失败时设置页红色提示并保留旧值；支持录制自定义组合键或单独禁用 |
-| 三个独立仓库/工作区导致协议漂移 | 客户端与服务端不兼容 | 共享 `dotodo-protocol` + OpenAPI 契约测试 + `/api/v1/meta` 最低版本握手 |
+| 三个独立仓库/工作区导致协议漂移 | 客户端与服务端不兼容 | 共享 `protocol` + OpenAPI 契约测试 + `/api/v1/meta` 最低版本握手 |

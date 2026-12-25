@@ -36,7 +36,7 @@ pub async fn readyz(State(state): State<AppState>) -> Result<&'static str, AppEr
 )]
 pub async fn meta(State(state): State<AppState>) -> Json<MetaResponse> {
     Json(MetaResponse {
-        name: "DoToDo".to_string(),
+        name: "oDoT".to_string(),
         server_version: env!("CARGO_PKG_VERSION").to_string(),
         api_version: ApiVersion(CURRENT_API_VERSION),
         min_client_version: MinClientVersion {

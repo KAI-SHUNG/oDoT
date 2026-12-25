@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use url::Url;
 
-/// Local non-secret settings stored at `%APPDATA%\DoToDo\settings.toml`.
+/// Local non-secret settings stored at `%APPDATA%\oDoT\settings.toml`.
 /// Note: intentionally does NOT use `deny_unknown_fields` to remain forward-compatible.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -301,24 +301,24 @@ impl LocalSettings {
     }
 }
 
-/// Resolve `%APPDATA%\DoToDo\settings.toml` on Windows (or a local fallback for non-Windows tests).
+/// Resolve `%APPDATA%\oDoT\settings.toml` on Windows (or a local fallback for non-Windows tests).
 pub fn default_settings_path() -> PathBuf {
     if let Ok(appdata) = std::env::var("APPDATA") {
         if !appdata.trim().is_empty() {
-            return PathBuf::from(appdata).join("DoToDo").join("settings.toml");
+            return PathBuf::from(appdata).join("oDoT").join("settings.toml");
         }
     }
-    PathBuf::from("DoToDo").join("settings.toml")
+    PathBuf::from("oDoT").join("settings.toml")
 }
 
-/// Resolve `%LOCALAPPDATA%\DoToDo\cache.db` on Windows.
+/// Resolve `%LOCALAPPDATA%\oDoT\cache.db` on Windows.
 pub fn default_cache_path() -> PathBuf {
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         if !local.trim().is_empty() {
-            return PathBuf::from(local).join("DoToDo").join("cache.db");
+            return PathBuf::from(local).join("oDoT").join("cache.db");
         }
     }
-    PathBuf::from("DoToDo").join("cache.db")
+    PathBuf::from("oDoT").join("cache.db")
 }
 
 pub fn load_settings_or_default(path: &Path) -> Result<LocalSettings, SettingsError> {

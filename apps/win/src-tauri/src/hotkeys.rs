@@ -183,7 +183,7 @@ impl HotkeyManager {
         }
         let (shortcut, normalized) = parse_accelerator(trimmed)?;
 
-        // Check self-conflict against any other active action in DoToDo.
+        // Check self-conflict against any other active action in oDoT.
         for (&action, (existing_sc, _)) in &self.active {
             if Some(action) != for_action && *existing_sc == shortcut {
                 return Err(CoreError::HotkeyConflict(format!(

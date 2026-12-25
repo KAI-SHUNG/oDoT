@@ -1,6 +1,6 @@
-# DoToDo-win 测试与验收清单
+# apps/win 测试与验收清单
 
-本目录记录 `DoToDo-win` 的自动化测试命令、架构解耦检查，以及需要在真实 Windows 11 桌面环境中核对的手工验收项（覆盖 F1–F10）。
+本目录记录 `apps/win` 的自动化测试命令、架构解耦检查，以及需要在真实 Windows 11 桌面环境中核对的手工验收项（覆盖 F1–F10）。
 
 ## 1. 自动化测试与构建命令
 
@@ -11,19 +11,19 @@
 .\scripts\check-decoupling.ps1
 
 # 2. 共享协议 / UI / 客户端测试
-cargo test --manifest-path DoToDo-shared/Cargo.toml
+cargo test --manifest-path crates/Cargo.toml
 
 # 3. Windows 端核心与前端纯逻辑单元测试
-cargo test --manifest-path DoToDo-win/Cargo.toml
+cargo test --manifest-path apps/win/Cargo.toml
 
 # 4. 构建前端 WASM 资源包
-trunk build --config DoToDo-win\ui\Trunk.toml
+trunk build --config apps/win\ui\Trunk.toml
 
 # 5. 构建 Windows 桌面可执行文件
-cargo build --manifest-path DoToDo-win/Cargo.toml --bin dotodo-win
+cargo build --manifest-path apps/win/Cargo.toml --bin odot-win
 
 # 6. 打包 Windows NSIS / MSI 安装包（需要已安装 tauri-cli）
-cargo tauri build --config DoToDo-win\src-tauri\tauri.conf.json
+cargo tauri build --config apps/win\src-tauri\tauri.conf.json
 ```
 
 ## 2. 真实 Windows 11 手工验收清单
@@ -37,4 +37,4 @@ cargo tauri build --config DoToDo-win\src-tauri\tauri.conf.json
 | W5 | 托盘静默主窗口与完整 CRUD | 按 `Alt+Shift+/` 或左键点击托盘图标切换窄竖版主窗口（右下偏置、95.5% 微透、隐藏滚动条、5+ 条事项免滚动）；支持快速添加、今天/明天/完成/全部/回收站、新建/编辑表单（日历+时间滚轮）与关闭隐藏回托盘 |
 | W6 | 全局快捷键录制与冲突检测 | 在主窗口「设置」点击快捷键录制框，按下新组合键实时调用 `hotkey_record_test` 检测系统占用与本应用自冲突；冲突时提示错误并原子回滚，且不使用 `WH_KEYBOARD_LL`（不干扰 PowerToys `CapsLock -> Esc`） |
 | W7 | 原生交互式 Toast 通知 | 服务端 SSE 推送 `notification` 时弹出 Windows 原生 Toast（遵循通知与提示音开关）并回传 `ack(shown)`；点击「完成」直接完成事项、点击「10 分钟后」调用 `snooze(10)`、点击横幅本体唤出主窗口并直达该条目编辑页 |
-| W8 | 开机自启与单实例 | 切换设置页「开机静默自启」同步写入/删除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\DoToDo`；应用已运行时再次双击 `dotodo-win.exe` 会直接唤出已有主窗口并退出新进程，不产生双托盘图标 |
+| W8 | 开机自启与单实例 | 切换设置页「开机静默自启」同步写入/删除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\oDoT`；应用已运行时再次双击 `odot-win.exe` 会直接唤出已有主窗口并退出新进程，不产生双托盘图标 |

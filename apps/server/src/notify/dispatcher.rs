@@ -72,7 +72,7 @@ impl Dispatcher {
         let ctx = DeliveryContext {
             notification_id: NotificationId::new(),
             item_id: None,
-            title: "DoToDo 测试通知".to_string(),
+            title: "oDoT 测试通知".to_string(),
             body: format!("通道「{}」连接正常", channel.name),
             level: NotificationLevel::Active,
             fire_at: now,

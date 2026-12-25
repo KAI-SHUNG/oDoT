@@ -1,17 +1,17 @@
 # 07 · 通知系统设计
 
-通知系统的核心原则是**“服务端单一调度 + 多通道并行扇出 + 幂等去重”**：提醒只由 `dotodo-server` 计时并生成一次通知事件，再通过抽象通道（`Notifier` trait）并行投递到所有已启用的终端（多台 iPhone Bark、多台 Windows 浮窗、以及未来扩展的 Webhook）。
+通知系统的核心原则是**“服务端单一调度 + 多通道并行扇出 + 幂等去重”**：提醒只由 `odot-server` 计时并生成一次通知事件，再通过抽象通道（`Notifier` trait）并行投递到所有已启用的终端（多台 iPhone Bark、多台 Windows 浮窗、以及未来扩展的 Webhook）。
 
 ## 1. 端到端链路
 
 ```mermaid
 flowchart LR
-  subgraph Scheduler["dotodo-server · 调度"]
+  subgraph Scheduler["odot-server · 调度"]
     REM["reminders 表<br/>state=pending"] --> CLAIM["claim_due_reminders()<br/>原子认领 pending→fired"]
     CLAIM --> NOTIF["notifications 表<br/>UNIQUE(reminder_id)"]
   end
 
-  subgraph Dispatcher["dotodo-server · 投递器"]
+  subgraph Dispatcher["odot-server · 投递器"]
     NOTIF --> QH{"静默时段检查"}
     QH -- "放行 / critical" --> FAN["扇出到启用通道<br/>写 deliveries(queued)"]
     QH -- "非紧急且在静默时段" --> DELAY["写 deliveries(queued)<br/>next_attempt_at = 静默结束"]
@@ -72,7 +72,7 @@ flowchart LR
 ## 3. 通道抽象（`Notifier` trait）
 
 ```rust
-// DoToDo-server/src/notify/mod.rs
+// apps/server/src/notify/mod.rs
 #[async_trait]
 pub trait Notifier: Send + Sync {
     fn channel_type(&self) -> ChannelType;
@@ -107,7 +107,7 @@ pub enum NotifyError {
   "device_key": "你的 Bark Key（存库加密，接口返回脱敏）",
   "level": "time_sensitive",
   "sound": "minuet",
-  "group": "DoToDo",
+  "group": "oDoT",
   "icon": null,
   "is_archive": true,
   "call": false,
@@ -131,7 +131,7 @@ Content-Type: application/json; charset=utf-8
   "title": "牙医",
   "body": "14:00–15:00 · 1 小时后开始",
   "level": "timeSensitive",
-  "group": "DoToDo",
+  "group": "oDoT",
   "isArchive": "1",
   "sound": "minuet",
   "url": "https://todo.example.com/item/0193f5c2-7a1e-7c4b-9d0e-1f2a3b4c5d6e",
@@ -154,7 +154,7 @@ Content-Type: application/json; charset=utf-8
 
 ### 5.1 生命周期与绑定
 
-1. `DoToDo-win` 登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`）。
+1. `apps/win` 登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`）。
 2. 服务端将其与当前 `session_id` 唯一绑定（`idx_channels_desktop_session`）；同一会话重复注册幂等返回原通道。
 3. 会话被吊销或过期清理时，绑定的 desktop 通道自动置 `enabled = 0`。
 
@@ -194,7 +194,7 @@ Content-Type: application/json; charset=utf-8
 | **退避策略** | 最多 5 次：`10s → 30s → 90s → 270s → 810s`（×3 并加 ±15% 随机抖动），累计约 20 分钟 |
 | **永久错误** | 如 Bark 400、无效配置，立即 `failed`，不浪费重试 |
 | **单通道连续失败告警** | 某通道连续失败 ≥ 10 次后，通道状态在 `GET /channels` 中标记 `last_delivery.ok = false` 并在网页/Win 设置页高亮红点提示；不自动删除配置 |
-| **三重去重** | ① `notifications.reminder_id UNIQUE`（一次提醒只建一条通知）<br>② `deliveries (notification_id, channel_id) UNIQUE`（一通知对一通道只投递一条记录）<br>③ `DoToDo-win` 本地 `cache.db` 记录最近 500 个已展示 `notification_id` |
+| **三重去重** | ① `notifications.reminder_id UNIQUE`（一次提醒只建一条通知）<br>② `deliveries (notification_id, channel_id) UNIQUE`（一通知对一通道只投递一条记录）<br>③ `apps/win` 本地 `cache.db` 记录最近 500 个已展示 `notification_id` |
 | **并发保护** | 投递工作池限制最大并发 8、出站 HTTP 超时 10s，防止慢上游拖垮服务端 |
 
 ## 9. 可观测性

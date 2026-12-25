@@ -34,13 +34,13 @@ fn register_app_user_model_id() {
         let _ = SetCurrentProcessExplicitAppUserModelID(aumid_w.as_ptr());
     }
 
-    // Ensure HKCU AppUserModelId DisplayName exists so unpacked/dev runs also display "DoToDo"
+    // Ensure HKCU AppUserModelId DisplayName exists so unpacked/dev runs also display "oDoT"
     // cleanly in Windows Action Center without requiring MSIX packaging.
     let key_path: Vec<u16> = format!("Software\\Classes\\AppUserModelId\\{APP_USER_MODEL_ID}\0")
         .encode_utf16()
         .collect();
     let val_name: Vec<u16> = "DisplayName\0".encode_utf16().collect();
-    let display_name: Vec<u16> = "DoToDo\0".encode_utf16().collect();
+    let display_name: Vec<u16> = "oDoT\0".encode_utf16().collect();
     let mut hkey: HKEY = std::ptr::null_mut();
     // SAFETY: standard HKCU registry create/set under current user hive.
     unsafe {

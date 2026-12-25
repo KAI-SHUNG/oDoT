@@ -10,7 +10,7 @@ name = "win_core"
 crate-type = ["lib"]
 
 [[bin]]
-name = "dotodo-win"
+name = "odot-win"
 path = "src/main.rs"
 
 [features]

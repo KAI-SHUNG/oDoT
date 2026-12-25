@@ -10,7 +10,7 @@ name = "web_host"
 path = "src/lib.rs"
 
 [[bin]]
-name = "dotodo-web-host"
+name = "odot-web-host"
 path = "src/main.rs"
 
 [dependencies]

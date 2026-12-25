@@ -64,10 +64,10 @@ erDiagram
 | **Channel 通道** | 通知目的地：某台 iPhone（Bark）、某台 Windows 电脑（desktop） |
 | **Session 会话** | 一个已登录设备或一个 API 令牌 |
 
-## 2. 协议类型（`dotodo-protocol`）
+## 2. 协议类型（`protocol`）
 
 ```rust
-// DoToDo-shared/crates/dotodo-protocol/src/item.rs（节选）
+// crates/protocol/src/item.rs（节选）
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind { Todo, Event }
@@ -186,14 +186,14 @@ stateDiagram-v2
 
 ## 4. 排序键（分数索引）
 
-- `sort_key` 为 base62 字符串，按字典序排序（算法同 “fractional indexing”），实现放在 `dotodo-protocol::sort_key`，前后端共用。
+- `sort_key` 为 base62 字符串，按字典序排序（算法同 “fractional indexing”），实现放在 `protocol::sort_key`，前后端共用。
 - 插入到 A 与 B 之间：`key_between(A, B)`，只修改被移动的那一条记录，不需要重排整列。
 - 新建条目默认放在所属列表末尾：`key_between(last, None)`。
 - 键长超过 50 字符时（极端频繁插入），服务端后台对该列表重新均匀分配键（产生一次 `rev` 变更）。
 
 ## 5. SQLite 表结构
 
-数据库文件：`<data_dir>/dotodo.db`，PRAGMA：`journal_mode=WAL`、`synchronous=NORMAL`、`foreign_keys=ON`、`busy_timeout=5000`。时间统一存 **Unix 毫秒（UTC）整数**，日期存 `TEXT 'YYYY-MM-DD'`。
+数据库文件：`<data_dir>/odot.db`，PRAGMA：`journal_mode=WAL`、`synchronous=NORMAL`、`foreign_keys=ON`、`busy_timeout=5000`。时间统一存 **Unix 毫秒（UTC）整数**，日期存 `TEXT 'YYYY-MM-DD'`。
 
 ```sql
 -- migrations/0001_init.sql

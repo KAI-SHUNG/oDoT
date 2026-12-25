@@ -54,7 +54,7 @@ pub fn MainHomeView(
     view! {
         <main class="win-main-shell">
             <header class="dtd-home-header">
-                <h1 class="dtd-home-title">"DoToDo"</h1>
+                <h1 class="dtd-home-title">"oDoT"</h1>
                 <div class="dtd-home-actions">
                     <IconButton label="设置" on_click=on_open_settings>
                         <IconSettings size=16 />

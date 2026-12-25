@@ -5,16 +5,16 @@
 ```mermaid
 flowchart LR
   subgraph Clients["客户端（各自独立应用）"]
-    WEB["DoToDo-web 前端<br/>浏览器 / iOS Safari / PWA"]
-    WIN["DoToDo-win<br/>Windows 透明浮窗"]
+    WEB["apps/web 前端<br/>浏览器 / iOS Safari / PWA"]
+    WIN["apps/win<br/>Windows 透明浮窗"]
     SCRIPT["脚本 / iOS 快捷指令<br/>curl"]
   end
 
   subgraph Server["Linux 服务器"]
     CADDY["Caddy<br/>TLS 终止 :443"]
-    HOST["dotodo-web-host<br/>静态网页 :8080"]
-    API["dotodo-server<br/>API :8081"]
-    DB[("SQLite<br/>dotodo.db")]
+    HOST["odot-web-host<br/>静态网页 :8080"]
+    API["odot-server<br/>API :8081"]
+    DB[("SQLite<br/>odot.db")]
     SCHED["提醒调度器<br/>(server 内部任务)"]
   end
 
@@ -35,7 +35,7 @@ flowchart LR
 
 要点：
 
-- **网页端口与 API 端口分离**：`dotodo-web-host` 只发静态文件和一个运行时 `config.json`；`dotodo-server` 只提供 `/api/v1/*`。两个进程可单独重启、单独升级、甚至部署在不同机器。
+- **网页端口与 API 端口分离**：`odot-web-host` 只发静态文件和一个运行时 `config.json`；`odot-server` 只提供 `/api/v1/*`。两个进程可单独重启、单独升级、甚至部署在不同机器。
 - **服务端是唯一事实来源（Single Source of Truth）**：数据、提醒调度、通知投递全部在服务端完成；客户端是“无状态视图 + 缓存”。
 - **提醒由服务端触发**，客户端不各自计时——避免多端重复提醒、关机漏提醒。Windows 端仅作为一个“通知接收通道”。
 
@@ -84,7 +84,7 @@ flowchart TB
 ## 3. 仓库顶层文件树
 
 ```text
-DoToDo/
+oDoT/
 ├── README.md                     # 项目简介、快速开始、指向 docs/
 ├── LICENSE
 ├── .gitignore
@@ -109,9 +109,9 @@ DoToDo/
 │   └── quickadd/                 # “明天 9点 开会” 解析（纯函数）
 │
 ├── apps/                         # ★ 独立应用入口（各自独立 Cargo 工作区与 Cargo.lock）
-│   ├── server/                   # 应用一：API 服务 + 提醒调度（二进制：dotodo-server）
-│   ├── web/                      # 应用二：网页前端 + 静态托管程序（二进制：dotodo-web-host）
-│   └── win/                      # 应用三：Windows 浮窗客户端（二进制：dotodo-win）
+│   ├── server/                   # 应用一：API 服务 + 提醒调度（二进制：odot-server）
+│   ├── web/                      # 应用二：网页前端 + 静态托管程序（二进制：odot-web-host）
+│   └── win/                      # 应用三：Windows 浮窗客户端（二进制：odot-win）
 │
 └── scripts/
     ├── check-decoupling.ps1      # 校验应用间无 path 依赖与分层红线（Windows）
@@ -124,7 +124,7 @@ DoToDo/
 
 ## 4. 技术栈与选型理由
 
-### 4.1 服务端 DoToDo-server
+### 4.1 服务端 apps/server
 
 | 组件 | 选型 | 理由 |
 | --- | --- | --- |
@@ -142,23 +142,23 @@ DoToDo/
 | API 文档 | `utoipa` | 由代码生成 OpenAPI，导出到 shared 作为契约 |
 | ID | UUIDv7（`uuid`） | 时间有序，适合索引与游标分页 |
 
-### 4.2 网页端 DoToDo-web
+### 4.2 网页端 apps/web
 
 | 组件 | 选型 | 理由 |
 | --- | --- | --- |
 | UI 框架 | `Leptos`（CSR 模式） | Rust 编写、细粒度响应式、产物小；可与 Windows 端共享组件 |
 | 构建 | `Trunk` | 一条命令产出 `dist/`（wasm + js glue + css + 资源哈希） |
 | 路由 | `leptos_router` | Hash 或 History 路由（默认 History，host 做 SPA 回退） |
-| HTTP | `dotodo-client`（wasm 下基于 `fetch`） | 与 Windows 端同一套客户端 |
-| 静态托管 | `dotodo-web-host`（axum + `tower-http::ServeDir`） | 独立进程监听网页端口；下发 `config.json`、安全响应头、可选 API 反代 |
+| HTTP | `client`（wasm 下基于 `fetch`） | 与 Windows 端同一套客户端 |
+| 静态托管 | `odot-web-host`（axum + `tower-http::ServeDir`） | 独立进程监听网页端口；下发 `config.json`、安全响应头、可选 API 反代 |
 | PWA | Web App Manifest + 最小 Service Worker | iOS“添加到主屏幕”、壳缓存 |
 
-### 4.3 Windows 端 DoToDo-win
+### 4.3 Windows 端 apps/win
 
 | 组件 | 选型 | 理由 |
 | --- | --- | --- |
 | 外壳 | `Tauri 2` | 透明/无边框/置顶窗口、托盘、全局快捷键、自启、单实例均有官方插件；安装包 < 10MB |
-| 前端 | Leptos（复用 `dotodo-ui`） | 与网页一致的视觉与交互 |
+| 前端 | Leptos（复用 `ui`） | 与网页一致的视觉与交互 |
 | 原生能力 | `windows` crate | 光标位置轮询（悬停热区）、全屏应用检测、亚克力效果 |
 | 通知 | `tauri-plugin-notification` + `tauri-winrt-notification` | 普通 Toast + 带按钮的交互式 Toast |
 | 凭据 | `keyring`（Windows Credential Manager） | 令牌不落明文文件 |
@@ -180,7 +180,7 @@ DoToDo/
 ```mermaid
 sequenceDiagram
   participant W as Win 浮窗
-  participant S as dotodo-server
+  participant S as odot-server
   participant DB as SQLite
   participant B as 网页（另一台设备）
   W->>S: POST /api/v1/items {kind:"todo", title, schedule}

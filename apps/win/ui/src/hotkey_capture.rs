@@ -1,4 +1,4 @@
-/// Convert a browser `KeyboardEvent` key + modifiers into a canonical DoToDo global hotkey
+/// Convert a browser `KeyboardEvent` key + modifiers into a canonical oDoT global hotkey
 /// accelerator string (e.g. `"Alt+/"`, `"Ctrl+Alt+K"`, `"Alt+Shift+Space"`).
 ///
 /// Returns:

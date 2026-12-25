@@ -1,8 +1,8 @@
 use std::path::Path;
 
-pub const RUN_VALUE_NAME: &str = "DoToDo";
+pub const RUN_VALUE_NAME: &str = "oDoT";
 
-/// Build the HKCU `Run` command line launching DoToDo silently to tray + Dynamic Island.
+/// Build the HKCU `Run` command line launching oDoT silently to tray + Dynamic Island.
 pub fn format_autostart_command(exe_path: &Path) -> String {
     format!("\"{}\" --silent", exe_path.display())
 }
@@ -90,10 +90,10 @@ mod tests {
 
     #[test]
     fn formats_quoted_silent_autostart_command() {
-        let p = PathBuf::from(r"C:\Program Files\DoToDo\dotodo-win.exe");
+        let p = PathBuf::from(r"C:\Program Files\oDoT\odot-win.exe");
         assert_eq!(
             format_autostart_command(&p),
-            r#""C:\Program Files\DoToDo\dotodo-win.exe" --silent"#
+            r#""C:\Program Files\oDoT\odot-win.exe" --silent"#
         );
     }
 }

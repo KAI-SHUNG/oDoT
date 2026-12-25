@@ -53,7 +53,7 @@ pub fn LoginCard(
             <div class="dtd-login-icon">
                 <IconLock size=22 />
             </div>
-            <h1 class="dtd-login-title">"登录 DoToDo"</h1>
+            <h1 class="dtd-login-title">"登录 oDoT"</h1>
             <p class="dtd-login-subtitle">{subtitle}</p>
             <form on:submit=submit_form>
                 <Show when=move || show_server_url>
