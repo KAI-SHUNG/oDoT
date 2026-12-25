@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 24 24"
+     fill="none" stroke="#1875ea" stroke-width="1.15"
+     stroke-linecap="round" stroke-linejoin="round">
+  <!-- Top-left O: hollow circle (unchecked todo) -->
+  <circle cx="6.5" cy="6.5" r="4.35"/>
+  <!-- Top-right D: 5 horizontal bars (visual 70% / 91% / 100% / 91% / 70%) -->
+  <path d="M13.15 2.15h5.74"/>
+  <path d="M13.15 4.325h7.81"/>
+  <path d="M13.15 6.5h8.7"/>
+  <path d="M13.15 8.675h7.81"/>
+  <path d="M13.15 10.85h5.74"/>
+  <!-- Bottom-left O: concentric completed checkbox (.ios-check proportions) -->
+  <circle cx="6.5" cy="17.5" r="4.35"/>
+  <circle cx="6.5" cy="17.5" r="2.65" fill="#1875ea" stroke="none"/>
+  <!-- Bottom-right T: vertical stem at x = 17 (27% between D centroid 16.82 and center 17.50) -->
+  <path d="M13.15 13.15h8.7"/>
+  <path d="M17 13.15v8.7"/>
+</svg>

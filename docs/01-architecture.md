@@ -96,7 +96,7 @@ oDoT/
 │   └── CHANGELOG.md
 │
 ├── assets/                       # 公共前端静态资产与统一样式令牌
-│   ├── icons/                    # Lucide 线框 SVG（ISC 许可）与应用图标源文件
+│   ├── icons/                    # Lucide 线框 SVG（ISC 许可）、主应用图标 app-icon.svg 及统一导出 app/
 │   └── styles/
 │       ├── tokens.css            # 设计令牌与密度变量（:root / .ui-compact / .density-compact）
 │       └── components.css        # crates/ui 组件与共享表单/卡片/头部样式

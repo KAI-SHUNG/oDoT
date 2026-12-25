@@ -298,11 +298,10 @@ apps/win/
 ├── src-tauri/                     # —— Rust 核心（native）——
 │   ├── Cargo.toml
 │   ├── build.rs                   # tauri_build::build()
-│   ├── tauri.conf.json            # 应用标识 com.odot.win、island/main 窗口定义、CSP、打包
+│   ├── tauri.conf.json            # 应用标识 com.odot.win、island/main 窗口定义、CSP、引用 ../../../assets/icons/app/ 统一图标
 │   ├── capabilities/
 │   │   ├── island.json
 │   │   └── main.json
-│   ├── icons/                     # icon.ico、tray.ico、tray-alert.ico、各尺寸 png
 │   └── src/
 │       ├── main.rs                # #![windows_subsystem = "windows"]；调用 lib::run()
 │       ├── lib.rs                 # Builder：插件、setup、命令注册

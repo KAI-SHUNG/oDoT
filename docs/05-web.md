@@ -20,16 +20,10 @@ apps/web/
 │   ├── Cargo.toml
 │   ├── Trunk.toml                # 构建配置：dist 目录、wasm-opt -Oz、资源哈希
 │   ├── index.html                # Trunk 入口：<link data-trunk rel="rust">、css、manifest、图标
-│   ├── public/                   # 原样拷贝到 dist/
+│   ├── public/                   # 原样拷贝到 dist/（应用图标统一从 ../../../assets/icons/app/ 拷贝到 dist/icons/）
 │   │   ├── manifest.webmanifest  # PWA 清单
 │   │   ├── sw.js                 # Service Worker：仅缓存应用壳，不缓存 API
-│   │   ├── config.example.json   # 本地开发用的运行时配置示例
-│   │   └── icons/
-│   │       ├── favicon.svg
-│   │       ├── icon-192.png
-│   │       ├── icon-512.png
-│   │       ├── maskable-512.png
-│   │       └── apple-touch-icon.png   # 180×180，iOS 主屏幕图标
+│   │   └── config.example.json   # 本地开发用的运行时配置示例
 │   ├── styles/
 │   │   ├── app.css               # @import 共享令牌与组件样式，追加页面布局
 │   │   └── pages.css             # 页面级样式（登录、设置）

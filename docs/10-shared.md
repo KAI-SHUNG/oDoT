@@ -20,7 +20,7 @@ api/
 └── CHANGELOG.md                   # 协议演进记录
 
 assets/
-├── icons/                         # Lucide 线框 SVG 源文件 + 应用图标矢量源
+├── icons/                         # Lucide 线框 SVG + 唯一主应用图标 app-icon.svg + scripts/generate-icons.py 统一导出的 app/（Web/iOS/Desktop 共用）
 └── styles/
     ├── tokens.css                 # 设计令牌与密度变量（:root / .ui-compact / .density-compact）
     └── components.css             # crates/ui 组件及共享表单/卡片/子页头/完成态样式

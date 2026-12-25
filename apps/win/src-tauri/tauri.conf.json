@@ -19,9 +19,11 @@
     "publisher": "oDoT",
     "shortDescription": "oDoT Windows 顶部灵动岛与托盘待办客户端",
     "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/icon.ico"
+      "../../../assets/icons/app/32x32.png",
+      "../../../assets/icons/app/128x128.png",
+      "../../../assets/icons/app/128x128@2x.png",
+      "../../../assets/icons/app/icon.png",
+      "../../../assets/icons/app/icon.ico"
     ],
     "windows": {
       "webviewInstallMode": {
