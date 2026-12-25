@@ -12,46 +12,45 @@ check_forbidden() {
   for f in "${files[@]}"; do
     [ -f "$f" ] || continue
     if grep -E "$pattern" "$f" >/dev/null 2>&1; then
-      echo "ERROR [$label]: forbidden dependency found in $f"
+      echo "ERROR [$label]: forbidden match found in $f"
       grep -En "$pattern" "$f"
       FAILED=1
     fi
   done
 }
 
-# 1. DoToDo-server must not reference web, win, dotodo-client, or dotodo-ui
-if [ -d "$ROOT_DIR/DoToDo-server" ]; then
-  mapfile -t SERVER_TOMLS < <(find "$ROOT_DIR/DoToDo-server" -name Cargo.toml)
-  check_forbidden "server" "DoToDo-web|DoToDo-win|dotodo-client|dotodo-ui" "${SERVER_TOMLS[@]}"
+# 1. apps/server must not reference web, win, crates/client, or crates/ui
+if [ -d "$ROOT_DIR/apps/server" ]; then
+  mapfile -t SERVER_TOMLS < <(find "$ROOT_DIR/apps/server" -name Cargo.toml -not -path "*/target/*")
+  check_forbidden "server" "apps/(web|win)|crates/(client|ui)|^[[:space:]]*(client|ui)[[:space:]]*=" "${SERVER_TOMLS[@]}"
 fi
 
-# 2. DoToDo-web must not reference server or win
-if [ -d "$ROOT_DIR/DoToDo-web" ]; then
-  mapfile -t WEB_TOMLS < <(find "$ROOT_DIR/DoToDo-web" -name Cargo.toml)
-  check_forbidden "web" "DoToDo-server|DoToDo-win" "${WEB_TOMLS[@]}"
+# 2. apps/web must not reference apps/server or apps/win
+if [ -d "$ROOT_DIR/apps/web" ]; then
+  mapfile -t WEB_TOMLS < <(find "$ROOT_DIR/apps/web" -name Cargo.toml -not -path "*/target/*")
+  check_forbidden "web" "apps/(server|win)" "${WEB_TOMLS[@]}"
 fi
 
-# 3. DoToDo-win must not reference server or web
-if [ -d "$ROOT_DIR/DoToDo-win" ]; then
-  mapfile -t WIN_TOMLS < <(find "$ROOT_DIR/DoToDo-win" -name Cargo.toml)
-  check_forbidden "win" "DoToDo-server|DoToDo-web" "${WIN_TOMLS[@]}"
+# 3. apps/win must not reference apps/server or apps/web
+if [ -d "$ROOT_DIR/apps/win" ]; then
+  mapfile -t WIN_TOMLS < <(find "$ROOT_DIR/apps/win" -name Cargo.toml -not -path "*/target/*")
+  check_forbidden "win" "apps/(server|web)" "${WIN_TOMLS[@]}"
 fi
 
-# 4. DoToDo-shared must not reference any app crate
-if [ -d "$ROOT_DIR/DoToDo-shared" ]; then
-  mapfile -t SHARED_TOMLS < <(find "$ROOT_DIR/DoToDo-shared" -name Cargo.toml)
-  check_forbidden "shared" "DoToDo-server|DoToDo-web|DoToDo-win" "${SHARED_TOMLS[@]}"
+# 4. crates/ must not reference any app; protocol & quickadd must stay lightweight
+if [ -d "$ROOT_DIR/crates" ]; then
+  mapfile -t CRATE_TOMLS < <(find "$ROOT_DIR/crates" -name Cargo.toml -not -path "*/target/*")
+  check_forbidden "crates" "apps/(server|web|win)" "${CRATE_TOMLS[@]}"
 
-  # protocol and quickadd must stay lightweight (no regex, tokio, sqlx)
-  check_forbidden "shared-lightweight" "\b(regex|tokio|sqlx)\b" \
-    "$ROOT_DIR/DoToDo-shared/crates/dotodo-protocol/Cargo.toml" \
-    "$ROOT_DIR/DoToDo-shared/crates/dotodo-quickadd/Cargo.toml"
+  check_forbidden "crates-lightweight" "\b(regex|tokio|sqlx)\b" \
+    "$ROOT_DIR/crates/protocol/Cargo.toml" \
+    "$ROOT_DIR/crates/quickadd/Cargo.toml"
 fi
 
 # 5. Architectural layer boundary checks (no contract penetration)
-if [ -d "$ROOT_DIR/DoToDo-web/app/src/pages" ]; then
-  mapfile -t WEB_PAGES < <(find "$ROOT_DIR/DoToDo-web/app/src/pages" -name "*.rs")
-  check_forbidden "web-pages-boundary" "dotodo_client|\.client\(|HttpBackend|web_sys::TouchEvent|scroll_top|jiff::|save_snapshot|local_storage|session_storage|<svg" "${WEB_PAGES[@]}"
+if [ -d "$ROOT_DIR/apps/web/app/src/pages" ]; then
+  mapfile -t WEB_PAGES < <(find "$ROOT_DIR/apps/web/app/src/pages" -name "*.rs")
+  check_forbidden "web-pages-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|\.client\(|HttpBackend|web_sys::TouchEvent|scroll_top|jiff::|save_snapshot|local_storage|session_storage|<svg" "${WEB_PAGES[@]}"
   for f in "${WEB_PAGES[@]}"; do
     lines=$(wc -l < "$f")
     if [ "$lines" -gt 250 ]; then
@@ -61,47 +60,47 @@ if [ -d "$ROOT_DIR/DoToDo-web/app/src/pages" ]; then
   done
 fi
 
-if [ -f "$ROOT_DIR/DoToDo-web/app/src/backend.rs" ]; then
-  check_forbidden "web-backend-boundary" "pub(\(crate\))? fn client\(" "$ROOT_DIR/DoToDo-web/app/src/backend.rs"
+if [ -f "$ROOT_DIR/apps/web/app/src/backend.rs" ]; then
+  check_forbidden "web-backend-boundary" "pub(\(crate\))? fn client\(" "$ROOT_DIR/apps/web/app/src/backend.rs"
 fi
 
-if [ -d "$ROOT_DIR/DoToDo-web/app/src/services" ]; then
-  mapfile -t WEB_SERVICES < <(find "$ROOT_DIR/DoToDo-web/app/src/services" -name "*.rs")
-  check_forbidden "web-services-boundary" "dotodo_client|ClientError" "${WEB_SERVICES[@]}"
+if [ -d "$ROOT_DIR/apps/web/app/src/services" ]; then
+  mapfile -t WEB_SERVICES < <(find "$ROOT_DIR/apps/web/app/src/services" -name "*.rs")
+  check_forbidden "web-services-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|ClientError" "${WEB_SERVICES[@]}"
 fi
 
-if [ -d "$ROOT_DIR/DoToDo-server/src/store" ]; then
-  mapfile -t SERVER_STORE < <(find "$ROOT_DIR/DoToDo-server/src/store" -name "*.rs")
+if [ -d "$ROOT_DIR/apps/server/src/store" ]; then
+  mapfile -t SERVER_STORE < <(find "$ROOT_DIR/apps/server/src/store" -name "*.rs")
   check_forbidden "server-store-boundary" "SecretBox|redact_secret|build_notification_text|next_allowed_delivery_time|validate_" "${SERVER_STORE[@]}"
 fi
 
-if [ -d "$ROOT_DIR/DoToDo-server/src/api" ]; then
-  mapfile -t SERVER_API < <(find "$ROOT_DIR/DoToDo-server/src/api" -name "*.rs")
+if [ -d "$ROOT_DIR/apps/server/src/api" ]; then
+  mapfile -t SERVER_API < <(find "$ROOT_DIR/apps/server/src/api" -name "*.rs")
   check_forbidden "server-api-boundary" "hub\.publish|scheduler_wake|list_all_items|filter_view|SqliteStore" "${SERVER_API[@]}"
 fi
 
 for dir in service scheduler notify; do
-  if [ -d "$ROOT_DIR/DoToDo-server/src/$dir" ]; then
-    mapfile -t SRV_FILES < <(find "$ROOT_DIR/DoToDo-server/src/$dir" -name "*.rs")
+  if [ -d "$ROOT_DIR/apps/server/src/$dir" ]; then
+    mapfile -t SRV_FILES < <(find "$ROOT_DIR/apps/server/src/$dir" -name "*.rs")
     check_forbidden "server-${dir}-boundary" "SqliteStore" "${SRV_FILES[@]}"
   fi
 done
 
-# 6. DoToDo-win layer boundary checks
-if [ -f "$ROOT_DIR/DoToDo-win/ui/Cargo.toml" ]; then
-  check_forbidden "win-ui-deps" "\b(dotodo-client|reqwest|rusqlite|keyring|tauri)\b" \
-    "$ROOT_DIR/DoToDo-win/ui/Cargo.toml"
+# 6. apps/win layer boundary checks
+if [ -f "$ROOT_DIR/apps/win/ui/Cargo.toml" ]; then
+  check_forbidden "win-ui-deps" "crates/client|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
+    "$ROOT_DIR/apps/win/ui/Cargo.toml"
 fi
 
 check_forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
-  "$ROOT_DIR/DoToDo-win/src-tauri/src/island/state_machine.rs" \
-  "$ROOT_DIR/DoToDo-win/src-tauri/src/island/geometry.rs" \
-  "$ROOT_DIR/DoToDo-win/src-tauri/src/core/history.rs" \
-  "$ROOT_DIR/DoToDo-win/ui/src/keymap.rs"
+  "$ROOT_DIR/apps/win/src-tauri/src/island/state_machine.rs" \
+  "$ROOT_DIR/apps/win/src-tauri/src/island/geometry.rs" \
+  "$ROOT_DIR/apps/win/src-tauri/src/core/history.rs" \
+  "$ROOT_DIR/apps/win/ui/src/keymap.rs"
 
-if [ -d "$ROOT_DIR/DoToDo-win/ui/src/views" ]; then
-  mapfile -t WIN_VIEWS < <(find "$ROOT_DIR/DoToDo-win/ui/src/views" -name "*.rs")
-  check_forbidden "win-views-boundary" "dotodo_client|reqwest::|local_storage|session_storage|<svg" "${WIN_VIEWS[@]}"
+if [ -d "$ROOT_DIR/apps/win/ui/src/views" ]; then
+  mapfile -t WIN_VIEWS < <(find "$ROOT_DIR/apps/win/ui/src/views" -name "*.rs")
+  check_forbidden "win-views-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|reqwest::|local_storage|session_storage|<svg" "${WIN_VIEWS[@]}"
   for f in "${WIN_VIEWS[@]}"; do
     lines=$(wc -l < "$f")
     if [ "$lines" -gt 250 ]; then
@@ -111,14 +110,14 @@ if [ -d "$ROOT_DIR/DoToDo-win/ui/src/views" ]; then
   done
 fi
 
-if [ -d "$ROOT_DIR/DoToDo-win/src-tauri/src/core" ]; then
-  mapfile -t WIN_CORE < <(find "$ROOT_DIR/DoToDo-win/src-tauri/src/core" -name "*.rs")
+if [ -d "$ROOT_DIR/apps/win/src-tauri/src/core" ]; then
+  mapfile -t WIN_CORE < <(find "$ROOT_DIR/apps/win/src-tauri/src/core" -name "*.rs")
   check_forbidden "win-core-boundary" "tauri::|tauri_plugin_" "${WIN_CORE[@]}"
 fi
 
-if [ -d "$ROOT_DIR/DoToDo-win/src-tauri/src/commands" ]; then
-  mapfile -t WIN_CMDS < <(find "$ROOT_DIR/DoToDo-win/src-tauri/src/commands" -name "*.rs")
-  check_forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|dotodo_client::" "${WIN_CMDS[@]}"
+if [ -d "$ROOT_DIR/apps/win/src-tauri/src/commands" ]; then
+  mapfile -t WIN_CMDS < <(find "$ROOT_DIR/apps/win/src-tauri/src/commands" -name "*.rs")
+  check_forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|(^|[^a-zA-Z0-9_])(use client\b|client::)" "${WIN_CMDS[@]}"
 fi
 
 if [ "$FAILED" -ne 0 ]; then

@@ -43,9 +43,9 @@ flowchart LR
 
 | # | 原则 | 落实方式 |
 | --- | --- | --- |
-| D1 | **应用间零代码依赖** | `DoToDo-web`、`DoToDo-server`、`DoToDo-win` 互相之间不得出现 `path = "../DoToDo-xxx"` 依赖；CI 中用脚本检查 `Cargo.toml` |
-| D2 | **只通过 HTTP 协议耦合** | 唯一契约是 `/api/v1` + `DoToDo-shared/api/openapi.json`；任何客户端能做的事，`curl` 都能做 |
-| D3 | **公共组件只向下依赖** | `dotodo-protocol` ← `dotodo-client` / `dotodo-ui` / `dotodo-quickadd`；shared crate 不得依赖任何应用 |
+| D1 | **应用间零代码依赖** | `apps/web`、`apps/server`、`apps/win` 互相之间不得出现跨应用 `path = "../..."` 依赖；CI 中用脚本检查 `Cargo.toml` |
+| D2 | **只通过 HTTP 协议耦合** | 唯一契约是 `/api/v1` + `api/openapi.json`；任何客户端能做的事，`curl` 都能做 |
+| D3 | **公共组件只向下依赖** | `protocol` ← `client` / `ui` / `quickadd`；`crates/*` 不得依赖任何应用 |
 | D4 | **独立工作区与锁文件** | 每个应用一个 Cargo workspace + 自己的 `Cargo.lock`，独立 CI、独立版本号、独立发布产物 |
 | D5 | **运行时配置注入** | 网页的 API 地址由 `config.json` 运行时下发，不在编译期写死；Windows 端在设置中填写服务器地址 |
 | D6 | **端口与进程隔离** | 网页、API 不同进程不同端口；网页挂了不影响 API，反之网页仍可显示“无法连接服务器” |
@@ -54,22 +54,23 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  subgraph Shared["DoToDo-shared（公共组件）"]
-    P["dotodo-protocol<br/>DTO / 枚举 / 校验 / 错误码"]
-    C["dotodo-client<br/>类型化 API 客户端"]
-    U["dotodo-ui<br/>Leptos 组件 + 设计令牌"]
-    Q["dotodo-quickadd<br/>快速输入解析"]
+  subgraph Shared["crates/（公共库工作区）"]
+    P["protocol<br/>DTO / 枚举 / 校验 / 错误码"]
+    C["client<br/>类型化 API 客户端"]
+    U["ui<br/>Leptos 组件 + 共享表单"]
+    Q["quickadd<br/>快速输入解析"]
     C --> P
     U --> P
+    U --> Q
     Q --> P
   end
 
-  S["DoToDo-server"] --> P
+  S["apps/server"] --> P
   S --> Q
-  W["DoToDo-web"] --> C
+  W["apps/web"] --> C
   W --> U
   W --> Q
-  N["DoToDo-win"] --> C
+  N["apps/win"] --> C
   N --> U
   N --> Q
 
@@ -78,7 +79,7 @@ flowchart TB
 ```
 
 > [!IMPORTANT]
-> 服务端**不依赖** `dotodo-client` 与 `dotodo-ui`，只依赖 `dotodo-protocol` 与纯函数的 `dotodo-quickadd`（用于 `POST /items/quick`）。即使删掉 `DoToDo-web` 与 `DoToDo-win` 两个文件夹，服务端依然可以独立编译、测试、部署。
+> 服务端**不依赖** `client` 与 `ui`，只依赖 `protocol` 与纯函数的 `quickadd`（用于 `POST /items/quick`）。即使删掉 `apps/web` 与 `apps/win` 两个文件夹，服务端依然可以独立编译、测试、部署。
 
 ## 3. 仓库顶层文件树
 
@@ -87,47 +88,39 @@ DoToDo/
 ├── README.md                     # 项目简介、快速开始、指向 docs/
 ├── LICENSE
 ├── .gitignore
-├── .editorconfig
-├── rust-toolchain.toml           # 统一 Rust 稳定版与 wasm32 target（各应用也可单独覆盖）
+├── AGENTS.md                     # 开发与架构守则
 ├── docs/                         # 本设计文档
 │
-├── DoToDo-shared/                # ★ 公共组件（被应用依赖，不依赖应用）
-│   ├── README.md
-│   ├── api/
-│   │   ├── openapi.json          # 由 server 生成并提交，作为协议契约
-│   │   └── CHANGELOG.md          # 协议变更记录
-│   ├── crates/
-│   │   ├── dotodo-protocol/      # DTO、枚举、校验、错误码（无 IO，可编译到 wasm）
-│   │   ├── dotodo-client/        # 类型化 API 客户端（native + wasm）
-│   │   ├── dotodo-ui/            # Leptos 组件与样式令牌（web 与 win 共用）
-│   │   └── dotodo-quickadd/      # “明天 9点 开会” 解析（纯函数）
-│   └── assets/
-│       ├── icons/                # Lucide 线框 SVG（ISC 许可）与应用图标源文件
-│       └── styles/tokens.css     # 设计令牌 CSS 变量
+├── api/                          # 协议契约（由 server 生成并提交）
+│   ├── openapi.json
+│   └── CHANGELOG.md
 │
-├── DoToDo-server/                # ★ 应用一：API 服务 + 提醒调度（独立 Cargo 工作区）
-│   └── …                         # 详见 04-server.md
+├── assets/                       # 公共前端静态资产与统一样式令牌
+│   ├── icons/                    # Lucide 线框 SVG（ISC 许可）与应用图标源文件
+│   └── styles/
+│       ├── tokens.css            # 设计令牌与密度变量（:root / .ui-compact / .density-compact）
+│       └── components.css        # crates/ui 组件与共享表单/卡片/头部样式
 │
-├── DoToDo-web/                   # ★ 应用二：网页前端 + 静态托管程序（独立 Cargo 工作区）
-│   └── …                         # 详见 05-web.md
+├── crates/                       # ★ 公共库（被应用依赖，不依赖应用）
+│   ├── Cargo.toml                # 公共库测试与依赖继承工作区
+│   ├── protocol/                 # DTO、枚举、校验、错误码、视图排序（无 IO，可编译到 wasm）
+│   ├── client/                   # 类型化 API 客户端（native + wasm）
+│   ├── ui/                       # Leptos 共享组件、表单模型（forms）与 Backend trait
+│   └── quickadd/                 # “明天 9点 开会” 解析（纯函数）
 │
-├── DoToDo-win/                   # ★ 应用三：Windows 浮窗客户端（独立 Cargo 工作区）
-│   └── …                         # 详见 06-win.md
+├── apps/                         # ★ 独立应用入口（各自独立 Cargo 工作区与 Cargo.lock）
+│   ├── server/                   # 应用一：API 服务 + 提醒调度（二进制：dotodo-server）
+│   ├── web/                      # 应用二：网页前端 + 静态托管程序（二进制：dotodo-web-host）
+│   └── win/                      # 应用三：Windows 浮窗客户端（二进制：dotodo-win）
 │
-├── scripts/
-│   ├── check-decoupling.ps1      # 校验应用间无 path 依赖（Windows）
-│   ├── check-decoupling.sh       # 同上（Linux CI）
-│   └── gen-openapi.sh            # 运行 server 导出 openapi.json 到 shared/api
-│
-└── .github/workflows/
-    ├── shared.yml                # shared crates：fmt / clippy / test / wasm 编译检查
-    ├── server.yml                # 仅 DoToDo-server/** 或 DoToDo-shared/** 变更时触发
-    ├── web.yml                   # 仅 DoToDo-web/** 或 DoToDo-shared/** 变更时触发
-    └── win.yml                   # windows-latest runner，构建 MSI/NSIS
+└── scripts/
+    ├── check-decoupling.ps1      # 校验应用间无 path 依赖与分层红线（Windows）
+    ├── check-decoupling.sh       # 同上（Linux CI）
+    └── update.sh                 # 服务端与网页端更新部署脚本
 ```
 
 > [!NOTE]
-> 不在仓库根放 `Cargo.toml` 工作区，这是有意为之：服务端（native + tokio）、网页（wasm32）、Windows（Tauri）三者的依赖特性差异很大，放在同一工作区会导致 feature 统一（feature unification）互相污染、锁文件互相牵连。各应用通过相对路径引用 `DoToDo-shared/crates/*`。
+> 不在仓库根放总 `Cargo.toml` 工作区，这是有意为之：服务端（native + tokio）、网页（wasm32）、Windows（Tauri）三者的依赖特性与 release profile 差异很大，放在同一工作区会导致 feature 统一（feature unification）互相污染、锁文件互相牵连。各应用通过相对路径引用 `crates/*`。
 
 ## 4. 技术栈与选型理由
 

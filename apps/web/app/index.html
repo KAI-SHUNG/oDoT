@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>DoToDo</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="DoToDo" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#f1f2f8" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#010101" media="(prefers-color-scheme: dark)" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+  <link data-trunk rel="copy-file" href="public/manifest.webmanifest" />
+  <link data-trunk rel="copy-file" href="public/sw.js" />
+  <link data-trunk rel="copy-dir" href="public/icons" />
+  <link data-trunk rel="css" href="../../../assets/styles/tokens.css" />
+  <link data-trunk rel="css" href="../../../assets/styles/components.css" />
+  <link data-trunk rel="css" href="styles/layout.css" />
+  <link data-trunk rel="css" href="styles/swipe.css" />
+  <link data-trunk rel="css" href="styles/pages.css" />
+  <link data-trunk rel="rust" data-wasm-opt="z" />
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("dotodo.ui.v1");
+        if (raw) {
+          var ui = JSON.parse(raw);
+          if (ui && (ui.theme === "light" || ui.theme === "dark")) {
+            document.documentElement.setAttribute("data-theme", ui.theme);
+          }
+        }
+        var path = location.pathname.replace(/\/+$/, "");
+        if (path === "/done" || path === "/all" || path === "/trash") {
+          document.documentElement.setAttribute("data-surface", "plain");
+        }
+        if ("serviceWorker" in navigator) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("/sw.js").catch(function () {});
+          });
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body></body>
+</html>

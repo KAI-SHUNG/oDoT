@@ -1,0 +1,221 @@
+mod collection;
+mod home;
+mod item_form;
+mod login;
+mod settings;
+
+use crate::bridge::{
+    self, ConnStatus, LocalSettingsDto, StoreDeltaDto, StoreSnapshotDto,
+};
+use crate::island_dom::set_timeout_ms;
+use crate::main_actions::build_main_actions;
+use collection::{CollectionKind, MainCollectionView};
+use protocol::{Item, ItemId, Timestamp, TzName};
+use home::MainHomeView;
+use item_form::MainItemFormView;
+use leptos::prelude::*;
+use login::MainLoginView;
+use settings::MainSettingsView;
+use std::collections::BTreeMap;
+use wasm_bindgen_futures::spawn_local;
+
+#[derive(Debug, Clone, PartialEq)]
+enum MainRoute {
+    Home,
+    Done,
+    All,
+    Trash,
+    NewItem,
+    EditItem(Item),
+    Settings,
+}
+
+#[component]
+pub fn MainWindowView() -> impl IntoView {
+    let (logged_in, set_logged_in) = signal(false);
+    let (login_url, set_login_url) = signal(String::new());
+    let (login_device, set_login_device) = signal(String::new());
+    let (login_error, set_login_error) = signal(String::new());
+
+    let (items_map, set_items_map) = signal(BTreeMap::<ItemId, Item>::new());
+    let (today, set_today) = signal(Timestamp::now().to_civil_date(&TzName::default()));
+    let (tz, set_tz) = signal(TzName::default());
+    let (conn, set_conn) = signal(ConnStatus::LoggedOut);
+    let (can_undo, set_can_undo) = signal(false);
+    let (can_redo, set_can_redo) = signal(false);
+    let (settings, set_settings) = signal(Option::<LocalSettingsDto>::None);
+    let (route, set_route) = signal(MainRoute::Home);
+    let (toast, set_toast) = signal(Option::<String>::None);
+
+    let show_toast = Callback::new(move |msg: String| {
+        set_toast.set(Some(msg.clone()));
+        set_timeout_ms(2200, move || {
+            if toast.get_untracked().as_deref() == Some(msg.as_str()) {
+                set_toast.set(None);
+            }
+        });
+    });
+
+    let apply_snapshot = move |snap: StoreSnapshotDto| {
+        set_items_map.set(snap.items.into_iter().map(|i| (i.id, i)).collect());
+        set_today.set(snap.today);
+        set_tz.set(snap.tz);
+        set_conn.set(snap.conn);
+        set_can_undo.set(snap.can_undo);
+        set_can_redo.set(snap.can_redo);
+    };
+
+    Effect::new(move |_| {
+        bridge::set_document_compact(false);
+        spawn_local(async move {
+            if let Ok(s) = bridge::fetch_settings().await {
+                bridge::apply_theme_and_glass(&s);
+                set_settings.set(Some(s));
+            }
+            if let Ok(status) = bridge::fetch_auth_status().await {
+                set_logged_in.set(status.logged_in);
+                set_login_url.set(status.server_url);
+                set_login_device.set(status.device_name);
+            }
+            if let Ok(snap) = bridge::fetch_snapshot().await {
+                apply_snapshot(snap);
+            }
+        });
+        bridge::listen_event::<StoreSnapshotDto>("store://snapshot", move |s| apply_snapshot(s));
+        bridge::listen_event::<StoreDeltaDto>("store://delta", move |delta| {
+            set_items_map.update(|map| {
+                for item in delta.upserted {
+                    map.insert(item.id, item);
+                }
+            });
+            spawn_local(async move {
+                if let Ok(snap) = bridge::fetch_snapshot().await {
+                    set_can_undo.set(snap.can_undo);
+                    set_can_redo.set(snap.can_redo);
+                }
+            });
+        });
+        bridge::listen_event::<ConnStatus>("conn://status", move |st| set_conn.set(st));
+        bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
+            bridge::apply_theme_and_glass(&s);
+            set_settings.set(Some(s));
+        });
+        bridge::listen_event::<serde_json::Value>("auth://expired", move |_| {
+            set_logged_in.set(false);
+            set_login_error.set("会话已过期，请重新登录".into());
+            set_route.set(MainRoute::Home);
+        });
+        bridge::listen_event::<serde_json::Value>("nav://settings", move |_| {
+            if logged_in.get_untracked() {
+                set_route.set(MainRoute::Settings);
+            }
+        });
+        bridge::listen_event::<ItemId>("nav://item", move |id| {
+            if logged_in.get_untracked() {
+                if let Some(item) = items_map.get_untracked().get(&id).cloned() {
+                    set_route.set(MainRoute::EditItem(item));
+                }
+            }
+        });
+    });
+
+    let all_items = Memo::new(move |_| items_map.get().into_values().collect::<Vec<Item>>());
+    let actions = build_main_actions(set_can_undo, set_can_redo, show_toast);
+    let on_logout = Callback::new(move |_| {
+        spawn_local(async move {
+            let _ = bridge::logout().await;
+            set_logged_in.set(false);
+            set_route.set(MainRoute::Home);
+        });
+    });
+
+    let on_keydown = move |ev: web_sys::KeyboardEvent| {
+        if !logged_in.get_untracked() {
+            return;
+        }
+        if ev.key() == "Escape" && route.get_untracked() != MainRoute::Home {
+            ev.prevent_default();
+            set_route.set(MainRoute::Home);
+        } else if ev.ctrl_key() && !ev.alt_key() && route.get_untracked() == MainRoute::Home {
+            if ev.key().eq_ignore_ascii_case("z") {
+                ev.prevent_default();
+                if ev.shift_key() { actions.on_redo.run(()); } else { actions.on_undo.run(()); }
+            } else if ev.key().eq_ignore_ascii_case("y") {
+                ev.prevent_default();
+                actions.on_redo.run(());
+            }
+        }
+    };
+
+    view! {
+        <div class="win-main-root ui-compact" tabindex="-1" on:keydown=on_keydown>
+            {move || {
+                if !logged_in.get() {
+                    return view! {
+                        <MainLoginView
+                            initial_url=login_url initial_device=login_device initial_error=login_error
+                            on_logged_in=Callback::new(move |url| {
+                                set_login_url.set(url);
+                                set_login_error.set(String::new());
+                                set_logged_in.set(true);
+                                set_route.set(MainRoute::Home);
+                                spawn_local(async move {
+                                    if let Ok(s) = bridge::fetch_settings().await { set_settings.set(Some(s)); }
+                                    if let Ok(snap) = bridge::fetch_snapshot().await { apply_snapshot(snap); }
+                                });
+                            })
+                        />
+                    }.into_any();
+                }
+
+                let back = Callback::new(move |_| set_route.set(MainRoute::Home));
+                let edit = Callback::new(move |it| set_route.set(MainRoute::EditItem(it)));
+                match route.get() {
+                    MainRoute::Home => view! {
+                        <MainHomeView
+                            all_items=all_items today=today tz=tz conn=conn
+                            can_undo=can_undo can_redo=can_redo
+                            on_quick_add=actions.on_quick_add
+                            on_open_new=Callback::new(move |_| set_route.set(MainRoute::NewItem))
+                            on_open_edit=edit
+                            on_open_done=Callback::new(move |_| set_route.set(MainRoute::Done))
+                            on_open_all=Callback::new(move |_| set_route.set(MainRoute::All))
+                            on_open_trash=Callback::new(move |_| set_route.set(MainRoute::Trash))
+                            on_open_settings=Callback::new(move |_| set_route.set(MainRoute::Settings))
+                            on_logout=on_logout
+                            on_toggle_item=actions.on_toggle_item on_delete_item=actions.on_delete_item
+                            on_undo=actions.on_undo on_redo=actions.on_redo
+                        />
+                    }.into_any(),
+                    MainRoute::Done => view! {
+                        <MainCollectionView kind=CollectionKind::Done all_items=all_items today=today tz=tz
+                            on_back=back on_open_edit=edit on_toggle_item=actions.on_toggle_item
+                            on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
+                    }.into_any(),
+                    MainRoute::All => view! {
+                        <MainCollectionView kind=CollectionKind::All all_items=all_items today=today tz=tz
+                            on_back=back on_open_edit=edit on_toggle_item=actions.on_toggle_item
+                            on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
+                    }.into_any(),
+                    MainRoute::Trash => view! {
+                        <MainCollectionView kind=CollectionKind::Trash all_items=all_items today=today tz=tz
+                            on_back=back on_open_edit=edit on_toggle_item=actions.on_toggle_item
+                            on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
+                    }.into_any(),
+                    MainRoute::NewItem => view! {
+                        <MainItemFormView item=None today=today tz=tz on_close=back />
+                    }.into_any(),
+                    MainRoute::EditItem(it) => view! {
+                        <MainItemFormView item=Some(it) today=today tz=tz on_close=back />
+                    }.into_any(),
+                    MainRoute::Settings => view! {
+                        <MainSettingsView settings=settings on_back=back
+                            on_saved=Callback::new(move |s| set_settings.set(Some(s)))
+                            on_logout=on_logout />
+                    }.into_any(),
+                }
+            }}
+            {move || toast.get().map(|m| view! { <div class="win-toast-pill">{m}</div> })}
+        </div>
+    }
+}

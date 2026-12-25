@@ -10,13 +10,13 @@ git checkout -- .
 git pull --ff-only
 
 echo "==> [2/5] Building dotodo-server (release)..."
-cd "$REPO_DIR/DoToDo-server"
+cd "$REPO_DIR/apps/server"
 cargo build --release
 
-echo "==> [3/5] Building dotodo-web-host and dotodo-web-app (release)..."
-cd "$REPO_DIR/DoToDo-web"
-cargo build --release -p dotodo-web-host
-cd "$REPO_DIR/DoToDo-web/app"
+echo "==> [3/5] Building dotodo-web-host and web-app (release)..."
+cd "$REPO_DIR/apps/web"
+cargo build --release -p web-host
+cd "$REPO_DIR/apps/web/app"
 trunk build --release
 
 echo "==> [4/5] Keeping git working tree clean..."
