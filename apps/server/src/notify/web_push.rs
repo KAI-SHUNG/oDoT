@@ -203,7 +203,7 @@ impl Notifier for WebPushNotifier {
         };
 
         let origin = extract_origin(&cfg.endpoint).map_err(NotifyError::Permanent)?;
-        let exp = (ctx.fire_at.as_millisecond() / 1000).max(0) as u64 + VAPID_EXP_SECS;
+        let exp = (ctx.payload.fire_at.as_millisecond() / 1000).max(0) as u64 + VAPID_EXP_SECS;
         let now_unix = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -216,19 +216,8 @@ impl Notifier for WebPushNotifier {
             .authorization_header(&origin, &subject, exp)
             .map_err(NotifyError::Permanent)?;
 
-        let url = match ctx.item_id {
-            Some(id) => format!("/item/{id}"),
-            None => "/".to_string(),
-        };
-        let payload = serde_json::json!({
-            "title": ctx.title,
-            "body": ctx.body,
-            "url": url,
-            "notification_id": ctx.notification_id,
-            "item_id": ctx.item_id,
-            "level": ctx.level,
-        });
-        let plaintext = serde_json::to_vec(&payload)
+        let wire_payload = ctx.payload.to_web_push_wire();
+        let plaintext = serde_json::to_vec(&wire_payload)
             .map_err(|e| NotifyError::Permanent(format!("serialize push payload: {e}")))?;
 
         let encrypted = encrypt_web_push_payload(&cfg.p256dh, &cfg.auth, &plaintext)
@@ -241,7 +230,7 @@ impl Notifier for WebPushNotifier {
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             .header("TTL", self.config.ttl_secs.to_string())
-            .header("Urgency", urgency_header(ctx.level))
+            .header("Urgency", urgency_header(ctx.payload.level))
             .body(encrypted)
             .send()
             .await

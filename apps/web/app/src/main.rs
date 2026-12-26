@@ -3,7 +3,6 @@ mod auth;
 mod backend;
 mod components;
 mod config;
-mod history;
 mod pages;
 mod push;
 mod router;

@@ -1,5 +1,5 @@
 use protocol::{
-    CivilDate, Item, NewItem, Schedule, Timestamp, TodayTomorrowSummary, TzName, is_overdue,
+    CivilDate, Item, Timestamp, TodayTomorrowSummary, TzName, is_overdue,
     today_tomorrow_summary,
 };
 
@@ -34,27 +34,10 @@ impl IslandViewModel {
     }
 }
 
-/// Parse quick-add input inside the Dynamic Island.
-/// Items without an explicit date/time default to `today` so they immediately appear in the island.
-pub fn parse_island_input(raw: &str, today: CivilDate, tz: &TzName) -> Option<NewItem> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let mut item = quickadd::parse(trimmed, today, tz).into_new_item();
-    if item.title.trim().is_empty() {
-        return None;
-    }
-    if item.schedule.is_none() {
-        item.schedule = Some(Schedule::Date { date: today });
-    }
-    Some(item)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::{ItemId, ItemKind, ItemStatus, Priority, SortKey};
+    use protocol::{ItemId, ItemKind, ItemStatus, Priority, Schedule, SortKey};
 
     fn sample(title: &str, schedule: Option<Schedule>) -> Item {
         let now: Timestamp = "2026-12-19T10:00:00+08:00".parse().unwrap();
@@ -98,24 +81,5 @@ mod tests {
         assert_eq!(vm.summary.today.len(), 2);
         assert_eq!(vm.summary.tomorrow.len(), 1);
         assert_eq!(vm.flat_items().len(), 3);
-    }
-
-    #[test]
-    fn island_quick_add_defaults_unscheduled_items_to_today() {
-        let today = CivilDate::new(2026, 12, 19).unwrap();
-        let tz = TzName::new("Asia/Shanghai").unwrap();
-        let parsed = parse_island_input("交周报", today, &tz).unwrap();
-        assert_eq!(parsed.title, "交周报");
-        assert_eq!(parsed.schedule, Some(Schedule::Date { date: today }));
-
-        let tomorrow_parsed = parse_island_input("明天 买牛奶", today, &tz).unwrap();
-        assert_eq!(tomorrow_parsed.title, "买牛奶");
-        assert_eq!(
-            tomorrow_parsed.schedule,
-            Some(Schedule::Date {
-                date: CivilDate::new(2026, 12, 20).unwrap()
-            })
-        );
-        assert!(parse_island_input("   ", today, &tz).is_none());
     }
 }

@@ -1,7 +1,7 @@
-use crate::history::HistoryStack;
 use crate::storage::{SNAPSHOT_KEY, StorageScope, get_json, remove, set_json};
+use client_core::{CalendarContext, HistoryStack};
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, ItemStatus, Settings, Timestamp, TzName, View};
+use protocol::{CivilDate, Item, ItemId, ItemStatus, Settings, Timestamp, TzName};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use ui::ConnState;
@@ -31,27 +31,56 @@ pub struct AppStore {
     pub rev: RwSignal<u64>,
     pub today: RwSignal<CivilDate>,
     pub tz: RwSignal<TzName>,
+    pub calendar: RwSignal<CalendarContext>,
+    pub now_tick: RwSignal<u64>,
     pub settings: RwSignal<Option<Settings>>,
     pub conn: RwSignal<ConnState>,
-    pub active_view: RwSignal<View>,
     pub history: RwSignal<HistoryStack>,
     persist_snapshot: RwSignal<bool>,
 }
 
 impl AppStore {
     pub fn new() -> Self {
-        let default_today = Timestamp::now().to_civil_date(&TzName::default());
+        let cal = CalendarContext::default();
+        let default_today = cal.today(Timestamp::now());
         Self {
             items: RwSignal::new(HashMap::new()),
             rev: RwSignal::new(0),
             today: RwSignal::new(default_today),
-            tz: RwSignal::new(TzName::default()),
+            tz: RwSignal::new(cal.tz.clone()),
+            calendar: RwSignal::new(cal),
+            now_tick: RwSignal::new(0),
             settings: RwSignal::new(None),
             conn: RwSignal::new(ConnState::Syncing),
-            active_view: RwSignal::new(View::Today),
             history: RwSignal::new(HistoryStack::default()),
             persist_snapshot: RwSignal::new(false),
         }
+    }
+
+    /// Re-evaluate derived `today` / `tz` from `CalendarContext` at `local_now` and bump `now_tick`
+    /// so views react immediately to midnight rollover, wake-from-sleep, and overdue boundaries.
+    pub fn refresh_calendar(&self, local_now: Timestamp) {
+        let snap = self.calendar.get_untracked().snapshot(local_now);
+        if self.today.get_untracked() != snap.today {
+            self.today.set(snap.today);
+        }
+        if self.tz.get_untracked() != snap.tz {
+            self.tz.set(snap.tz);
+        }
+        self.now_tick.update(|n| *n = n.wrapping_add(1));
+    }
+
+    pub fn calibrate_clock(&self, server_time: Timestamp, local_now: Timestamp) {
+        self.calendar
+            .update(|cal| cal.calibrate_clock(server_time, local_now));
+        self.refresh_calendar(local_now);
+    }
+
+    pub fn next_refresh_delay_ms(&self, local_now: Timestamp) -> u64 {
+        let items: Vec<Item> = self.items.get_untracked().into_values().collect();
+        self.calendar
+            .get_untracked()
+            .next_refresh_delay_ms(local_now, &items)
     }
 
     /// Control whether offline snapshots may be persisted in `localStorage`
@@ -133,10 +162,10 @@ impl AppStore {
     }
 
     pub fn apply_settings(&self, s: Settings) {
-        let tz = s.timezone.clone();
-        self.tz.set(tz.clone());
-        self.today.set(Timestamp::now().to_civil_date(&tz));
+        self.calendar
+            .update(|cal| cal.apply_settings(s.timezone.clone(), s.week_start));
         self.settings.set(Some(s));
+        self.refresh_calendar(Timestamp::now());
     }
 
     pub fn restore_snapshot(&self) {
@@ -155,8 +184,7 @@ impl AppStore {
         // Only trust persisted cursor if snapshot was complete (untruncated); otherwise preview
         // the cached items immediately while resyncing cleanly from rev 0.
         self.rev.set(if snap.complete { snap.rev } else { 0 });
-        let tz = self.tz.get_untracked();
-        self.today.set(Timestamp::now().to_civil_date(&tz));
+        self.refresh_calendar(Timestamp::now());
     }
 
     fn build_snapshot_payload(&self) -> SnapshotPayload {
@@ -183,7 +211,16 @@ impl AppStore {
         self.items.set(HashMap::new());
         self.rev.set(0);
         self.settings.set(None);
+        self.calendar.update(|cal| cal.reset_calibration());
         self.history.update(|h| h.clear());
+        remove(StorageScope::Local, SNAPSHOT_KEY);
+    }
+
+    /// Clear only the confirmed remote item mirror and sync cursor (used on 410 full resync),
+    /// preserving local calendar settings and undo/redo history scope boundaries cleanly.
+    pub fn clear_remote_mirror(&self) {
+        self.items.set(HashMap::new());
+        self.rev.set(0);
         remove(StorageScope::Local, SNAPSHOT_KEY);
     }
 }

@@ -122,10 +122,7 @@ pub struct OpenWebArgs {
 pub fn open_web(state: State<'_, AppState>, args: Option<OpenWebArgs>) -> Result<(), IpcError> {
     let settings = state.settings();
     let Some(base) = settings.effective_web_url() else {
-        return Err(IpcError {
-            code: "not_configured".into(),
-            message: "尚未配置服务器地址".into(),
-        });
+        return Err(IpcError::from(crate::core::error::CoreError::NotConfigured));
     };
     let path = args.map(|a| a.path).unwrap_or_default();
     let trimmed = path.trim();

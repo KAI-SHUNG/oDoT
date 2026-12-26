@@ -9,6 +9,12 @@ pub enum ClientError {
     #[error("unauthorized")]
     Unauthorized,
 
+    #[error("not found")]
+    NotFound,
+
+    #[error("resync required")]
+    ResyncRequired,
+
     #[error("rate limited, retry after {0}s")]
     RateLimited(u64),
 

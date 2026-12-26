@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 protocol = { path = "../../../crates/protocol" }
 client = { path = "../../../crates/client", features = ["wasm"] }
+client-core = { path = "../../../crates/client-core" }
 ui = { path = "../../../crates/ui" }
 async-trait = "0.1"
 leptos = { version = "0.7", features = ["csr"] }
@@ -28,6 +29,7 @@ web-sys = { version = "0.3", features = [
     "Element",
     "HtmlElement",
     "HtmlInputElement",
+    "KeyboardEvent",
     "DomRect",
     "TouchEvent",
     "TouchList",

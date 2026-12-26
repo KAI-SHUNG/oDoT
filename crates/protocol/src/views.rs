@@ -3,18 +3,22 @@ use crate::{
 };
 use std::cmp::Ordering;
 
-/// Compute the inclusive local date span `(start_date, end_date)` of an item's schedule.
-pub fn schedule_date_span(schedule: &Schedule, default_tz: &TzName) -> (CivilDate, CivilDate) {
+/// Compute the inclusive local date span `(start_date, end_date)` of an item's schedule
+/// projected into the active business timezone `active_tz`.
+///
+/// Floating civil dates (`Date` / `DateRange`) keep their calendar day regardless of timezone,
+/// whereas absolute instants (`Datetime` / `TimeRange`) project into `active_tz` (preserving the
+/// schedule's own `tz` strictly as creation/editing metadata).
+pub fn schedule_date_span(schedule: &Schedule, active_tz: &TzName) -> (CivilDate, CivilDate) {
     match schedule {
         Schedule::Date { date } => (*date, *date),
         Schedule::DateRange { start, end } => (*start, *end),
-        Schedule::Datetime { at, tz } => {
-            let d = at.to_civil_date(tz.as_ref().unwrap_or(default_tz));
+        Schedule::Datetime { at, .. } => {
+            let d = at.to_civil_date(active_tz);
             (d, d)
         }
-        Schedule::TimeRange { start, end, tz } => {
-            let zone = tz.as_ref().unwrap_or(default_tz);
-            (start.to_civil_date(zone), end.to_civil_date(zone))
+        Schedule::TimeRange { start, end, .. } => {
+            (start.to_civil_date(active_tz), end.to_civil_date(active_tz))
         }
     }
 }

@@ -43,9 +43,9 @@ impl Notifier for BarkNotifier {
 
         let mut payload = serde_json::json!({
             "device_key": cfg.device_key,
-            "title": ctx.title,
-            "body": ctx.body,
-            "level": bark_level(ctx.level),
+            "title": ctx.payload.title,
+            "body": ctx.payload.body,
+            "level": bark_level(ctx.payload.level),
             "isArchive": "1",
         });
 
@@ -60,8 +60,11 @@ impl Notifier for BarkNotifier {
         if let Some(icon) = &cfg.icon {
             payload["icon"] = serde_json::json!(icon);
         }
-        if let (Some(base), Some(item_id)) = (&ctx.web_base_url, ctx.item_id) {
-            let link = format!("{}/item/{}", base.trim_end_matches('/'), item_id);
+        if let Some(link) = ctx
+            .web_base_url
+            .as_deref()
+            .and_then(|base| ctx.payload.target.absolute_url(base))
+        {
             payload["url"] = serde_json::json!(link);
         }
 

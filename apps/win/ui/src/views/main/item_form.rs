@@ -10,6 +10,7 @@ pub fn MainItemFormView(
     item: Option<Item>,
     today: ReadSignal<CivilDate>,
     tz: ReadSignal<TzName>,
+    week_start: ReadSignal<u8>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let backend = TauriBackend;
@@ -19,6 +20,9 @@ pub fn MainItemFormView(
     let on_create = {
         let backend = backend.clone();
         Callback::new(move |input: NewItem| {
+            if submitting.get_untracked() {
+                return;
+            }
             let backend = backend.clone();
             set_error.set(None);
             set_submitting.set(true);
@@ -37,6 +41,9 @@ pub fn MainItemFormView(
     let on_update = {
         let backend = backend.clone();
         Callback::new(move |(id, patch, ver): (ItemId, PatchItem, u32)| {
+            if submitting.get_untracked() {
+                return;
+            }
             let backend = backend.clone();
             set_error.set(None);
             set_submitting.set(true);
@@ -53,11 +60,19 @@ pub fn MainItemFormView(
     };
 
     let on_delete = Callback::new(move |id: ItemId| {
+        if submitting.get_untracked() {
+            return;
+        }
         let backend = backend.clone();
+        set_error.set(None);
+        set_submitting.set(true);
         spawn_local(async move {
             match backend.delete_item(id).await {
                 Ok(()) => on_close.run(()),
-                Err(err) => set_error.set(Some(err.to_string())),
+                Err(err) => {
+                    set_submitting.set(false);
+                    set_error.set(Some(err.to_string()));
+                }
             }
         });
     });
@@ -69,6 +84,7 @@ pub fn MainItemFormView(
                 default_date_enabled=true
                 today=today
                 tz=tz
+                week_start=week_start
                 submitting=submitting
                 error=error
                 delete_label="移入回收站"

@@ -1,20 +1,26 @@
 use crate::services::WebServices;
 use crate::store::AppStore;
 use leptos::prelude::*;
-use protocol::{Item, ItemId, NewItem, PatchItem, View};
+use protocol::{Item, ItemId, NewItem, PatchItem};
 use ui::ItemFormView;
 
 /// Thin Web adapter around shared `ui::ItemFormView`.
 #[component]
-pub fn ItemFormPage(item: Option<Item>, on_close: Callback<()>) -> impl IntoView {
+pub fn ItemFormPage(
+    item: Option<Item>,
+    #[prop(default = true)] default_date_enabled: bool,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let store = expect_context::<AppStore>();
     let items_svc = StoredValue::new(expect_context::<WebServices>().items);
-    let default_date_enabled = store.active_view.get_untracked() != View::Inbox;
 
     let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(Option::<String>::None);
 
     let on_create = Callback::new(move |input: NewItem| {
+        if submitting.get_untracked() {
+            return;
+        }
         let svc = items_svc.get_value();
         set_error.set(None);
         set_submitting.set(true);
@@ -33,6 +39,9 @@ pub fn ItemFormPage(item: Option<Item>, on_close: Callback<()>) -> impl IntoView
     });
 
     let on_update = Callback::new(move |(id, patch, ver): (ItemId, PatchItem, u32)| {
+        if submitting.get_untracked() {
+            return;
+        }
         let svc = items_svc.get_value();
         set_error.set(None);
         set_submitting.set(true);
@@ -51,11 +60,22 @@ pub fn ItemFormPage(item: Option<Item>, on_close: Callback<()>) -> impl IntoView
     });
 
     let on_delete = Callback::new(move |id: ItemId| {
+        if submitting.get_untracked() {
+            return;
+        }
         let svc = items_svc.get_value();
+        set_error.set(None);
+        set_submitting.set(true);
         wasm_bindgen_futures::spawn_local(async move {
             match svc.delete_item(id).await {
-                Ok(()) => on_close.run(()),
-                Err(err) => set_error.set(Some(err.to_string())),
+                Ok(()) => {
+                    set_submitting.set(false);
+                    on_close.run(());
+                }
+                Err(err) => {
+                    set_submitting.set(false);
+                    set_error.set(Some(err.to_string()));
+                }
             }
         });
     });

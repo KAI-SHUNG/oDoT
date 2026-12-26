@@ -4,6 +4,7 @@ members = [
     "protocol",
     "quickadd",
     "client",
+    "client-core",
     "ui",
 ]
 

@@ -15,7 +15,7 @@ use crate::core::cache::SqliteCacheStore;
 use crate::core::credential::KeyringCredentialStore;
 use crate::core::sse::{SseSignal, run_sse_loop};
 use crate::core::store::{ConnStatus, StoreDelta, StoreSnapshot};
-use crate::core::sync::{DesktopNotificationPayload, UiEventSink};
+use crate::core::sync::UiEventSink;
 use crate::hotkeys::{HotkeyAction, HotkeyManager, TauriHotkeyRegistrar};
 use crate::island::state_machine::IslandInput;
 use crate::notify::toast::WinToastNotifier;
@@ -25,7 +25,11 @@ use crate::single_instance::SingleInstanceGuard;
 use crate::state::AppState;
 use crate::tray::setup_tray;
 use crate::windows::{MAIN_WINDOW_LABEL, create_app_windows, show_main_window, toggle_main_window};
-use protocol::AckAction;
+use client_core::{
+    CalendarSnapshot, ItemAction, NavigationAction, ToastDisplayOutcome,
+    resolve_notification_interaction,
+};
+use protocol::{AckAction, NotificationPayload};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::{Notify, mpsc, watch};
@@ -48,29 +52,53 @@ impl<R: Runtime> UiEventSink for TauriEventSink<R> {
         let _ = self.app.emit("conn://status", status);
     }
 
+    fn emit_calendar(&self, calendar: &CalendarSnapshot) {
+        let _ = self.app.emit("calendar://tick", calendar);
+    }
+
     fn emit_auth_expired(&self) {
         let _ = self.app.emit("auth://expired", ());
         show_main_window(&self.app);
     }
 
-    fn emit_notification(&self, payload: &DesktopNotificationPayload) {
+    fn emit_notification(&self, payload: &NotificationPayload) {
         let _ = self.app.emit("notify://desktop", payload);
 
         let Some(state) = self.app.try_state::<AppState>() else {
             return;
         };
         let notify_cfg = state.settings().notify;
-        let ack_action = if !notify_cfg.toast {
-            AckAction::Dismissed
+        let outcome = if !notify_cfg.toast {
+            tracing::info!(
+                notification_id = %payload.notification_id,
+                is_test = payload.is_test,
+                "native toast display skipped: desktop toast disabled in local settings"
+            );
+            ToastDisplayOutcome::DisabledInSettings
         } else if let Err(err) = self.notifier.show(payload, notify_cfg.sound) {
-            tracing::warn!("native toast display failed: {err}");
-            AckAction::Dismissed
+            tracing::warn!(
+                notification_id = %payload.notification_id,
+                is_test = payload.is_test,
+                error = %err,
+                "native toast display failed"
+            );
+            ToastDisplayOutcome::ShowFailed(err)
         } else {
-            AckAction::Shown
+            tracing::debug!(
+                notification_id = %payload.notification_id,
+                is_test = payload.is_test,
+                "native toast shown"
+            );
+            ToastDisplayOutcome::Shown
         };
 
+        if !payload.requires_ack() {
+            return;
+        }
+
+        let ack_action = outcome.ack_action();
         let app_ack = self.app.clone();
-        let nid = payload.id;
+        let nid = payload.notification_id;
         tauri::async_runtime::spawn(async move {
             if let Some(st) = app_ack.try_state::<AppState>() {
                 st.ack_notification(nid, ack_action).await;
@@ -200,13 +228,26 @@ pub fn run() {
                     .await;
             });
 
-            // Spawn background SSE & initial sync loop on Tauri's async runtime.
+            // Spawn background SSE, calendar rollover & initial sync loop on Tauri's async runtime.
+            let cal_sync = sync_svc.clone();
+            let mut cal_shutdown = shutdown_rx.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let delay_ms = cal_sync.check_calendar_refresh().min(60_000);
+                    tokio::select! {
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(delay_ms)) => {}
+                        _ = cal_shutdown.changed() => break,
+                    }
+                }
+            });
+
             let sync_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 if logged_in {
                     if let Some(st) = sync_handle.try_state::<AppState>() {
                         let _ = st.ensure_desktop_channel().await;
                     }
+                    let _ = sync_svc.refresh_settings().await;
                     let _ = sync_svc.sync_once().await;
                 }
                 let sync_for_sse = sync_svc.clone();
@@ -264,37 +305,33 @@ async fn handle_toast_action<R: Runtime>(app: &AppHandle<R>, action: ToastAction
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    match action {
-        ToastAction::Complete {
-            item_id,
-            notification_id,
-        } => {
-            if let Err(err) = state.item_complete(item_id).await {
-                tracing::warn!("toast complete action failed: {err}");
-            }
-            if let Some(nid) = notification_id {
-                state.ack_notification(nid, AckAction::Clicked).await;
-            }
+    let effect = resolve_notification_interaction(action);
+
+    if let Some((ItemAction::SetCompleted { id, completed }, _origin)) = effect.item_action {
+        match state.set_item_completed(id, completed).await {
+            Ok(_) => tracing::debug!(%id, completed, "toast item completion committed"),
+            Err(err) => tracing::warn!(%id, completed, error = %err, "toast item completion failed"),
         }
-        ToastAction::Snooze {
-            notification_id,
-            minutes,
-            ..
-        } => {
-            if let Some(nid) = notification_id {
-                state.snooze_notification(nid, minutes).await;
-                state.ack_notification(nid, AckAction::Clicked).await;
+    }
+
+    if let Some((nid, minutes)) = effect.snooze {
+        state.snooze_notification(nid, minutes).await;
+    }
+
+    if let Some(nav) = effect.navigation {
+        show_main_window(app);
+        match nav {
+            NavigationAction::OpenItem { id } => {
+                let _ = app.emit_to(MAIN_WINDOW_LABEL, "nav://item", id);
             }
-        }
-        ToastAction::Open {
-            item_id,
-            notification_id,
-        } => {
-            show_main_window(app);
-            let _ = app.emit_to(MAIN_WINDOW_LABEL, "nav://item", item_id);
-            if let Some(nid) = notification_id {
-                state.ack_notification(nid, AckAction::Clicked).await;
+            NavigationAction::Home => {
+                let _ = app.emit_to(MAIN_WINDOW_LABEL, "nav://home", ());
             }
+            _ => {}
         }
+    }
+
+    if let Some((nid, ack_action)) = effect.ack {
+        state.ack_notification(nid, ack_action).await;
     }
 }

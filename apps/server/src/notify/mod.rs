@@ -5,16 +5,11 @@ pub mod web_push;
 pub mod webhook;
 
 use async_trait::async_trait;
-use protocol::{Channel, ChannelType, ItemId, NotificationId, NotificationLevel, Timestamp};
+use protocol::{Channel, ChannelType, NotificationPayload};
 
 #[derive(Debug, Clone)]
 pub struct DeliveryContext {
-    pub notification_id: NotificationId,
-    pub item_id: Option<ItemId>,
-    pub title: String,
-    pub body: String,
-    pub level: NotificationLevel,
-    pub fire_at: Timestamp,
+    pub payload: NotificationPayload,
     pub channel: Channel,
     pub web_base_url: Option<String>,
 }

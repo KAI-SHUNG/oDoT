@@ -7,9 +7,9 @@
 | 规则 | 说明 |
 | --- | --- |
 | **单向依赖** | `apps/*` → `crates/*`；`crates/*` 永远不得引用 `apps/server` / `apps/web` / `apps/win` |
-| **最小暴露** | `apps/server` 只引入 `protocol` + `quickadd`（不引入 `ui` / `client`）；`apps/web` 与 `apps/win` 按需引入全部四个 crate |
-| **目标无关** | `protocol` 与 `quickadd` 为纯计算 crate，零 IO，可在 native 与 `wasm32-unknown-unknown` 上无缝编译 |
-| **轻依赖** | 为控制前端 WASM 体积，`protocol` 与 `quickadd` 禁止引入 `regex`、`tokio`、`sqlx` 等重依赖 |
+| **最小暴露** | `apps/server` 只引入 `protocol` + `quickadd`（不引入 `client` / `client-core` / `ui`）；`apps/web` 与 `apps/win` 按需引入全部五个 crate |
+| **目标无关** | `protocol`、`quickadd` 与 `client-core` 为纯计算 crate，零 IO，可在 native 与 `wasm32-unknown-unknown` 上无缝编译 |
+| **轻依赖** | 为控制前端 WASM 体积，`protocol`、`quickadd` 与 `client-core` 禁止引入 `regex`、`tokio`、`sqlx`、`leptos`、`tauri`、`reqwest`、`rusqlite` 等重依赖 |
 | **独立版本** | `crates/` 自身作为一个测试用工作区（可独立跑 `cargo test`），各应用通过相对路径 `../../crates/...` 或 `../../../crates/...` 引用 |
 
 ## 2. 完整文件树
@@ -29,16 +29,18 @@ crates/
 ├── Cargo.toml                     # 公共库工作区（供单测、wasm 检查与依赖继承）
 ├── README.md                      # 公共组件规范与变更流程
 ├── THIRD_PARTY_NOTICES.md         # Lucide 图标（ISC 许可）声明
-├── protocol/                      # 包名 protocol（feature: "openapi"）
-├── quickadd/                      # 包名 quickadd（零正则中英文词法解析）
+├── protocol/                      # 包名 protocol（feature: "openapi"；含 routes / NotificationPayload）
+├── quickadd/                      # 包名 quickadd（零正则中英文词法解析 + submit 提交策略）
 ├── client/                        # 包名 client（features: "native" / "wasm"）
-└── ui/                            # 包名 ui（Leptos 受控组件 + 共享表单模型 forms::ItemFormDraft + Backend trait）
+├── client-core/                   # 包名 client-core（跨端动作 action、统一撤销重做 history、通知与深链决策 notification）
+└── ui/                            # 包名 ui（Leptos 受控组件 + 共享表单模型 forms::ItemFormDraft + 快捷键 shortcuts + Backend trait）
     └── src/
         ├── lib.rs
         ├── backend.rs             # trait Backend / UiError
         ├── forms.rs               # ItemFormDraft / parse_tags / reminder_option_from_item
         ├── format.rs              # 日期/时间/日程格式化
         ├── icons.rs               # 统一 Lucide SVG 图标组件
+        ├── shortcuts.rs           # 跨端键盘快捷键解析器（IME 保护、文本编辑保留、长按防重）
         └── components/
             ├── button.rs
             ├── card.rs

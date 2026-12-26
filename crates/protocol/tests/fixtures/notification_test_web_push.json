@@ -1,0 +1,14 @@
+{
+  "notification_id": "01940000-0000-7000-8000-000000000002",
+  "item_id": null,
+  "title": "oDoT 测试通知",
+  "body": "通道「iPhone PWA」连接正常",
+  "url": "/",
+  "level": "active",
+  "fire_at": "2026-12-26T10:05:00Z",
+  "target": {
+    "kind": "home"
+  },
+  "actions": ["open"],
+  "is_test": true
+}

@@ -1,3 +1,12 @@
+//! Dynamic Island keyboard adapter delegating to shared `ui::shortcuts`.
+
+use client_core::HistoryAction;
+pub use ui::{Key, KeyChord, MoveDir};
+use ui::{
+    FocusZone as SharedFocusZone, LocalShortcutAction, ShortcutCapabilities, ShortcutContext,
+    ShortcutOutcome, resolve_shortcut,
+};
+
 /// Active keyboard focus zone inside the expanded Dynamic Island.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusZone {
@@ -9,60 +18,7 @@ pub enum FocusZone {
     InlineEdit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Key {
-    Enter,
-    Escape,
-    Space,
-    Tab,
-    Delete,
-    ArrowUp,
-    ArrowDown,
-    Home,
-    End,
-    Char(char),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyChord {
-    pub key: Key,
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
-    pub meta: bool,
-}
-
-impl KeyChord {
-    pub const fn plain(key: Key) -> Self {
-        Self {
-            key,
-            ctrl: false,
-            shift: false,
-            alt: false,
-            meta: false,
-        }
-    }
-
-    pub const fn ctrl(key: Key) -> Self {
-        Self {
-            key,
-            ctrl: true,
-            shift: false,
-            alt: false,
-            meta: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MoveDir {
-    Up,
-    Down,
-    First,
-    Last,
-}
-
-/// High-level user intent produced by the pure keymap resolver.
+/// High-level user intent produced by the Dynamic Island keymap resolver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IslandIntent {
     SubmitInput,
@@ -80,14 +36,7 @@ pub enum IslandIntent {
     Collapse,
 }
 
-/// Resolve a keyboard event inside the expanded Dynamic Island into an intent.
-///
-/// Rules:
-/// - While IME `is_composing` is true, returns `None` so Chinese/CJK IME handles Enter/Esc/Space.
-/// - In `List` focus (item cursor selected), `Ctrl+Z` triggers `Undo` and `Ctrl+Y` / `Ctrl+Shift+Z`
-///   triggers `Redo`.
-/// - In `Input` focus, `Ctrl+Z` / `Ctrl+Y` stays native text undo/redo when `has_draft` is true,
-///   and falls back to todo `Undo` / `Redo` when the input is empty.
+/// Resolve a keyboard event inside the expanded Dynamic Island by delegating to `ui::shortcuts`.
 pub fn resolve_island_key(
     zone: FocusZone,
     chord: KeyChord,
@@ -96,89 +45,46 @@ pub fn resolve_island_key(
     selected_idx: Option<usize>,
     is_composing: bool,
 ) -> Option<IslandIntent> {
-    if is_composing {
-        return None;
-    }
-
-    match zone {
-        FocusZone::InlineEdit => match chord.key {
-            Key::Enter if !chord.ctrl && !chord.alt && !chord.meta => {
-                Some(IslandIntent::CommitInlineEdit)
-            }
-            Key::Escape => Some(IslandIntent::CancelInlineEdit),
-            _ => None,
+    let shared_zone = match zone {
+        FocusZone::Input => SharedFocusZone::QuickAddInput,
+        FocusZone::List => SharedFocusZone::List,
+        FocusZone::InlineEdit => SharedFocusZone::InlineEdit,
+    };
+    let outcome = resolve_shortcut(
+        ShortcutContext {
+            zone: shared_zone,
+            has_draft,
+            list_len,
+            selected_idx,
+            is_composing,
+            is_subpage: false,
+            capabilities: ShortcutCapabilities {
+                can_collapse: true,
+                can_type_to_input: true,
+                can_inline_edit: true,
+                can_open_new: false,
+            },
         },
-        FocusZone::Input => {
-            if chord.key == Key::Escape {
-                return Some(IslandIntent::Collapse);
-            }
-            if is_undo(&chord) && !has_draft {
-                return Some(IslandIntent::Undo);
-            }
-            if is_redo(&chord) && !has_draft {
-                return Some(IslandIntent::Redo);
-            }
-            if chord.ctrl || chord.alt || chord.meta {
-                return None;
-            }
-            match chord.key {
-                Key::Enter => Some(IslandIntent::SubmitInput),
-                Key::ArrowDown if list_len > 0 => Some(IslandIntent::EnterList),
-                Key::Tab if !chord.shift && list_len > 0 => Some(IslandIntent::EnterList),
-                _ => None,
-            }
-        }
-        FocusZone::List => {
-            if chord.key == Key::Escape {
-                return Some(IslandIntent::Collapse);
-            }
-            if is_undo(&chord) {
-                return Some(IslandIntent::Undo);
-            }
-            if is_redo(&chord) {
-                return Some(IslandIntent::Redo);
-            }
-            if chord.ctrl || chord.alt || chord.meta {
-                return None;
-            }
-            match chord.key {
-                Key::ArrowDown => Some(IslandIntent::MoveSelection(MoveDir::Down)),
-                Key::ArrowUp => {
-                    if selected_idx.unwrap_or(0) == 0 {
-                        Some(IslandIntent::BackToInput)
-                    } else {
-                        Some(IslandIntent::MoveSelection(MoveDir::Up))
-                    }
-                }
-                Key::Home => Some(IslandIntent::MoveSelection(MoveDir::First)),
-                Key::End => Some(IslandIntent::MoveSelection(MoveDir::Last)),
-                Key::Space => Some(IslandIntent::ToggleComplete),
-                Key::Enter => Some(IslandIntent::StartInlineEdit),
-                Key::Delete => Some(IslandIntent::DeleteSelected),
-                Key::Tab if chord.shift => Some(IslandIntent::BackToInput),
-                Key::Char(ch) if !ch.is_control() => Some(IslandIntent::TypeToInput(ch)),
-                _ => None,
-            }
-        }
-    }
-}
+        chord,
+    );
 
-fn is_undo(chord: &KeyChord) -> bool {
-    chord.ctrl
-        && !chord.shift
-        && !chord.alt
-        && !chord.meta
-        && matches!(chord.key, Key::Char('z') | Key::Char('Z'))
-}
-
-fn is_redo(chord: &KeyChord) -> bool {
-    if !chord.ctrl || chord.alt || chord.meta {
-        return false;
-    }
-    match chord.key {
-        Key::Char('y') | Key::Char('Y') if !chord.shift => true,
-        Key::Char('z') | Key::Char('Z') if chord.shift => true,
-        _ => false,
+    match outcome {
+        ShortcutOutcome::Unhandled | ShortcutOutcome::Navigation(_) => None,
+        ShortcutOutcome::History(HistoryAction::Undo) => Some(IslandIntent::Undo),
+        ShortcutOutcome::History(HistoryAction::Redo) => Some(IslandIntent::Redo),
+        ShortcutOutcome::ItemToggleComplete => Some(IslandIntent::ToggleComplete),
+        ShortcutOutcome::ItemDelete => Some(IslandIntent::DeleteSelected),
+        ShortcutOutcome::Local(local) => match local {
+            LocalShortcutAction::SubmitInput => Some(IslandIntent::SubmitInput),
+            LocalShortcutAction::EnterList => Some(IslandIntent::EnterList),
+            LocalShortcutAction::BackToInput => Some(IslandIntent::BackToInput),
+            LocalShortcutAction::MoveSelection(dir) => Some(IslandIntent::MoveSelection(dir)),
+            LocalShortcutAction::StartInlineEdit => Some(IslandIntent::StartInlineEdit),
+            LocalShortcutAction::CommitInlineEdit => Some(IslandIntent::CommitInlineEdit),
+            LocalShortcutAction::CancelInlineEdit => Some(IslandIntent::CancelInlineEdit),
+            LocalShortcutAction::TypeToInput(ch) => Some(IslandIntent::TypeToInput(ch)),
+            LocalShortcutAction::Collapse => Some(IslandIntent::Collapse),
+        },
     }
 }
 
@@ -190,14 +96,7 @@ mod tests {
     fn ime_composing_passes_all_keys_through() {
         for key in [Key::Enter, Key::Escape, Key::Space] {
             assert_eq!(
-                resolve_island_key(
-                    FocusZone::Input,
-                    KeyChord::plain(key),
-                    true,
-                    3,
-                    None,
-                    true,
-                ),
+                resolve_island_key(FocusZone::Input, KeyChord::plain(key), true, 3, None, true),
                 None
             );
         }
@@ -236,6 +135,7 @@ mod tests {
                     shift: true,
                     alt: false,
                     meta: false,
+                    repeat: false,
                 },
                 false,
                 3,
@@ -304,6 +204,17 @@ mod tests {
         assert_eq!(
             resolve_island_key(FocusZone::List, KeyChord::plain(Key::Delete), false, 2, Some(0), false),
             Some(IslandIntent::DeleteSelected)
+        );
+        assert_eq!(
+            resolve_island_key(
+                FocusZone::List,
+                KeyChord::plain(Key::Delete).with_repeat(true),
+                false,
+                2,
+                Some(0),
+                false,
+            ),
+            None
         );
         assert_eq!(
             resolve_island_key(FocusZone::List, KeyChord::plain(Key::Char('买')), false, 2, Some(0), false),

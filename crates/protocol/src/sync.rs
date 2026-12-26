@@ -1,4 +1,7 @@
-use crate::{Item, ItemId, NotificationId, NotificationLevel, SessionId, Timestamp};
+use crate::{
+    Item, ItemId, NotificationAction, NotificationId, NotificationLevel, NotificationPayload,
+    NotificationTarget, SessionId, Timestamp,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +43,15 @@ pub enum SseEvent {
         level: NotificationLevel,
         actions: Vec<String>,
     },
+    /// Compatible SSE event for synthetic channel tests without an associated item.
+    /// Older clients safely ignore unknown event names rather than failing on `item_id: null`.
+    TestNotification {
+        id: NotificationId,
+        title: String,
+        body: String,
+        fire_at: Timestamp,
+        level: NotificationLevel,
+    },
     SettingsChanged {
         updated_at: Timestamp,
     },
@@ -55,6 +67,7 @@ impl SseEvent {
             SseEvent::Hello { .. } => "hello",
             SseEvent::Changed { .. } => "changed",
             SseEvent::Notification { .. } => "notification",
+            SseEvent::TestNotification { .. } => "test_notification",
             SseEvent::SettingsChanged { .. } => "settings_changed",
             SseEvent::SessionRevoked { .. } => "session_revoked",
         }
@@ -73,6 +86,57 @@ impl SseEvent {
             "event": event_name,
             "data": data,
         }))
+    }
+
+    /// Convert notification SSE variants into the shared cross-channel [`NotificationPayload`].
+    pub fn to_notification_payload(&self) -> Option<NotificationPayload> {
+        match self {
+            SseEvent::Notification {
+                id,
+                item_id,
+                title,
+                body,
+                fire_at,
+                level,
+                actions,
+            } => {
+                let mut parsed_actions: Vec<NotificationAction> = actions
+                    .iter()
+                    .map(|a| NotificationAction::from_wire(a))
+                    .collect();
+                if !parsed_actions
+                    .iter()
+                    .any(|a| matches!(a, NotificationAction::Open))
+                {
+                    parsed_actions.insert(0, NotificationAction::Open);
+                }
+                Some(NotificationPayload {
+                    notification_id: *id,
+                    item_id: Some(*item_id),
+                    title: title.clone(),
+                    body: body.clone(),
+                    level: *level,
+                    fire_at: *fire_at,
+                    target: NotificationTarget::Item { item_id: *item_id },
+                    actions: parsed_actions,
+                    is_test: false,
+                })
+            }
+            SseEvent::TestNotification {
+                id,
+                title,
+                body,
+                fire_at,
+                level,
+            } => Some(NotificationPayload::for_test(
+                *id,
+                title.clone(),
+                body.clone(),
+                *level,
+                *fire_at,
+            )),
+            _ => None,
+        }
     }
 }
 
@@ -103,6 +167,13 @@ mod tests {
                 fire_at: ts,
                 level: NotificationLevel::TimeSensitive,
                 actions: vec!["complete".into(), "snooze".into()],
+            },
+            SseEvent::TestNotification {
+                id: NotificationId::new(),
+                title: "oDoT 测试通知".into(),
+                body: "通道连接正常".into(),
+                fire_at: ts,
+                level: NotificationLevel::Active,
             },
             SseEvent::SettingsChanged { updated_at: ts },
             SseEvent::SessionRevoked { session_id: sid },

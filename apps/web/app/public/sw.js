@@ -1,6 +1,62 @@
 // oDoT Service Worker: caches app shell only (never API responses) and handles Web Push notifications.
 const CACHE_NAME = "odot-shell-v3";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/favicon.svg", "/icons/icon-192.png"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveSupportedPath(rawCandidate, origin) {
+  if (typeof rawCandidate !== "string") return null;
+  const trimmed = rawCandidate.trim();
+  if (!trimmed || trimmed === "/") return "/";
+  if (trimmed.startsWith("//")) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed, origin);
+  } catch (_) {
+    return null;
+  }
+  if (parsed.origin !== origin) return null;
+  const normalized = parsed.pathname.replace(/^\/+|\/+$/g, "");
+  if (!normalized) return "/";
+  if (normalized.startsWith("item/")) {
+    const id = normalized.slice("item/".length);
+    if (!id.includes("/") && UUID_RE.test(id)) {
+      return `/item/${id}`;
+    }
+  }
+  return null;
+}
+
+function resolveNotificationTarget(data, origin) {
+  if (data && typeof data === "object") {
+    if (data.target && typeof data.target === "object") {
+      if (data.target.kind === "home") {
+        return { url: "/", itemId: null };
+      }
+      if (
+        data.target.kind === "item" &&
+        typeof data.target.item_id === "string" &&
+        UUID_RE.test(data.target.item_id)
+      ) {
+        return {
+          url: `/item/${data.target.item_id}`,
+          itemId: data.target.item_id,
+        };
+      }
+    }
+    if (typeof data.item_id === "string" && UUID_RE.test(data.item_id)) {
+      return {
+        url: `/item/${data.item_id}`,
+        itemId: data.item_id,
+      };
+    }
+    const validated = resolveSupportedPath(data.url, origin);
+    if (validated) {
+      const itemId = validated.startsWith("/item/") ? validated.slice("/item/".length) : null;
+      return { url: validated, itemId };
+    }
+  }
+  return { url: "/", itemId: null };
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -54,10 +110,11 @@ self.addEventListener("push", (event) => {
           data = { body: event.data.text() };
         }
       }
-      const title = data.title || "oDoT 提醒";
-      const body = data.body || "";
-      const url = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
-      const tag = data.notification_id ? `odot-${data.notification_id}` : "odot-reminder";
+      const title = typeof data.title === "string" && data.title.trim() ? data.title : "oDoT 提醒";
+      const body = typeof data.body === "string" ? data.body : "";
+      const resolved = resolveNotificationTarget(data, self.location.origin);
+      const nid = data.notification_id || data.id || null;
+      const tag = nid ? `odot-${nid}` : "odot-reminder";
 
       await self.registration.showNotification(title, {
         body,
@@ -66,9 +123,10 @@ self.addEventListener("push", (event) => {
         tag,
         renotify: true,
         data: {
-          url,
-          item_id: data.item_id || null,
-          notification_id: data.notification_id || null,
+          url: resolved.url,
+          item_id: resolved.itemId,
+          notification_id: nid,
+          is_test: Boolean(data.is_test),
         },
       });
     })()
@@ -77,30 +135,48 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const relUrl =
-    event.notification.data && typeof event.notification.data.url === "string"
-      ? event.notification.data.url
-      : "/";
-  const targetUrl = new URL(relUrl, self.location.origin).href;
+  const safePath =
+    resolveSupportedPath(event.notification.data && event.notification.data.url, self.location.origin) ||
+    resolveNotificationTarget(event.notification.data, self.location.origin).url;
+  const targetUrl = new URL(safePath, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then(async (clients) => {
         for (const client of clients) {
-          if (client.url.startsWith(self.location.origin)) {
-            if (client.url !== targetUrl && "navigate" in client) {
-              try {
-                await client.navigate(targetUrl);
-              } catch (_) {}
+          let clientOrigin = null;
+          try {
+            clientOrigin = new URL(client.url).origin;
+          } catch (_) {
+            continue;
+          }
+          if (clientOrigin !== self.location.origin) continue;
+
+          if (client.url !== targetUrl) {
+            if (!("navigate" in client)) {
+              continue;
             }
-            if ("focus" in client) {
-              return client.focus();
+            try {
+              const navigated = await client.navigate(targetUrl);
+              if (navigated && "focus" in navigated) {
+                return await navigated.focus();
+              }
+            } catch (_) {
+              // Navigation failed on this window; try remaining windows or fall back to openWindow.
+              continue;
+            }
+          }
+          if ("focus" in client) {
+            try {
+              return await client.focus();
+            } catch (_) {
+              continue;
             }
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
+          return await self.clients.openWindow(targetUrl);
         }
         return undefined;
       })

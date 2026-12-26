@@ -2,15 +2,18 @@ use crate::core::api::ApiClient;
 use crate::core::cache::CacheStore;
 use crate::core::credential::CredentialStore;
 use crate::core::error::CoreError;
-use crate::core::history::HistoryEntry;
-use crate::core::store::{ConnStatus, MemoryStore, StoreSnapshot, local_today};
+use client_core::{
+    ActionPlan, HistoryDirection, HistoryEntry, HistoryStepError, ItemAction, MutationOrigin,
+    plan_item_action,
+};
+use crate::core::store::{ConnStatus, MemoryStore, StoreSnapshot};
 use crate::core::sync::{SyncService, UiEventSink};
 use crate::hotkeys::{HotkeyAction, HotkeyManager};
 use crate::island::IslandController;
 use crate::settings::{LocalSettings, save_settings_atomic, validate_server_url};
 use protocol::{
     AckAction, AckRequest, ChannelId, Item, ItemId, MoveTarget, NewItem, NotificationId, PatchItem,
-    Schedule, SessionInfo, View,
+    SessionInfo, View,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -180,6 +183,7 @@ impl AppState {
         };
 
         let resp = self.api.login(&origin, &password, &dev).await?;
+        self.sync.advance_session_epoch();
         self.creds.set_token(&origin, &resp.token)?;
         self.api.configure(origin.clone(), Some(resp.token));
 
@@ -200,6 +204,7 @@ impl AppState {
         }
 
         let _ = self.sync.hydrate_from_cache(&origin);
+        let _ = self.sync.refresh_settings().await;
         let _ = self.sync.sync_once().await;
         self.sse_wake.notify_one();
 
@@ -207,6 +212,7 @@ impl AppState {
     }
 
     pub async fn logout(&self) -> Result<(), CoreError> {
+        self.sync.advance_session_epoch();
         let _ = self.api.logout().await;
         let origin = self.settings().server_url;
         if !origin.is_empty() {
@@ -273,32 +279,22 @@ impl AppState {
     pub async fn item_create(&self, input: NewItem) -> Result<Item, CoreError> {
         let idem = uuid::Uuid::now_v7().to_string();
         let created = self.api.create_item(&input, Some(&idem)).await?;
-        self.commit_item_change(
-            created.clone(),
-            Some(HistoryEntry::Create {
-                created: created.clone(),
-            }),
-        );
+        self.commit_item_change(created.clone(), Some(HistoryEntry::from_create(&created)));
         Ok(created)
     }
 
     pub async fn item_quick(&self, text: String, default_today: bool) -> Result<Item, CoreError> {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            return Err(CoreError::Validation("待办内容不能为空".into()));
-        }
         let (today, tz) = {
             let store = self.store.lock().unwrap();
-            let tz = store.tz().clone();
-            (local_today(&tz), tz)
+            (store.today(), store.tz().clone())
         };
-        let mut new_item = quickadd::parse(trimmed, today, &tz).into_new_item();
-        if new_item.title.trim().is_empty() {
-            return Err(CoreError::Validation("待办标题不能为空".into()));
-        }
-        if default_today && new_item.schedule.is_none() {
-            new_item.schedule = Some(Schedule::Date { date: today });
-        }
+        let policy = if default_today {
+            quickadd::DefaultDatePolicy::Today
+        } else {
+            quickadd::DefaultDatePolicy::None
+        };
+        let new_item = quickadd::parse_quick_add_item(&text, today, &tz, policy)
+            .map_err(|msg| CoreError::Validation(msg.into()))?;
         self.item_create(new_item).await
     }
 
@@ -309,61 +305,90 @@ impl AppState {
         version: Option<u32>,
     ) -> Result<Item, CoreError> {
         let before = self.store.lock().unwrap().get(id).cloned();
-        let updated = self.api.patch_item(id, &patch, version).await?;
-        let history = before.map(|b| HistoryEntry::Update {
-            before: b,
-            after: updated.clone(),
-        });
+        let effective_version = version.or_else(|| before.as_ref().map(|b| b.version));
+        let updated = self.api.patch_item(id, &patch, effective_version).await?;
+        let history = before
+            .as_ref()
+            .and_then(|b| HistoryEntry::from_edit(b, &updated));
+        self.commit_item_change(updated.clone(), history);
+        Ok(updated)
+    }
+
+    pub async fn set_item_completed(&self, id: ItemId, completed: bool) -> Result<Item, CoreError> {
+        let current = self.store.lock().unwrap().get(id).cloned();
+        let plan = plan_item_action(
+            ItemAction::SetCompleted { id, completed },
+            current.as_ref(),
+            MutationOrigin::User,
+        );
+        if matches!(plan, ActionPlan::Noop)
+            && let Some(item) = current
+        {
+            return Ok(item);
+        }
+        let before_done = current
+            .as_ref()
+            .map(|i| i.status == protocol::ItemStatus::Done)
+            .unwrap_or(!completed);
+        let updated = if completed {
+            self.api.complete_item(id).await?
+        } else {
+            self.api.reopen_item(id).await?
+        };
+        let history =
+            HistoryEntry::from_completion(id, updated.title.clone(), before_done, completed);
         self.commit_item_change(updated.clone(), history);
         Ok(updated)
     }
 
     pub async fn item_complete(&self, id: ItemId) -> Result<Item, CoreError> {
-        let updated = self.api.complete_item(id).await?;
-        self.commit_item_change(
-            updated.clone(),
-            Some(HistoryEntry::Complete {
-                id,
-                title: updated.title.clone(),
-            }),
-        );
-        Ok(updated)
+        self.set_item_completed(id, true).await
     }
 
     pub async fn item_reopen(&self, id: ItemId) -> Result<Item, CoreError> {
-        let updated = self.api.reopen_item(id).await?;
-        self.commit_item_change(
-            updated.clone(),
-            Some(HistoryEntry::Reopen {
-                id,
-                title: updated.title.clone(),
-            }),
-        );
-        Ok(updated)
+        self.set_item_completed(id, false).await
     }
 
     pub async fn item_delete(&self, id: ItemId) -> Result<Item, CoreError> {
-        let before = self.store.lock().unwrap().get(id).cloned();
-        let version = before.as_ref().map(|i| i.version);
-        self.api.delete_item(id, version).await?;
-        let mut deleted = before.ok_or_else(|| CoreError::Api("本地未找到已删除条目".into()))?;
-        deleted.deleted_at = Some(protocol::Timestamp::now());
-        self.commit_item_change(
-            deleted.clone(),
-            Some(HistoryEntry::Delete {
-                deleted: deleted.clone(),
-            }),
+        let cached = self.store.lock().unwrap().get(id).cloned();
+        let before = match cached {
+            Some(item) => item,
+            None => self.api.get_item(id).await?,
+        };
+        let plan = plan_item_action(
+            ItemAction::Delete {
+                id,
+                base_version: Some(before.version),
+            },
+            Some(&before),
+            MutationOrigin::User,
         );
+        if matches!(plan, ActionPlan::Noop) {
+            return Ok(before);
+        }
+        self.api.delete_item(id, Some(before.version)).await?;
+        let mut deleted = before;
+        deleted.deleted_at = Some(protocol::Timestamp::now());
+        self.commit_item_change(deleted.clone(), Some(HistoryEntry::from_delete(&deleted)));
         Ok(deleted)
     }
 
     pub async fn item_restore(&self, id: ItemId) -> Result<Item, CoreError> {
+        let before = self.store.lock().unwrap().get(id).cloned();
+        let plan = plan_item_action(
+            ItemAction::Restore { id },
+            before.as_ref(),
+            MutationOrigin::User,
+        );
+        if matches!(plan, ActionPlan::Noop)
+            && let Some(existing) = before
+        {
+            return Ok(existing);
+        }
         let restored = self.api.restore_item(id).await?;
         self.commit_item_change(
             restored.clone(),
-            Some(HistoryEntry::Restore {
-                restored: restored.clone(),
-            }),
+            Some(HistoryEntry::from_restore(&restored)),
         );
         Ok(restored)
     }
@@ -374,113 +399,107 @@ impl AppState {
         Ok(moved)
     }
 
-    /// Execute `Ctrl+Z` undo against the remote API and update local store; rolls back stack on error.
+    /// Execute `Ctrl+Z` undo against the remote API using the shared `client-core` history stack.
     pub async fn history_undo(&self) -> Result<HistoryActionResult, CoreError> {
-        let Some(entry) = self.store.lock().unwrap().pop_undo() else {
-            let snap = self.store_snapshot(None);
-            return Ok(HistoryActionResult {
-                applied: false,
-                summary: None,
-                can_undo: snap.can_undo,
-                can_redo: snap.can_redo,
-            });
-        };
-
-        let result = self.apply_history_inverse(&entry).await;
-        match result {
-            Ok(updated) => {
-                if let Some(item) = updated {
-                    self.commit_item_change(item, None);
-                }
-                let snap = self.store_snapshot(None);
-                Ok(HistoryActionResult {
-                    applied: true,
-                    summary: Some(format!("已撤销：{}", entry.summary())),
-                    can_undo: snap.can_undo,
-                    can_redo: snap.can_redo,
-                })
-            }
-            Err(err) => {
-                self.store.lock().unwrap().rollback_undo();
-                Err(err)
-            }
-        }
+        self.run_history_step(HistoryDirection::Undo).await
     }
 
-    /// Execute `Ctrl+Y` / `Ctrl+Shift+Z` redo against the remote API; rolls back stack on error.
+    /// Execute `Ctrl+Y` / `Ctrl+Shift+Z` redo against the remote API using `client-core`.
     pub async fn history_redo(&self) -> Result<HistoryActionResult, CoreError> {
-        let Some(entry) = self.store.lock().unwrap().pop_redo() else {
-            let snap = self.store_snapshot(None);
-            return Ok(HistoryActionResult {
-                applied: false,
-                summary: None,
-                can_undo: snap.can_undo,
-                can_redo: snap.can_redo,
-            });
+        self.run_history_step(HistoryDirection::Redo).await
+    }
+
+    async fn run_history_step(
+        &self,
+        direction: HistoryDirection,
+    ) -> Result<HistoryActionResult, CoreError> {
+        let begin = {
+            let mut store = self.store.lock().unwrap();
+            match direction {
+                HistoryDirection::Undo => store.begin_undo(),
+                HistoryDirection::Redo => store.begin_redo(),
+            }
+        };
+        let entry = match begin {
+            Ok(Some(e)) => e,
+            Ok(None) | Err(HistoryStepError::Busy) => {
+                let snap = self.store_snapshot(None);
+                return Ok(HistoryActionResult {
+                    applied: false,
+                    summary: None,
+                    can_undo: snap.can_undo,
+                    can_redo: snap.can_redo,
+                });
+            }
+            Err(err) => return Err(CoreError::Validation(err.to_string())),
         };
 
-        let result = self.apply_history_forward(&entry).await;
+        let current = self.store.lock().unwrap().get(entry.item_id()).cloned();
+        let result = match entry.plan_action(direction, current.as_ref()) {
+            Ok(action) => self.execute_history_action(action, current).await,
+            Err(err) => Err(CoreError::Validation(err.to_string())),
+        };
+
+        let succeeded = result.is_ok();
+        {
+            let mut store = self.store.lock().unwrap();
+            match direction {
+                HistoryDirection::Undo => store.finish_undo(succeeded),
+                HistoryDirection::Redo => store.finish_redo(succeeded),
+            }
+        }
+
         match result {
             Ok(updated) => {
                 if let Some(item) = updated {
                     self.commit_item_change(item, None);
                 }
                 let snap = self.store_snapshot(None);
+                let verb = match direction {
+                    HistoryDirection::Undo => "已撤销",
+                    HistoryDirection::Redo => "已重做",
+                };
                 Ok(HistoryActionResult {
                     applied: true,
-                    summary: Some(format!("已重做：{}", entry.summary())),
+                    summary: Some(format!("{verb}：{}", entry.summary())),
                     can_undo: snap.can_undo,
                     can_redo: snap.can_redo,
                 })
             }
-            Err(err) => {
-                self.store.lock().unwrap().rollback_redo();
-                Err(err)
-            }
+            Err(err) => Err(err),
         }
     }
 
-    async fn apply_history_inverse(&self, entry: &HistoryEntry) -> Result<Option<Item>, CoreError> {
-        match entry {
-            HistoryEntry::Create { created } => {
-                self.api.delete_item(created.id, None).await?;
-                let mut tombstone = created.clone();
-                tombstone.deleted_at = Some(protocol::Timestamp::now());
-                Ok(Some(tombstone))
+    async fn execute_history_action(
+        &self,
+        action: ItemAction,
+        current: Option<Item>,
+    ) -> Result<Option<Item>, CoreError> {
+        match action {
+            ItemAction::Delete { id, base_version } => {
+                self.api.delete_item(id, base_version).await?;
+                Ok(current.map(|mut item| {
+                    item.deleted_at = Some(protocol::Timestamp::now());
+                    item
+                }))
             }
-            HistoryEntry::Delete { deleted } => Ok(Some(self.api.restore_item(deleted.id).await?)),
-            HistoryEntry::Restore { restored } => {
-                self.api.delete_item(restored.id, None).await?;
-                let mut tombstone = restored.clone();
-                tombstone.deleted_at = Some(protocol::Timestamp::now());
-                Ok(Some(tombstone))
+            ItemAction::Restore { id } => Ok(Some(self.api.restore_item(id).await?)),
+            ItemAction::SetCompleted { id, completed } => {
+                if completed {
+                    Ok(Some(self.api.complete_item(id).await?))
+                } else {
+                    Ok(Some(self.api.reopen_item(id).await?))
+                }
             }
-            HistoryEntry::Complete { id, .. } => Ok(Some(self.api.reopen_item(*id).await?)),
-            HistoryEntry::Reopen { id, .. } => Ok(Some(self.api.complete_item(*id).await?)),
-            HistoryEntry::Update { before, .. } => {
-                let patch = patch_from_item(before);
-                Ok(Some(self.api.patch_item(before.id, &patch, None).await?))
-            }
-        }
-    }
-
-    async fn apply_history_forward(&self, entry: &HistoryEntry) -> Result<Option<Item>, CoreError> {
-        match entry {
-            HistoryEntry::Create { created } => Ok(Some(self.api.restore_item(created.id).await?)),
-            HistoryEntry::Delete { deleted } => {
-                self.api.delete_item(deleted.id, None).await?;
-                let mut tombstone = deleted.clone();
-                tombstone.deleted_at = Some(protocol::Timestamp::now());
-                Ok(Some(tombstone))
-            }
-            HistoryEntry::Restore { restored } => {
-                Ok(Some(self.api.restore_item(restored.id).await?))
-            }
-            HistoryEntry::Complete { id, .. } => Ok(Some(self.api.complete_item(*id).await?)),
-            HistoryEntry::Reopen { id, .. } => Ok(Some(self.api.reopen_item(*id).await?)),
-            HistoryEntry::Update { after, .. } => {
-                let patch = patch_from_item(after);
-                Ok(Some(self.api.patch_item(after.id, &patch, None).await?))
+            ItemAction::Edit {
+                id,
+                patch,
+                base_version,
+            } => Ok(Some(self.api.patch_item(id, &patch, base_version).await?)),
+            ItemAction::Move { id, target } => Ok(Some(self.api.move_item(id, &target).await?)),
+            ItemAction::Create { input } => {
+                let idem = uuid::Uuid::now_v7().to_string();
+                Ok(Some(self.api.create_item(&input, Some(&idem)).await?))
             }
         }
     }
@@ -512,6 +531,7 @@ impl AppState {
         *self.settings.lock().unwrap() = next.clone();
 
         if next.server_url != old.server_url {
+            self.sync.advance_session_epoch();
             let token = if next.server_url.is_empty() {
                 None
             } else {
@@ -577,19 +597,6 @@ impl AppState {
         if let Some(hook) = self.on_settings_changed.lock().unwrap().clone() {
             hook(settings);
         }
-    }
-}
-
-fn patch_from_item(item: &Item) -> PatchItem {
-    PatchItem {
-        kind: Some(item.kind),
-        title: Some(item.title.clone()),
-        notes: Some(item.notes.clone()),
-        status: Some(item.status),
-        schedule: Some(item.schedule.clone()),
-        reminders: None,
-        priority: Some(item.priority),
-        tags: Some(item.tags.clone()),
     }
 }
 
@@ -676,6 +683,17 @@ mod tests {
         }
         async fn logout(&self) -> Result<(), CoreError> {
             Ok(())
+        }
+        async fn get_settings(&self) -> Result<protocol::Settings, CoreError> {
+            Ok(protocol::Settings {
+                timezone: protocol::TzName::default(),
+                week_start: 1,
+                all_day_reminder_time: "09:00".into(),
+                default_reminders: protocol::DefaultReminders::default(),
+                quiet_hours: protocol::QuietHours::default(),
+                web_base_url: None,
+                updated_at: Timestamp::now(),
+            })
         }
         async fn register_desktop_channel(&self, _: &str) -> Result<Channel, CoreError> {
             unreachable!()

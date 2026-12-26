@@ -68,22 +68,20 @@ pub fn format_schedule_in(
                 )
             }
         }
-        Schedule::Datetime { at, tz } => {
-            let zone = tz.as_ref().unwrap_or(default_tz);
-            let date = at.to_civil_date(zone);
-            let hm = format_hm(*at, zone);
+        Schedule::Datetime { at, .. } => {
+            let date = at.to_civil_date(default_tz);
+            let hm = format_hm(*at, default_tz);
             if matches!(ctx, ScheduleFormatContext::GroupedDay(g) if g == date) {
                 hm
             } else {
                 format!("{} {}", format_relative_date(date, today), hm)
             }
         }
-        Schedule::TimeRange { start, end, tz } => {
-            let zone = tz.as_ref().unwrap_or(default_tz);
-            let start_date = start.to_civil_date(zone);
-            let end_date = end.to_civil_date(zone);
-            let s_hm = format_hm(*start, zone);
-            let e_hm = format_hm(*end, zone);
+        Schedule::TimeRange { start, end, .. } => {
+            let start_date = start.to_civil_date(default_tz);
+            let end_date = end.to_civil_date(default_tz);
+            let s_hm = format_hm(*start, default_tz);
+            let e_hm = format_hm(*end, default_tz);
             let omit_start_date =
                 matches!(ctx, ScheduleFormatContext::GroupedDay(g) if g == start_date);
             if start_date == end_date {
@@ -237,5 +235,14 @@ mod tests {
             format_trigger(&Trigger::Before { minutes: 0 }, today, &tz),
             "准时提醒"
         );
+
+        // Timed schedule projects into active business timezone, not item creation tz
+        let sh_item = Schedule::Datetime {
+            at: "2026-12-26T00:30:00+08:00".parse().unwrap(),
+            tz: Some(TzName::new("Asia/Shanghai").unwrap()),
+        };
+        let la_tz = TzName::new("America/Los_Angeles").unwrap();
+        let la_today = CivilDate::new(2026, 12, 25).unwrap();
+        assert_eq!(format_schedule(&sh_item, la_today, &la_tz), "今天 08:30");
     }
 }

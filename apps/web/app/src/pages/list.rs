@@ -29,41 +29,27 @@ pub fn ListPage(
     let all_items = Memo::new(move |_| store.items.get().into_values().collect::<Vec<Item>>());
 
     let today_items = Memo::new(move |_| {
-        today_active_items(
-            &all_items.get(),
-            store.today.get(),
-            Timestamp::now(),
-            &store.tz.get(),
-        )
+        let _ = store.now_tick.get();
+        let now = store.calendar.get_untracked().effective_now(Timestamp::now());
+        today_active_items(&all_items.get(), store.today.get(), now, &store.tz.get())
     });
 
     let tomorrow_items = Memo::new(move |_| {
-        tomorrow_active_items(
-            &all_items.get(),
-            store.today.get(),
-            Timestamp::now(),
-            &store.tz.get(),
-        )
+        let _ = store.now_tick.get();
+        let now = store.calendar.get_untracked().effective_now(Timestamp::now());
+        tomorrow_active_items(&all_items.get(), store.today.get(), now, &store.tz.get())
     });
 
     let done_count = Memo::new(move |_| {
-        done_items_desc(
-            &all_items.get(),
-            store.today.get(),
-            Timestamp::now(),
-            &store.tz.get(),
-        )
-        .len()
+        let _ = store.now_tick.get();
+        let now = store.calendar.get_untracked().effective_now(Timestamp::now());
+        done_items_desc(&all_items.get(), store.today.get(), now, &store.tz.get()).len()
     });
 
     let open_count = Memo::new(move |_| {
-        all_open_items(
-            &all_items.get(),
-            store.today.get(),
-            Timestamp::now(),
-            &store.tz.get(),
-        )
-        .len()
+        let _ = store.now_tick.get();
+        let now = store.calendar.get_untracked().effective_now(Timestamp::now());
+        all_open_items(&all_items.get(), store.today.get(), now, &store.tz.get()).len()
     });
 
     let trash_count = Memo::new(move |_| trash_items_desc(&all_items.get()).len());

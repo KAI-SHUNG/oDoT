@@ -1,7 +1,10 @@
 use crate::icons::IconPlus;
 use leptos::prelude::*;
-use protocol::{CivilDate, ItemKind, NewItem, Schedule, TzName};
-use quickadd::{MatchedSpan, QuickParseResult, SpanKind};
+use protocol::{CivilDate, NewItem, TzName};
+use quickadd::{
+    DefaultDatePolicy, MatchedSpan, QuickAddInput, QuickAddMode, QuickParseResult, SpanKind,
+    build_quick_add_item,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickAddSubmit {
@@ -11,30 +14,26 @@ pub struct QuickAddSubmit {
 }
 
 impl QuickAddSubmit {
-    /// Convert a quick-add submission into a `NewItem`, preserving raw text verbatim when
-    /// `parsed` is `None` (e.g. after pressing `Esc` to cancel parsing).
+    /// Convert a quick-add submission into a `NewItem` via `quickadd::build_quick_add_item`,
+    /// preserving raw text verbatim when `parsed` is `None` (e.g. after pressing `Esc`).
     pub fn into_new_item(self, default_date: Option<CivilDate>) -> Result<NewItem, &'static str> {
-        let trimmed = self.raw_text.trim();
-        if trimmed.is_empty() {
-            return Err("待办内容不能为空");
-        }
-        let mut item = match self.parsed {
-            Some(p) => p.into_new_item(),
-            None => NewItem {
-                kind: ItemKind::Todo,
-                title: trimmed.to_string(),
-                ..Default::default()
-            },
+        let today = default_date.unwrap_or_else(|| CivilDate::new(2026, 1, 1).unwrap());
+        let policy = match default_date {
+            Some(date) => DefaultDatePolicy::Date { date },
+            None => DefaultDatePolicy::None,
         };
-        if item.title.trim().is_empty() {
-            return Err("待办标题不能为空");
-        }
-        if let Some(date) = default_date
-            && item.schedule.is_none()
-        {
-            item.schedule = Some(Schedule::Date { date });
-        }
-        Ok(item)
+        let mode = match self.parsed {
+            Some(p) => QuickAddMode::Parsed(p),
+            None => QuickAddMode::Raw,
+        };
+        build_quick_add_item(
+            QuickAddInput {
+                raw_text: self.raw_text,
+                mode,
+            },
+            today,
+            policy,
+        )
     }
 }
 
@@ -217,7 +216,7 @@ mod tests {
         assert_eq!(parsed_item.title, "买牛奶");
         assert_eq!(
             parsed_item.schedule,
-            Some(Schedule::Date {
+            Some(protocol::Schedule::Date {
                 date: CivilDate::new(2026, 12, 13).unwrap()
             })
         );

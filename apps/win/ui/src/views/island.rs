@@ -11,6 +11,7 @@ use crate::island_dom::{
 use crate::island_drag::IslandDragController;
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
+use client_core::CalendarSnapshot;
 use protocol::{Item, ItemId, Timestamp, TzName};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -27,6 +28,7 @@ pub fn IslandView() -> impl IntoView {
     let (offset_x, set_offset_x) = signal(0i32);
     let drag = IslandDragController::new(offset_x, set_offset_x);
     let (clock, set_clock) = signal(current_local_hm());
+    let (now_tick, set_now_tick) = signal(0u64);
 
     let (focus_zone, set_focus_zone) = signal(FocusZone::Input);
     let (selected_idx, set_selected_idx) = signal(None::<usize>);
@@ -70,6 +72,11 @@ pub fn IslandView() -> impl IntoView {
             });
         });
         bridge::listen_event::<ConnStatus>("conn://status", move |st| set_conn.set(st));
+        bridge::listen_event::<CalendarSnapshot>("calendar://tick", move |cal| {
+            set_today.set(cal.today);
+            set_tz.set(cal.tz);
+            set_now_tick.update(|n| *n = n.wrapping_add(1));
+        });
         bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
             bridge::apply_theme_and_glass(&s);
             set_locked.set(s.island.position_locked);
@@ -95,10 +102,14 @@ pub fn IslandView() -> impl IntoView {
                 spawn_local(bridge::island_blur());
             }
         });
-        set_interval_ms(10_000, move || set_clock.set(current_local_hm()));
+        set_interval_ms(10_000, move || {
+            set_clock.set(current_local_hm());
+            set_now_tick.update(|n| *n = n.wrapping_add(1));
+        });
     });
 
     let vm = Memo::new(move |_| {
+        let _ = now_tick.get();
         let all: Vec<Item> = items_map.get().into_values().collect();
         IslandViewModel::from_items(&all, today.get(), Timestamp::now(), &tz.get())
     });
@@ -150,7 +161,7 @@ pub fn IslandView() -> impl IntoView {
         };
         ev.prevent_default();
         let ctx = IslandActionCtx {
-            draft, set_draft, set_focus_zone, selected_idx, set_selected_idx,
+            today, tz, draft, set_draft, set_focus_zone, selected_idx, set_selected_idx,
             editing_id, set_editing_id, edit_text, set_edit_text, on_toast,
         };
         dispatch_island_intent(intent, &flat, &ctx);

@@ -16,6 +16,9 @@ pub enum UiError {
     #[error("内容已在其他设备修改，请刷新后重试")]
     VersionMismatch(Box<Item>),
 
+    #[error("请求过于频繁，请 {0} 秒后再试")]
+    RateLimited(u64),
+
     #[error("网络连接失败：{0}")]
     Network(String),
 }

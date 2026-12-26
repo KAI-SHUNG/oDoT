@@ -30,9 +30,9 @@ function Get-NonTargetFiles {
         ForEach-Object FullName
 }
 
-# 1. apps/server must not reference web, win, crates/client, or crates/ui
+# 1. apps/server must not reference web, win, crates/client, crates/client-core, or crates/ui
 $serverTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\server") "Cargo.toml"
-Test-Forbidden "server" "apps/(web|win)|crates/(client|ui)|^\s*(client|ui)\s*=" $serverTomls
+Test-Forbidden "server" "apps/(web|win)|crates/(client|client-core|ui)|^\s*(client|client-core|ui)\s*=" $serverTomls
 
 # 2. apps/web must not reference apps/server or apps/win
 $webTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\web") "Cargo.toml"
@@ -47,7 +47,11 @@ $crateTomls = Get-NonTargetFiles (Join-Path $RootDir "crates") "Cargo.toml"
 Test-Forbidden "crates" "apps/(server|web|win)" $crateTomls
 Test-Forbidden "crates-lightweight" "\b(regex|tokio|sqlx)\b" @(
     (Join-Path $RootDir "crates\protocol\Cargo.toml"),
-    (Join-Path $RootDir "crates\quickadd\Cargo.toml")
+    (Join-Path $RootDir "crates\quickadd\Cargo.toml"),
+    (Join-Path $RootDir "crates\client-core\Cargo.toml")
+)
+Test-Forbidden "client-core-pure" "\b(leptos|tauri|web-sys|web_sys|reqwest|rusqlite|keyring|gloo-net|gloo_net)\b" @(
+    (Join-Path $RootDir "crates\client-core\Cargo.toml")
 )
 
 # 5. Architectural layer boundary checks
@@ -98,13 +102,13 @@ foreach ($sub in @("service", "scheduler", "notify")) {
 # 6. apps/win layer boundary checks
 $winUiToml = Join-Path $RootDir "apps\win\ui\Cargo.toml"
 if (Test-Path $winUiToml) {
-    Test-Forbidden "win-ui-deps" "crates/client|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($winUiToml)
+    Test-Forbidden "win-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($winUiToml)
 }
 
 $winPureFiles = @(
     (Join-Path $RootDir "apps\win\src-tauri\src\island\state_machine.rs"),
     (Join-Path $RootDir "apps\win\src-tauri\src\island\geometry.rs"),
-    (Join-Path $RootDir "apps\win\src-tauri\src\core\history.rs"),
+    (Join-Path $RootDir "crates\client-core\src\history.rs"),
     (Join-Path $RootDir "apps\win\ui\src\keymap.rs")
 )
 Test-Forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" $winPureFiles

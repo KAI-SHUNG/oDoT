@@ -2460,6 +2460,50 @@
           },
           {
             "type": "object",
+            "description": "Compatible SSE event for synthetic channel tests without an associated item.\nOlder clients safely ignore unknown event names rather than failing on `item_id: null`.",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "description": "Compatible SSE event for synthetic channel tests without an associated item.\nOlder clients safely ignore unknown event names rather than failing on `item_id: null`.",
+                "required": [
+                  "id",
+                  "title",
+                  "body",
+                  "fire_at",
+                  "level"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  },
+                  "fire_at": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/NotificationId"
+                  },
+                  "level": {
+                    "$ref": "#/components/schemas/NotificationLevel"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "test_notification"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "data",
               "event"

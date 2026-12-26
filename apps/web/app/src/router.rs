@@ -1,4 +1,4 @@
-use protocol::ItemId;
+use protocol::{DeepLinkRoute, ItemId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebRoute {
@@ -11,43 +11,33 @@ pub enum WebRoute {
     Settings,
 }
 
-/// Parse browser `location.pathname` into a typed route (supports Bark deep links `/item/:id`).
+/// Parse browser `location.pathname` into a typed route (delegating cross-channel deep links
+/// `/` and `/item/:id` to `protocol::DeepLinkRoute`).
 pub fn parse_route_path(pathname: &str) -> WebRoute {
-    let trimmed = pathname.trim_matches('/');
-    if trimmed.is_empty() {
-        return WebRoute::List;
+    if let Some(deep) = DeepLinkRoute::parse(pathname) {
+        return match deep {
+            DeepLinkRoute::Home => WebRoute::List,
+            DeepLinkRoute::Item { item_id } => WebRoute::EditItem(item_id),
+        };
     }
-    if trimmed == "all" {
-        return WebRoute::All;
+    match pathname.trim_matches('/') {
+        "all" => WebRoute::All,
+        "done" => WebRoute::Done,
+        "trash" => WebRoute::Trash,
+        "new" => WebRoute::NewItem,
+        "settings" => WebRoute::Settings,
+        _ => WebRoute::List,
     }
-    if trimmed == "done" {
-        return WebRoute::Done;
-    }
-    if trimmed == "trash" {
-        return WebRoute::Trash;
-    }
-    if trimmed == "new" {
-        return WebRoute::NewItem;
-    }
-    if trimmed == "settings" {
-        return WebRoute::Settings;
-    }
-    if let Some(raw_id) = trimmed.strip_prefix("item/")
-        && let Ok(id) = raw_id.trim_matches('/').parse::<ItemId>()
-    {
-        return WebRoute::EditItem(id);
-    }
-    WebRoute::List
 }
 
 pub fn route_to_path(route: &WebRoute) -> String {
     match route {
-        WebRoute::List => "/".to_string(),
+        WebRoute::List => DeepLinkRoute::Home.relative_path(),
         WebRoute::All => "/all".to_string(),
         WebRoute::Done => "/done".to_string(),
         WebRoute::Trash => "/trash".to_string(),
         WebRoute::NewItem => "/new".to_string(),
-        WebRoute::EditItem(id) => format!("/item/{id}"),
+        WebRoute::EditItem(id) => DeepLinkRoute::Item { item_id: *id }.relative_path(),
         WebRoute::Settings => "/settings".to_string(),
     }
 }

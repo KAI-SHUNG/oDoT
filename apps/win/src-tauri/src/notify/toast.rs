@@ -1,7 +1,7 @@
-use crate::core::sync::DesktopNotificationPayload;
 use crate::notify::{
     APP_USER_MODEL_ID, Notifier, ToastAction, build_toast_xml, parse_toast_activation_args,
 };
+use protocol::NotificationPayload;
 use tokio::sync::mpsc;
 
 /// Windows WinRT interactive Toast notifier (`ToastNotificationManager::CreateToastNotifierWithId`).
@@ -74,7 +74,7 @@ fn register_app_user_model_id() {}
 
 #[cfg(windows)]
 impl Notifier for WinToastNotifier {
-    fn show(&self, payload: &DesktopNotificationPayload, sound: bool) -> Result<(), String> {
+    fn show(&self, payload: &NotificationPayload, sound: bool) -> Result<(), String> {
         use windows::Data::Xml::Dom::XmlDocument;
         use windows::Foundation::TypedEventHandler;
         use windows::UI::Notifications::{
@@ -91,8 +91,9 @@ impl Notifier for WinToastNotifier {
             .map_err(|e| format!("CreateToastNotification failed: {e}"))?;
 
         let tx = self.action_tx.clone();
-        let fallback_item = payload.item_id;
-        let fallback_nid = payload.id;
+        let fallback_target = payload.target;
+        let fallback_nid = payload.notification_id;
+        let fallback_requires_ack = payload.requires_ack();
         let handler = TypedEventHandler::<ToastNotification, windows::core::IInspectable>::new(
             move |_sender, args| {
                 let parsed = args
@@ -101,8 +102,9 @@ impl Notifier for WinToastNotifier {
                     .and_then(|ev| ev.Arguments().ok())
                     .and_then(|s| parse_toast_activation_args(&s.to_string()))
                     .unwrap_or(ToastAction::Open {
-                        item_id: fallback_item,
+                        target: fallback_target,
                         notification_id: Some(fallback_nid),
+                        requires_ack: fallback_requires_ack,
                     });
                 let _ = tx.send(parsed);
                 Ok(())
@@ -123,7 +125,7 @@ impl Notifier for WinToastNotifier {
 
 #[cfg(not(windows))]
 impl Notifier for WinToastNotifier {
-    fn show(&self, _payload: &DesktopNotificationPayload, _sound: bool) -> Result<(), String> {
+    fn show(&self, _payload: &NotificationPayload, _sound: bool) -> Result<(), String> {
         Ok(())
     }
 }

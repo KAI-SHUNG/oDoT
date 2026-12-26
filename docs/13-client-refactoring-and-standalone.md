@@ -1,6 +1,6 @@
 # 13 · oDoT 跨端行为、通知与独立运行改造方案
 
-**2026-12-26 · 代码审查与实施建议 · 批次 1 & 2 已完成（`refactor` 分支），批次 3–6 待实施**
+**2026-12-26 · 代码审查与实施建议 · 批次 1–3 及批次 4（C3 / S2）已完成（`refactor` 分支），批次 4 其余项（R1–R3 / B3）与批次 5–6 待实施**
 
 基线为 `c2635e7`（PWA Web Push 提交），包含 iOS PWA 通知、迁移 0003 和 Service Worker。行号按当前文件从 1 开始，范围含首尾。所有源码链接相对于本文件，若行号移动，以旁边的符号名和行为为准。标注“新增”的路径是建议落点，尚无行号。
 
@@ -41,14 +41,14 @@
 | [crates/ui/src/components/item_row.rs:23-32](../crates/ui/src/components/item_row.rs#L23-L32)、[115-126](../crates/ui/src/components/item_row.rs#L115-L126)、[apps/win/ui/src/components/island_list.rs:37-49](../apps/win/ui/src/components/island_list.rs#L37-L49)、[crates/ui/src/components/subpage_header.rs:75-87](../crates/ui/src/components/subpage_header.rs#L75-L87) | 共用同一格式器，调用方传入场景。不在 Windows 端再写一套中文规则 | 主窗、回收站和灵动岛的省略规则有明确依据 |
 | [apps/win/ui/src/views/main/home.rs:75-111](../apps/win/ui/src/views/main/home.rs#L75-L111)、[apps/win/ui/src/views/island.rs:212-229](../apps/win/ui/src/views/island.rs#L212-L229)、[apps/web/app/src/pages/list.rs:84-137](../apps/web/app/src/pages/list.rs#L84-L137) | 三处源码已写入“今天／明天”标题。若标题本身看不见，检查实际构建版本、DOM 和 [assets/styles/components.css:258-287](../assets/styles/components.css#L258-L287) 的布局、主题与可见范围 | 复现时能区分缺少节点、标签被裁切、分组为空和分组日期错误。避免重复添加标题 |
 
-### C3 · 同一日期算法也会得到不同的“今天”
+### C3 · 同一日期算法也会得到不同的“今天” [DONE]
 
 1. **Windows 数据源。** [apps/win/src-tauri/src/core/store.rs:43-64](../apps/win/src-tauri/src/core/store.rs#L43-L64)、[79-85](../apps/win/src-tauri/src/core/store.rs#L79-L85)、[129-152](../apps/win/src-tauri/src/core/store.rs#L129-L152) 在本地系统时区生成日期。`set_tz` 在当前生产调用中未见接入。[apps/win/src-tauri/src/core/api.rs:15-51](../apps/win/src-tauri/src/core/api.rs#L15-L51) 缺少设置查询，[apps/win/src-tauri/src/core/sync.rs:228-230](../apps/win/src-tauri/src/core/sync.rs#L228-L230) 收到设置变化只同步事项。复用 [crates/client/src/settings.rs:10-18](../crates/client/src/settings.rs#L10-L18) 取设置，登录、恢复、设置变化时更新业务时区并广播。
 2. **Windows 跨日。** [apps/win/ui/src/views/main/mod.rs:40-46](../apps/win/ui/src/views/main/mod.rs#L40-L46)、[59-98](../apps/win/ui/src/views/main/mod.rs#L59-L98) 和 [apps/win/ui/src/views/island.rs:20-29](../apps/win/ui/src/views/island.rs#L20-L29)、[46-76](../apps/win/ui/src/views/island.rs#L46-L76)、[98-108](../apps/win/ui/src/views/island.rs#L98-L108) 主要在完整快照设置日期。灵动岛的时钟定时器只更新时分。日期变化时独立通知两个窗口，窗口恢复、机器唤醒、时区改变时立即校准，不依赖收到事项。
 3. **Web 跨日。** [apps/web/app/src/store.rs:107-123](../apps/web/app/src/store.rs#L107-L123) 设置更新只写时区，快照还原旧 `today`。[apps/web/app/src/sync.rs:95-115](../apps/web/app/src/sync.rs#L95-L115)、[196-225](../apps/web/app/src/sync.rs#L196-L225)、[320-326](../apps/web/app/src/sync.rs#L320-L326) 主要在同步后按服务端时间算日期。恢复缓存后即按当前时刻重算，前台恢复和时区变化不等待下一次成功同步。
 4. **共用语义。** [docs/03-data-model.md:137-147](../docs/03-data-model.md#L137-L147)、[crates/protocol/src/views.rs:7-21](../crates/protocol/src/views.rs#L7-L21)、[165-177](../crates/protocol/src/views.rs#L165-L177)、[crates/ui/src/format.rs:44-66](../crates/ui/src/format.rs#L44-L66) 需一起核对。带时刻的日程目前可优先使用事项自带时区，导致与按设置时区得出的 `today` 错位。纯日期保持日历日，时间点按当前业务时区投影后统一分组和显示，保留原时区作为编辑元数据。
 
-**新增** `crates/app-core/src/calendar.rs`。`CalendarContext` 接收可注入时刻、业务时区和周起始，派生今天、明天与下一次刷新时刻。远程模式优先使用服务端设置和校准时间，断网沿用最近可信设置并继续走时。本地模式使用本地库设置，初次默认系统时区。按该时区下一日边界安排刷新，勿固定加 24 小时。到点日程结束、逾期和应用恢复也要触发重新计算。
+**新增** `crates/client-core/src/calendar.rs`。`CalendarContext` 接收可注入时刻、业务时区和周起始，派生今天、明天与下一次刷新时刻。远程模式优先使用服务端设置和校准时间，断网沿用最近可信设置并继续走时。本地模式使用本地库设置，初次默认系统时区。按该时区下一日边界安排刷新，勿固定加 24 小时。到点日程结束、逾期和应用恢复也要触发重新计算。
 
 **预期与验收**　以同一 UTC 时刻、上海业务时区、另一台设为洛杉矶的电脑测试。午夜前后无网络、无新事项，两端列表和新建默认日都自动切换。跨午夜的已编辑草稿保留其实际选中日期，只刷新相对文字。补充夏令时切换和日期范围案例。
 
@@ -58,7 +58,7 @@
 
 现有链路已包括 Web Push 订阅、公钥接口、推送发送、失效停用和通知点击。以下从当前实现继续重构。`push.rs` 400 行、`web_push.rs` 344 行、`dispatcher.rs` 321 行，含文件内测试。拆分依据是副作用、错误恢复和协议变化的边界，行数用于定位。
 
-### N1 · 共用通知内容、目标和操作，保留通道差异
+### N1 · 共用通知内容、目标和操作，保留通道差异 [DONE]
 
 | 位置 | 修改点 | 预期效果 |
 | --- | --- | --- |
@@ -110,9 +110,9 @@
 | 桌面离线 | 等待重连或超时 | 不消耗发送次数。重连同一事项只补最近一条，已完成或删除的事项不弹 |
 | Web Push 订阅失效 | 本订阅不可继续使用 | 终止本次并停用对应通道，提示重新订阅。与事项同步的 410 分开处理 |
 
-### N4 · 点击、去重、退出与隐私
+### N4 · 点击、去重、退出与隐私 [DONE]
 
-- [apps/win/src-tauri/src/notify/mod.rs:8-24](../apps/win/src-tauri/src/notify/mod.rs#L8-L24)、[47-125](../apps/win/src-tauri/src/notify/mod.rs#L47-L125)、[apps/win/src-tauri/src/lib.rs:56-87](../apps/win/src-tauri/src/lib.rs#L56-L87)、[263-299](../apps/win/src-tauri/src/lib.rs#L263-L299)、[apps/win/src-tauri/src/core/sync.rs:174-227](../apps/win/src-tauri/src/core/sync.rs#L174-L227)。保留 Toast XML、激活参数与桌面离线去重。动作交给 `app-core/notification.rs` 转换，通知中的“完成”走与复选框相同的 `SetCompleted(true)`，稍后提醒携带通知 ID 和分钟数。展示、点击、忽略与事项修改成功分别记录。禁用展示、展示失败和用户主动忽略在本地日志中区分。
+- [apps/win/src-tauri/src/notify/mod.rs:8-24](../apps/win/src-tauri/src/notify/mod.rs#L8-L24)、[47-125](../apps/win/src-tauri/src/notify/mod.rs#L47-L125)、[apps/win/src-tauri/src/lib.rs:56-87](../apps/win/src-tauri/src/lib.rs#L56-L87)、[263-299](../apps/win/src-tauri/src/lib.rs#L263-L299)、[apps/win/src-tauri/src/core/sync.rs:174-227](../apps/win/src-tauri/src/core/sync.rs#L174-L227)。保留 Toast XML、激活参数与桌面离线去重。动作交给 `client-core/notification.rs` 转换，通知中的“完成”走与复选框相同的 `SetCompleted(true)`，稍后提醒携带通知 ID 和分钟数。展示、点击、忽略与事项修改成功分别记录。禁用展示、展示失败和用户主动忽略在本地日志中区分。
 - [apps/win/ui/src/views/main/mod.rs:113-119](../apps/win/ui/src/views/main/mod.rs#L113-L119)、[apps/web/app/src/app.rs:49-69](../apps/web/app/src/app.rs#L49-L69)、[201-232](../apps/web/app/src/app.rs#L201-L232)。Windows 只查内存，Web 缺项会拉取。共用“按目标库查缓存 → 缺项时按模式加载 → 打开或给出已删除、离线、需登录提示”的决策，禁止从另一个库误开。冷启动点击先保留目标，待窗口和数据就绪再消费一次。
 - [apps/server/src/service/auth.rs:163-171](../apps/server/src/service/auth.rs#L163-L171)、[apps/server/src/service/channels.rs:175-186](../apps/server/src/service/channels.rs#L175-L186)、[apps/web/app/src/services/auth.rs:17-55](../apps/web/app/src/services/auth.rs#L17-L55)。Windows 绑定会话，PWA 按 endpoint 注册，当前撤销会话仅停用桌面通道。**建议默认**公共设备禁止持久订阅，个人设备登出时提供“同时关闭本机通知”，默认勾选。若允许保留须明确说明仍可能看到内容。主动登出先尝试停用再清理会话，失败仍应退出且告知残留风险。远程撤销若要求同时停推，需要服务端保存订阅归属并处理续订，不能只靠页面回调。最终策略待产品确认。
 - [apps/server/src/store/notifications.rs:115-139](../apps/server/src/store/notifications.rs#L115-L139)、[169-217](../apps/server/src/store/notifications.rs#L169-L217)、[apps/win/src-tauri/src/core/cache.rs:48-66](../apps/win/src-tauri/src/core/cache.rs#L48-L66)、[apps/web/app/public/sw.js:57-73](../apps/web/app/public/sw.js#L57-L73)。区分单通知去重、同事项积压折叠和各设备独立投递。Web 的 `tag` 只用于展示归并，不能视作已提交业务操作。Windows 的已见记录建议按库隔离。保留同一事项后续合法提醒，禁止用永久的事项 ID 去重。
@@ -121,24 +121,24 @@
 <a id="boundary"></a>
 ## 3. 共享代码放在哪里
 
-建议先增加一个轻量的 `crates/app-core`。只让有两个实际使用方的行为进入共享层。服务端不依赖客户端应用状态，Windows UI 不直接访问网络或 SQLite。
+建议先增加一个轻量的 `crates/client-core`。只让有两个实际使用方的行为进入共享层。服务端不依赖客户端应用状态，Windows UI 不直接访问网络或 SQLite。
 
 | 归属 | 保留或新增 | 调用者及边界 |
 | --- | --- | --- |
 | `crates/protocol` | 现有 DTO、校验、日期类型、视图规则，增加跨端通知载荷和深链接 | 所有 Rust 端。SW 使用受同一组 JSON 样例验证的字段 |
-| `crates/app-core/src`（新增） | `action.rs`、`history.rs`、`mutation.rs`、`store.rs`、`sync.rs`、`calendar.rs`、`views.rs`、`notification.rs`，按下文逐个迁移 | Web 和 Windows 原生核心共用纯规则。依赖 protocol，不导入 DOM、Leptos、Tauri、HTTP 客户端或数据库 |
+| `crates/client-core/src`（新增） | `action.rs`、`history.rs`、`mutation.rs`、`store.rs`、`sync.rs`、`calendar.rs`、`views.rs`、`notification.rs`，按下文逐个迁移 | Web 和 Windows 原生核心共用纯规则。依赖 protocol，不导入 DOM、Leptos、Tauri、HTTP 客户端或数据库 |
 | `crates/quickadd` | 在现有解析器上增加 `submit.rs`，负责解析选择、标题校验和默认日期 | 两个输入界面和 Windows 核心复用。服务器继续复用解析器，保留 API 的 dry-run 语义 |
-| `crates/ui` | `shortcuts.rs`、表单状态、日期文案、通用按钮和列表呈现 | Web、主窗、灵动岛。允许依赖 app-core 的动作类型。焦点移动与窗口操作在各自宿主执行 |
+| `crates/ui` | `shortcuts.rs`、表单状态、日期文案、通用按钮和列表呈现 | Web、主窗、灵动岛。允许依赖 client-core 的动作类型。焦点移动与窗口操作在各自宿主执行 |
 | `crates/client` | URL 规范化、HTTP 请求、状态码与结构化错误 | Web HTTP 适配器和 Windows 原生核心。不维护撤销栈、不管理登录页面 |
 | `apps/win/ipc-types`（建议新增） | 仅供 native 和 WASM 的命令参数、返回和事件数据 | 无 Tauri、Win32 依赖，含 serde 类型。与跨应用 HTTP 协议分开演进 |
 | 各平台 | Web 保留 SW、权限、浏览器存储、手势。Windows 保留进程、窗口、Toast、系统热键。Server 保留事务、队列、密钥和外发 | 平台把输入交给共享规则，执行返回的动作，并报告结果 |
 
-**接线位置**　[crates/Cargo.toml:1-8](../crates/Cargo.toml#L1-L8) 增加 workspace 成员。[apps/web/app/Cargo.toml:8-13](../apps/web/app/Cargo.toml#L8-L13)、[apps/win/src-tauri/Cargo.toml:23-31](../apps/win/src-tauri/Cargo.toml#L23-L31) 引入应用核心。[apps/win/Cargo.toml:1-8](../apps/win/Cargo.toml#L1-L8)、[apps/win/ui/Cargo.toml:16-24](../apps/win/ui/Cargo.toml#L16-L24) 接入共享 IPC 类型。直接使用动作类型的包声明直接依赖。保留独立锁文件和单向依赖。调整 [scripts/check-decoupling.ps1:34-52](../scripts/check-decoupling.ps1#L34-L52)、[98-111](../scripts/check-decoupling.ps1#L98-L111) 和 [scripts/check-decoupling.sh:89-100](../scripts/check-decoupling.sh#L89-L100)，更新迁走的历史栈路径并检查 app-core 不反向引用宿主。正式落地前同步架构文档、共享 crate 清单及仓库守则，避免旧脚本继续检查空路径。
+**接线位置**　[crates/Cargo.toml:1-8](../crates/Cargo.toml#L1-L8) 增加 workspace 成员。[apps/web/app/Cargo.toml:8-13](../apps/web/app/Cargo.toml#L8-L13)、[apps/win/src-tauri/Cargo.toml:23-31](../apps/win/src-tauri/Cargo.toml#L23-L31) 引入应用核心。[apps/win/Cargo.toml:1-8](../apps/win/Cargo.toml#L1-L8)、[apps/win/ui/Cargo.toml:16-24](../apps/win/ui/Cargo.toml#L16-L24) 接入共享 IPC 类型。直接使用动作类型的包声明直接依赖。保留独立锁文件和单向依赖。调整 [scripts/check-decoupling.ps1:34-52](../scripts/check-decoupling.ps1#L34-L52)、[98-111](../scripts/check-decoupling.ps1#L98-L111) 和 [scripts/check-decoupling.sh:89-100](../scripts/check-decoupling.sh#L89-L100)，更新迁走的历史栈路径并检查 client-core 不反向引用宿主。正式落地前同步架构文档、共享 crate 清单及仓库守则，避免旧脚本继续检查空路径。
 
 <a id="actions"></a>
 ## 4. 一种事项行为只有一套业务含义
 
-### A1 · 从输入到提交
+### A1 · 从输入到提交 [DONE]
 
 现有入口为 [apps/web/app/src/app.rs:86-130](../apps/web/app/src/app.rs#L86-L130)、[apps/win/ui/src/main_actions.rs:18-99](../apps/win/ui/src/main_actions.rs#L18-L99)、[apps/win/ui/src/island_actions.rs:22-143](../apps/win/ui/src/island_actions.rs#L22-L143)、[apps/win/ui/src/components/island_list.rs:65-79](../apps/win/ui/src/components/island_list.rs#L65-L79) 以及 [apps/win/src-tauri/src/lib.rs:263-299](../apps/win/src-tauri/src/lib.rs#L263-L299)。按钮、键盘和通知各自判定要调用的操作，失败提示与版本约束并不相同。
 
@@ -154,7 +154,7 @@
 
 **执行约定**　输入确定目标 → 读取旧值并检查版本 → 生成修改计划和可选乐观展示 → 由当前模式的执行器提交 → 成功后更新已确认状态和历史 → 通知视图。失败只撤回属于这次操作的乐观修改，保留期间收到的更新。重复请求重用同一操作标识。网络超时而结果未知时先核实，不直接反向修改。Web 由服务持有核心，Windows 由原生进程持有一份，两个窗口仅发送意图。
 
-### A2 · 统一历史记录，先修复重做丢失（Web 重做回滚：[DONE]）
+### A2 · 统一历史记录，先修复重做丢失 [DONE]
 
 - [apps/web/app/src/history.rs:5-42](../apps/web/app/src/history.rs#L5-L42)、[44-94](../apps/web/app/src/history.rs#L44-L94)、[apps/web/app/src/services/items.rs:75-125](../apps/web/app/src/services/items.rs#L75-L125)、[127-191](../apps/web/app/src/services/items.rs#L127-L191)、[214-222](../apps/web/app/src/services/items.rs#L214-L222)。Web 目前记录删除、完成切换和编辑。重做删除在第 160 行弹栈，第 167 行 `await?` 直接返回，绕过第 187 行失败回滚。先补“第一次失败、第二次成功”的回归测试。
 - [apps/win/src-tauri/src/core/history.rs:5-43](../apps/win/src-tauri/src/core/history.rs#L5-L43)、[45-114](../apps/win/src-tauri/src/core/history.rs#L45-L114)、[apps/win/src-tauri/src/state.rs:305-375](../apps/win/src-tauri/src/state.rs#L305-L375)、[377-486](../apps/win/src-tauri/src/state.rs#L377-L486)、[583-594](../apps/win/src-tauri/src/state.rs#L583-L594)。Windows 还支持新增和还原。编辑逆操作不恢复提醒，却写入状态且传空版本。Web 快照包含提醒但不含状态。对照 [crates/ui/src/forms.rs:221-246](../crates/ui/src/forms.rs#L221-L246)，共享表单允许修改提醒。仅保留一份字段差异生成器。
@@ -171,7 +171,7 @@
 **预期与验收**　每个库各有一个最多 50 步的实例，Windows 两窗共享，跨设备不自动复制历史。先预览栈顶，成功才移动，失败仍能重试。仅成功的新变更清空 redo。触及同一字段的远程变化需提示冲突，不能只拿最新版本号强写旧快照。跨入口测试主窗新增、灵动岛完成、主窗撤销、重做、改提醒再撤销、网络失败与双击。
 
 
-### A3 · 键盘语义
+### A3 · 键盘语义 [DONE]
 
 以 [apps/win/ui/src/keymap.rs:12-55](../apps/win/ui/src/keymap.rs#L12-L55)、[65-183](../apps/win/ui/src/keymap.rs#L65-L183)、[189-250](../apps/win/ui/src/keymap.rs#L189-L250) 的纯函数与测试为起点。[apps/win/ui/src/island_dom.rs:4-32](../apps/win/ui/src/island_dom.rs#L4-L32)、[apps/win/ui/src/views/island.rs:131-151](../apps/win/ui/src/views/island.rs#L131-L151) 已转换组合键并保护输入法，[apps/win/ui/src/views/main/mod.rs:132-151](../apps/win/ui/src/views/main/mod.rs#L132-L151) 又直接识别 Ctrl 组合键，可能截走输入框的文本撤销。Web 有 [apps/web/app/src/app.rs:108-137](../apps/web/app/src/app.rs#L108-L137)、[240-248](../apps/web/app/src/app.rs#L240-L248) 的按钮，当前未找到 [docs/05-web.md:158-169](../docs/05-web.md#L158-L169) 所列完整键盘绑定。
 
@@ -187,7 +187,7 @@
 
 系统级全局热键继续由 [apps/win/src-tauri/src/hotkeys.rs:27-147](../apps/win/src-tauri/src/hotkeys.rs#L27-L147)、[151-258](../apps/win/src-tauri/src/hotkeys.rs#L151-L258) 管理。[apps/win/ui/src/hotkey_capture.rs:47-101](../apps/win/ui/src/hotkey_capture.rs#L47-L101) 能录入 Delete、方向键等原生解析器尚不接受的键。共用 Windows 键名白名单，或让录制器直接按原生支持结果反馈。测试录制、保存、重启回读、冲突回滚和 IME 组字时的 Enter、Esc、Space。
 
-### A4 · 快速添加与表单（取消解析与原文提交：[DONE]）
+### A4 · 快速添加与表单 [DONE]
 
 | 入口 | 修改与验收 |
 | --- | --- |
@@ -203,17 +203,17 @@
 
 [apps/web/app/src/store.rs:54-63](../apps/web/app/src/store.rs#L54-L63)、[97-105](../apps/web/app/src/store.rs#L97-L105)、[112-140](../apps/web/app/src/store.rs#L112-L140) 与 [apps/win/src-tauri/src/core/store.rs:95-127](../apps/win/src-tauri/src/core/store.rs#L95-L127) 都把收到的单条事项 `rev` 写入全局同步进度。[apps/server/src/store/items.rs:642-670](../apps/server/src/store/items.rs#L642-L670) 按 `rev > since` 查找。因此本机同步到 100，其他设备改 A 得 101，本机先拿到 B 的 102，再从 102 同步，A 可能一直缺失。
 
-- **新增** `app-core/store.rs` 保存每个库的事项集合、已确认事项版本和单独的 `sync_cursor`。单项响应、深链接补载、乐观更新都不能抬高游标。合并旧页时不得用旧事项覆盖更高版本，仍按整页推进进度。
+- **新增** `client-core/store.rs` 保存每个库的事项集合、已确认事项版本和单独的 `sync_cursor`。单项响应、深链接补载、乐观更新都不能抬高游标。合并旧页时不得用旧事项覆盖更高版本，仍按整页推进进度。
 - **快照必须自洽。** Web `take(500)` 只写部分事项，却保存完整 rev。允许将其作为启动预览，显式标为不完整并从 0 重建。完整快照与游标一起提交，失败保留前一个一致版本。旧无完整标记的截断快照保守重拉。Windows 也应对已有可疑游标提供一次完整重建路径。
 - **服务端读取同一快照。** 当前先读取行和关联数据，再从池中读取 `current_rev`。并发提交可能让返回游标超过本页覆盖范围。在一致读事务中确定上界、读取事项和关联数据，或实现等价的有界分页。用两连接交错提交测试新增行不被跳过。核对永久删除墓碑的实际传输能力，不能仅凭数据库有表认定客户端已经能消费删除事件。
 
 **验收**　测 0、500、501、跨三页、重启、乱序回包和 100→102 插入 101。完整拉取后每个 ID 和版本与服务端一致，局部预览不能变成完整库。
 
-### S2 · 同步恢复、冲突和会话隔离
+### S2 · 同步恢复、冲突和会话隔离 [DONE]
 
 | 位置 | 改造及预期效果 |
 | --- | --- |
-| [apps/web/app/src/sync.rs:93-175](../apps/web/app/src/sync.rs#L93-L175)、[269-341](../apps/web/app/src/sync.rs#L269-L341)、[373-406](../apps/web/app/src/sync.rs#L373-L406)、[apps/win/src-tauri/src/core/sync.rs:98-148](../apps/win/src-tauri/src/core/sync.rs#L98-L148)、[152-173](../apps/win/src-tauri/src/core/sync.rs#L152-L173) | 新增 `app-core/sync.rs`，两端共用分页决策、无进展检测、单次全量重置、并发触发合并。页数到上限仍有数据时显式继续或显示未完成。删掉第 108、120 行未读取的 `any_changes` 复制 |
+| [apps/web/app/src/sync.rs:93-175](../apps/web/app/src/sync.rs#L93-L175)、[269-341](../apps/web/app/src/sync.rs#L269-L341)、[373-406](../apps/web/app/src/sync.rs#L373-L406)、[apps/win/src-tauri/src/core/sync.rs:98-148](../apps/win/src-tauri/src/core/sync.rs#L98-L148)、[152-173](../apps/win/src-tauri/src/core/sync.rs#L152-L173) | 新增 `client-core/sync.rs`，两端共用分页决策、无进展检测、单次全量重置、并发触发合并。页数到上限仍有数据时显式继续或显示未完成。删掉第 108、120 行未读取的 `any_changes` 复制 |
 | [crates/client/src/lib.rs:122-163](../crates/client/src/lib.rs#L122-L163)、[apps/web/app/src/backend.rs:40-51](../apps/web/app/src/backend.rs#L40-L51)、[160-169](../apps/web/app/src/backend.rs#L160-L169)、[apps/win/src-tauri/src/core/error.rs:31-41](../apps/win/src-tauri/src/core/error.rs#L31-L41)、[53-78](../apps/win/src-tauri/src/core/error.rs#L53-L78)、[apps/win/ui/src/bridge.rs:134-147](../apps/win/ui/src/bridge.rs#L134-L147) | client 保留 401、404、410、412、429 和网络错误的结构化信息。Win 当前把 API 错误压成文本，IPC 又丢失冲突对象。同步遇 `ResyncRequired` 时两端都可恢复，编辑冲突保留服务端当前项，限流按建议时间重试 |
 | [apps/web/app/src/sync.rs:57-91](../apps/web/app/src/sync.rs#L57-L91)、[196-223](../apps/web/app/src/sync.rs#L196-L223)、[apps/win/src-tauri/src/core/sse.rs:101-163](../apps/win/src-tauri/src/core/sse.rs#L101-L163)、[apps/win/src-tauri/src/state.rs:209-242](../apps/win/src-tauri/src/state.rs#L209-L242)、[514-528](../apps/win/src-tauri/src/state.rs#L514-L528) | 浏览器继续管理 EventSource、可见性和在线事件，Windows 保留原生连接。每个异步结果带库和会话世代，写回前核对。退出、换服、重新登录后，旧请求不得写入新库 |
 | [apps/web/app/src/services/items.rs:193-221](../apps/web/app/src/services/items.rs#L193-L221)、[apps/win/src-tauri/src/state.rs:305-358](../apps/win/src-tauri/src/state.rs#L305-L358)、[crates/client/src/items.rs:97-136](../crates/client/src/items.rs#L97-L136) | 将乐观预览和失败恢复放进 `mutation.rs`。Windows 删除前先取得需要的旧值，避免远端成功后才因本地缺项报错。无版本保护的操作先核对状态，若要求原子冲突保护需同步扩展服务端契约 |
@@ -277,7 +277,7 @@
 | [apps/web/app/src/app.rs:35-84](../apps/web/app/src/app.rs#L35-L84)、[86-137](../apps/web/app/src/app.rs#L86-L137)、[139-251](../apps/web/app/src/app.rs#L139-L251) | 将深链加载、页面导航、动作提交与忙状态拆开。异步动作保留在跨页存活的作用域内。切页不丢请求，错误可见 |
 | [apps/web/app/src/app.rs:270-278](../apps/web/app/src/app.rs#L270-L278)、[280-344](../apps/web/app/src/app.rs#L280-L344)、[346-374](../apps/web/app/src/app.rs#L346-L374)、[apps/web/app/src/services/auth.rs:50-55](../apps/web/app/src/services/auth.rs#L50-L55) | 会话过期与主动退出复用清理流程。先捕获远程操作需要的上下文，按 N4 处理订阅。凭据只清一次，每个会话复用一套服务 |
 | [crates/ui/src/backend.rs:23-36](../crates/ui/src/backend.rs#L23-L36)、[apps/web/app/src/services/items.rs:9-66](../apps/web/app/src/services/items.rs#L9-L66)、[apps/web/app/src/backend.rs:55-106](../apps/web/app/src/backend.rs#L55-L106)、[apps/win/ui/src/backend.rs:6-53](../apps/win/ui/src/backend.rs#L6-L53) | Web 重写七个方法转发给带 Clone 约束的 Backend。收敛成可动态分发的窄能力，Clone 放到持有者，逐步统一 UI 入口。保留平台实际不同的 HTTP 与 IPC 适配 |
-| [apps/web/app/src/pages/list.rs:28-68](../apps/web/app/src/pages/list.rs#L28-L68)、[84-143](../apps/web/app/src/pages/list.rs#L84-L143)、[apps/win/ui/src/views/main/home.rs:34-46](../apps/win/ui/src/views/main/home.rs#L34-L46)、[75-118](../apps/win/ui/src/views/main/home.rs#L75-L118)、[crates/protocol/src/views.rs:209-362](../crates/protocol/src/views.rs#L209-L362) | 已共享筛选，仍重复组装首页。`app-core/views.rs` 共用同一时刻的首页数据，只对显示列表排序。完成、全部和回收站计数不再分别克隆排序整表 |
+| [apps/web/app/src/pages/list.rs:28-68](../apps/web/app/src/pages/list.rs#L28-L68)、[84-143](../apps/web/app/src/pages/list.rs#L84-L143)、[apps/win/ui/src/views/main/home.rs:34-46](../apps/win/ui/src/views/main/home.rs#L34-L46)、[75-118](../apps/win/ui/src/views/main/home.rs#L75-L118)、[crates/protocol/src/views.rs:209-362](../crates/protocol/src/views.rs#L209-L362) | 已共享筛选，仍重复组装首页。`client-core/views.rs` 共用同一时刻的首页数据，只对显示列表排序。完成、全部和回收站计数不再分别克隆排序整表 |
 | [apps/web/app/src/components/item_list.rs:9-47](../apps/web/app/src/components/item_list.rs#L9-L47)、[apps/win/ui/src/components/main_item_list.rs:7-55](../apps/win/ui/src/components/main_item_list.rs#L7-L55)、[apps/web/app/src/pages/all.rs:9-40](../apps/web/app/src/pages/all.rs#L9-L40)、[apps/web/app/src/pages/done.rs:9-41](../apps/web/app/src/pages/done.rs#L9-L41)、[apps/win/ui/src/views/main/collection.rs:16-84](../apps/win/ui/src/views/main/collection.rs#L16-L84) | 提取相同的列表和集合呈现，保留 Web 左滑与 Windows 悬停删除。保留已结束日程、跨日事项与回收站的现有分组含义 |
 | [apps/web/app/src/components/nav_shell.rs:25-45](../apps/web/app/src/components/nav_shell.rs#L25-L45)、[apps/win/ui/src/views/main/home.rs:121-148](../apps/win/ui/src/views/main/home.rs#L121-L148) | 共享撤销按钮的可用状态、等待反馈和快捷键提示，保留浮动条与底栏布局差异 |
 
@@ -298,13 +298,13 @@
 | 到期处理 | 服务端认领和多通道投递 | 保持远端调度归属，避免同一提醒本地再发一遍 | Windows 本机运行时调度，PWA 前台检查与恢复补看 |
 | 重新联网 | 正常同步 | 先校验原库身份，再补拉与重放 | 无自动上传、合并或注册推送的行为 |
 
-**运行入口**　[apps/web/app/src/app.rs:254-278](../apps/web/app/src/app.rs#L254-L278)、[280-326](../apps/web/app/src/app.rs#L280-L326)、[346-374](../apps/web/app/src/app.rs#L346-L374)、[apps/web/app/src/config.rs:14-34](../apps/web/app/src/config.rs#L14-L34)、[apps/win/src-tauri/src/state.rs:136-162](../apps/win/src-tauri/src/state.rs#L136-L162)、[apps/win/src-tauri/src/lib.rs:161-180](../apps/win/src-tauri/src/lib.rs#L161-L180)、[203-224](../apps/win/src-tauri/src/lib.rs#L203-L224)、[apps/win/ui/src/views/main/mod.rs:150-176](../apps/win/ui/src/views/main/mod.rs#L150-L176)。目前 Web 依赖配置和凭据，Windows 主窗以登录状态分流。新建 `app-core/src/workspace.rs`，由持久的 `LibraryId` 选择 `Local` 或 `Remote`。把当前模式、联网状态、远程登录状态和本地库是否就绪分开。服务端不可达不能自动创建空库或切换数据源。
+**运行入口**　[apps/web/app/src/app.rs:254-278](../apps/web/app/src/app.rs#L254-L278)、[280-326](../apps/web/app/src/app.rs#L280-L326)、[346-374](../apps/web/app/src/app.rs#L346-L374)、[apps/web/app/src/config.rs:14-34](../apps/web/app/src/config.rs#L14-L34)、[apps/win/src-tauri/src/state.rs:136-162](../apps/win/src-tauri/src/state.rs#L136-L162)、[apps/win/src-tauri/src/lib.rs:161-180](../apps/win/src-tauri/src/lib.rs#L161-L180)、[203-224](../apps/win/src-tauri/src/lib.rs#L203-L224)、[apps/win/ui/src/views/main/mod.rs:150-176](../apps/win/ui/src/views/main/mod.rs#L150-L176)。目前 Web 依赖配置和凭据，Windows 主窗以登录状态分流。新建 `client-core/src/workspace.rs`，由持久的 `LibraryId` 选择 `Local` 或 `Remote`。把当前模式、联网状态、远程登录状态和本地库是否就绪分开。服务端不可达不能自动创建空库或切换数据源。
 
 **效果**　首屏可选“仅在本机使用／连接服务器”。选择本地后不创建远端 token、不注册桌面通道、不请求票据、不轮询 API。可在设置中显式创建另一库或切回原库。Web 需要先装载过静态应用或从本地站点提供构建产物，首次从未访问的网站不能凭空离线启动。
 
 ### L2 · 将数据写入与网络传输分开
 
-建议由 `app-core` 返回确定的操作计划，平台执行器承担读写。远程执行器继续调用 `client`，本地执行器实现相同事项语义。不要把令牌、登录、托盘、通知通道、热键等都强塞进本地事项仓库。平台异步能力可以不同，纯规则通过同一组输入输出测试。
+建议由 `client-core` 返回确定的操作计划，平台执行器承担读写。远程执行器继续调用 `client`，本地执行器实现相同事项语义。不要把令牌、登录、托盘、通知通道、热键等都强塞进本地事项仓库。平台异步能力可以不同，纯规则通过同一组输入输出测试。
 
 | 文件入口 | 准备工作 | 可验证结果 |
 | --- | --- | --- |
@@ -312,7 +312,7 @@
 | [apps/web/app/src/storage.rs:7-38](../apps/web/app/src/storage.rs#L7-L38)、[apps/web/app/src/store.rs:45-62](../apps/web/app/src/store.rs#L45-L62)、[112-149](../apps/web/app/src/store.rs#L112-L149)、[apps/web/app/src/auth.rs:16-40](../apps/web/app/src/auth.rs#L16-L40) | 新增 `apps/web/app/src/local_store.rs`，用 [IndexedDB 事务](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) 持久化结构化数据。localStorage 只存轻量偏好和兼容快照。显式处理升级、空间不足、多个标签页的并发写入及变更通知 | 关闭 PWA 后重新打开可编辑完整数据，501 条以上仍完整。公共设备禁用持久缓存的现有约束继续生效 |
 | [apps/web/app/public/sw.js:1-44](../apps/web/app/public/sw.js#L1-L44)、[apps/web/app/index.html:17-29](../apps/web/app/index.html#L17-L29)、[apps/web/host/src/lib.rs:93-116](../apps/web/host/src/lib.rs#L93-L116) | 现有安装列表仅含首页、清单和两个图标，其他资源靠运行时缓存。构建时生成带版本的 JS、WASM、CSS 和图标清单，全部就绪才切换，保留旧版本到在用页面可切换。只清理本应用旧缓存。API 和凭据不进入静态缓存 | 首次联网完成安装、关掉页面并断网，从图标和深链均能启动。资源下载中断后仍能使用上版 |
 | [crates/protocol/src/ids.rs:14-27](../crates/protocol/src/ids.rs#L14-L27)、[crates/protocol/src/item.rs:60-99](../crates/protocol/src/item.rs#L60-L99)、[113-137](../crates/protocol/src/item.rs#L113-L137)、[apps/server/src/service/items.rs:390-415](../apps/server/src/service/items.rs#L390-L415) | 每个库拥有独立身份、迁移版本和设置。本地生成稳定事项 ID，核对 WASM 随机源。当前服务端在创建时生成 ID，未来导入或同步需持久化本地到服务器 ID 映射，或另行扩展幂等创建协议 | 字段、提醒、历史和深链引用不会因导入重试指向别的记录，不把本地修订号当作远端 rev |
-| [apps/server/src/domain/reminder.rs:6-48](../apps/server/src/domain/reminder.rs#L6-L48)、[apps/server/src/domain/quiet_hours.rs:7-56](../apps/server/src/domain/quiet_hours.rs#L7-L56)、[apps/server/src/domain/notification_text.rs:4-97](../apps/server/src/domain/notification_text.rs#L4-L97)、[apps/server/src/service/reminders.rs:46-126](../apps/server/src/service/reminders.rs#L46-L126) | 当本地库需要提醒计算时，将纯触发时间、默认提醒和静默时段规则迁入双方均可依赖的纯模块，优先评估 `crates/protocol/src/reminder_rules.rs`。调度循环、数据库与通道留在各端，服务端不反向依赖 app-core | 同样的日期、时区、提前时间和静默设置算出同一触发时刻。两端都能验证取消、完成、稍后及过期 |
+| [apps/server/src/domain/reminder.rs:6-48](../apps/server/src/domain/reminder.rs#L6-L48)、[apps/server/src/domain/quiet_hours.rs:7-56](../apps/server/src/domain/quiet_hours.rs#L7-L56)、[apps/server/src/domain/notification_text.rs:4-97](../apps/server/src/domain/notification_text.rs#L4-L97)、[apps/server/src/service/reminders.rs:46-126](../apps/server/src/service/reminders.rs#L46-L126) | 当本地库需要提醒计算时，将纯触发时间、默认提醒和静默时段规则迁入双方均可依赖的纯模块，优先评估 `crates/protocol/src/reminder_rules.rs`。调度循环、数据库与通道留在各端，服务端不反向依赖 client-core | 同样的日期、时区、提前时间和静默设置算出同一触发时刻。两端都能验证取消、完成、稍后及过期 |
 
 **数据保护**　远程镜像、纯本地库和待提交操作分别命名，使用持久库标识隔离。删除本地库需单独确认。旧的截断或未校验快照只允许预览或显式导入，不能静默升级为完整库。先实现带版本的 JSON 导出、校验、预览和事务导入，包含数据、标签、排序、设置、提醒和删除状态，排除令牌、订阅、密钥及投递凭据。升级前保留可恢复副本，导入失败不影响原库。Web 提示存储配额、备份和清站点数据的影响。按能力申请持久存储，仍需导出备份，参见 [WebKit 存储策略](https://webkit.org/blog/14403/updates-to-storage-policy/)。
 
@@ -324,7 +324,7 @@
 
 ### L4 · 以后再加远程库的离线写入
 
-落点为新增 `crates/app-core/src/outbox.rs` 和两端持久库适配。现有创建幂等检查见 [apps/server/src/service/items.rs:130-167](../apps/server/src/service/items.rs#L130-L167)、[apps/server/src/store/idempotency.rs:21-73](../apps/server/src/store/idempotency.rs#L21-L73)。当前按 session 和 key 查重，事项写入与保存幂等结果分离，不能直接保证跨登录、跨重启的任意操作只执行一次。
+落点为新增 `crates/client-core/src/outbox.rs` 和两端持久库适配。现有创建幂等检查见 [apps/server/src/service/items.rs:130-167](../apps/server/src/service/items.rs#L130-L167)、[apps/server/src/store/idempotency.rs:21-73](../apps/server/src/store/idempotency.rs#L21-L73)。当前按 session 和 key 查重，事项写入与保存幂等结果分离，不能直接保证跨登录、跨重启的任意操作只执行一次。
 
 1. 在同一事务中保存本地变更和待提交记录，包含库标识、稳定操作 ID、动作、基线版本、顺序、依赖、失败原因。UI 区分已保存、待同步、冲突和失败。
 2. 恢复连接时先验证库与身份，补拉确认数据，按依赖顺序重放。新增确认后再发送引用它的编辑或提醒。请求超时先核对，再用原操作 ID 重试。服务端需要操作级幂等和同事务的结果记录，不能假设现有接口已经支持。
@@ -341,8 +341,8 @@
 | --- | --- | --- |
 | 1 · 可单独修复 **[DONE]** | C1、C2、A2 的重做回滚、A4 取消解析、N2 关闭反馈 | 先在现有位置补回归测试。用户立即看到正确日期、原文、失败提示和可重试历史 |
 | 2 · 数据正确性 **[DONE]** | S1、B1、B2、N3 条件写回，可并行拆分 | 501 条完整、事务内连续修改不丢字段、重开恢复提醒、ACK 不被覆盖 |
-| 3 · 统一协议和行为 | N1、N4、A1、A2，随后 A3、A4 | 旧 SSE 和 SW 兼容，跨窗口历史只执行一次。协议变更先于调用方 |
-| 4 · 状态与结构整理 | C3、S2、R1–R3、B3，承接前三批 | 一处管理会话和日期。行为测试可脱离 GUI 跑。单次增量不触发全量读取 |
+| 3 · 统一协议和行为 **[DONE]** | N1、N4、A1、A2，随后 A3、A4 | 旧 SSE 和 SW 兼容，跨窗口历史只执行一次。协议变更先于调用方 |
+| 4 · 状态与结构整理（C3 / S2 **[DONE]**） | C3、S2、R1–R3、B3，承接前三批 | 一处管理会话和日期。行为测试可脱离 GUI 跑。单次增量不触发全量读取 |
 | 5 · 单机可用 | L1、L2 先做操作和持久化，再接 L3 | 无远程配置，断网启动、编辑、重启、备份恢复、提醒能力提示全部通过 |
 | 6 · 可选双向同步 | 仅在明确需要后实施 L4 | 幂等、冲突、设备切换、崩溃重放和调度交接全部通过再启用 |
 
@@ -351,7 +351,7 @@
 | 入口 | 新增或补充的断言 |
 | --- | --- |
 | [crates/ui/src/format.rs:91-118](../crates/ui/src/format.rs#L91-L118)、[crates/ui/src/components/inline_calendar.rs:137-166](../crates/ui/src/components/inline_calendar.rs#L137-L166)、[crates/protocol/src/views.rs:392-430](../crates/protocol/src/views.rs#L392-L430)、[620-686](../crates/protocol/src/views.rs#L620-L686) | 今天同时选中，跨月跨年、闰日、周起始、同月范围、跨日时段、时区切换。共享格式器测试和界面测试分别覆盖 |
-| 新增 `crates/app-core/tests/actions.rs`、`calendar.rs`、`sync.rs`，迁移 [apps/web/app/src/history.rs:96-136](../apps/web/app/src/history.rs#L96-L136)、[apps/win/src-tauri/src/core/history.rs:116-171](../apps/win/src-tauri/src/core/history.rs#L116-L171) 的用例 | 一套向量验证两端一致的逆操作、失败保栈、冲突、日期跨界、旧响应和部分缓存。平台测试验证接线而非再复制一套业务规则 |
+| 新增 `crates/client-core/tests/actions.rs`、`calendar.rs`、`sync.rs`，迁移 [apps/web/app/src/history.rs:96-136](../apps/web/app/src/history.rs#L96-L136)、[apps/win/src-tauri/src/core/history.rs:116-171](../apps/win/src-tauri/src/core/history.rs#L116-L171) 的用例 | 一套向量验证两端一致的逆操作、失败保栈、冲突、日期跨界、旧响应和部分缓存。平台测试验证接线而非再复制一套业务规则 |
 | [apps/server/tests/api_integration.rs:353-483](../apps/server/tests/api_integration.rs#L353-L483)、[637-732](../apps/server/tests/api_integration.rs#L637-L732)、[790-913](../apps/server/tests/api_integration.rs#L790-L913)、[1001-1078](../apps/server/tests/api_integration.rs#L1001-L1078) | 扩展原子批量与提醒恢复、桌面上线补发、延迟 ACK、已关闭事项、最后一次重试、静默期和过期竞态 |
 | [apps/server/tests/api_integration.rs:1079-1208](../apps/server/tests/api_integration.rs#L1079-L1208)、[1209-1268](../apps/server/tests/api_integration.rs#L1209-L1268)、[apps/server/src/notify/web_push.rs:270-344](../apps/server/src/notify/web_push.rs#L270-L344)、[apps/web/app/src/push.rs:387-400](../apps/web/app/src/push.rs#L387-L400) | 保留 Web Push 生命周期、测试发送、410 失效和旧库迁移。增加并发登记、续订碰撞、临时网关错误与部分退订失败 |
 | 新增 `apps/web/app/tests/sw-notification.test.mjs`，引用 `crates/protocol/tests/fixtures/` 的通知样本 | 用可控的 SW 环境验证有／无事项、旧格式、未知动作、无窗口、已有窗口、错误路径、导航失败和重复推送。真机另验拒权、授权、锁屏收取、冷启动、退订和退出 |

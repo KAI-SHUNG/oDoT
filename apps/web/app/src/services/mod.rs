@@ -20,6 +20,7 @@ pub use settings::SettingsService;
 pub enum SyncError {
     ResyncRequired,
     Unauthorized,
+    RateLimited(u64),
     Other(UiError),
 }
 

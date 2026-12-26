@@ -5,7 +5,7 @@ use client::transport_native::ReqwestTransport;
 use protocol::{
     AckRequest, Channel, ChannelConfig, ChannelType, DesktopConfig, DeviceInfo, DeviceKind, Item,
     ItemId, LoginRequest, LoginResponse, MoveTarget, NewChannel, NewItem, NotificationId,
-    PatchItem, SessionInfo, SyncResponse,
+    PatchItem, SessionInfo, Settings, SyncResponse,
 };
 use std::sync::RwLock;
 
@@ -26,6 +26,7 @@ pub trait ApiClient: Send + Sync {
     ) -> Result<LoginResponse, CoreError>;
     async fn session(&self) -> Result<SessionInfo, CoreError>;
     async fn logout(&self) -> Result<(), CoreError>;
+    async fn get_settings(&self) -> Result<Settings, CoreError>;
     async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError>;
 
     async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, CoreError>;
@@ -138,6 +139,10 @@ impl ApiClient for HttpApiClient {
 
     async fn logout(&self) -> Result<(), CoreError> {
         Ok(self.client()?.logout().await?)
+    }
+
+    async fn get_settings(&self) -> Result<Settings, CoreError> {
+        Ok(self.client()?.get_settings().await?)
     }
 
     async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError> {

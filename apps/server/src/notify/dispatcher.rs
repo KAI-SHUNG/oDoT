@@ -12,7 +12,8 @@ use crate::store::traits::{
     ChannelRepo, DeliveryTransition, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use protocol::{
-    Channel, ChannelType, DeliveryState, ItemStatus, NotificationId, NotificationLevel, Timestamp,
+    Channel, ChannelType, DeliveryState, ItemStatus, NotificationId, NotificationLevel,
+    NotificationPayload, Timestamp,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -200,12 +201,13 @@ impl Dispatcher {
             .await
             .map_err(|e| NotifyError::Transient(e.to_string()))?;
         let ctx = DeliveryContext {
-            notification_id: NotificationId::new(),
-            item_id: None,
-            title: "oDoT 测试通知".to_string(),
-            body: format!("通道「{}」连接正常", channel.name),
-            level: NotificationLevel::Active,
-            fire_at: now,
+            payload: NotificationPayload::for_test(
+                NotificationId::new(),
+                "oDoT 测试通知".to_string(),
+                format!("通道「{}」连接正常", channel.name),
+                NotificationLevel::Active,
+                now,
+            ),
             channel: channel.clone(),
             web_base_url: settings.web_base_url,
         };
@@ -398,13 +400,25 @@ impl Dispatcher {
             }
 
             // 4. Send and conditionally write back the resulting state transition.
+            let payload = match d.item_id {
+                Some(item_id) => NotificationPayload::for_item(
+                    d.notification_id,
+                    item_id,
+                    d.title,
+                    d.body,
+                    d.level,
+                    d.fire_at,
+                ),
+                None => NotificationPayload::for_test(
+                    d.notification_id,
+                    d.title,
+                    d.body,
+                    d.level,
+                    d.fire_at,
+                ),
+            };
             let ctx = DeliveryContext {
-                notification_id: d.notification_id,
-                item_id: d.item_id,
-                title: d.title,
-                body: d.body,
-                level: d.level,
-                fire_at: d.fire_at,
+                payload,
                 channel,
                 web_base_url: settings.web_base_url.clone(),
             };

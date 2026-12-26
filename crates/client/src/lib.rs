@@ -15,7 +15,7 @@ pub mod transport_wasm;
 pub use error::ClientError;
 pub use transport::{HttpMethod, HttpRequest, HttpResponse, Transport};
 
-use protocol::{ErrorEnvelope, Item};
+use protocol::{ErrorCode, ErrorEnvelope, Item};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -125,6 +125,16 @@ fn check_status(resp: &HttpResponse) -> Result<(), ClientError> {
     }
     match resp.status {
         401 => Err(ClientError::Unauthorized),
+        404 => Err(ClientError::NotFound),
+        410 => {
+            if let Ok(env) = serde_json::from_slice::<ErrorEnvelope>(&resp.body) {
+                if env.error.code == ErrorCode::ResyncRequired {
+                    return Err(ClientError::ResyncRequired);
+                }
+                return Err(ClientError::Api(env));
+            }
+            Err(ClientError::ResyncRequired)
+        }
         429 => {
             let retry_after = resp
                 .header("retry-after")
@@ -150,7 +160,11 @@ fn check_status(resp: &HttpResponse) -> Result<(), ClientError> {
         }
         _ => {
             if let Ok(env) = serde_json::from_slice::<ErrorEnvelope>(&resp.body) {
-                Err(ClientError::Api(env))
+                match env.error.code {
+                    ErrorCode::NotFound => Err(ClientError::NotFound),
+                    ErrorCode::ResyncRequired => Err(ClientError::ResyncRequired),
+                    _ => Err(ClientError::Api(env)),
+                }
             } else {
                 Err(ClientError::Network(format!(
                     "HTTP {}: {}",
@@ -281,6 +295,37 @@ mod tests {
         let client = OdotClient::new("https://api.example.com", t429);
         let err = block_on(client.session()).unwrap_err();
         assert!(matches!(err, ClientError::RateLimited(30)));
+
+        let t404 = MockTransport {
+            last_req: Arc::new(Mutex::new(None)),
+            response: HttpResponse {
+                status: 404,
+                headers: vec![],
+                body: vec![],
+            },
+        };
+        let client = OdotClient::new("https://api.example.com", t404);
+        assert!(matches!(
+            block_on(client.get_item(item.id)),
+            Err(ClientError::NotFound)
+        ));
+
+        let t410 = MockTransport {
+            last_req: Arc::new(Mutex::new(None)),
+            response: HttpResponse {
+                status: 410,
+                headers: vec![],
+                body: serde_json::to_vec(&serde_json::json!({
+                    "error": { "code": "resync_required", "message": "cursor too old" }
+                }))
+                .unwrap(),
+            },
+        };
+        let client = OdotClient::new("https://api.example.com", t410);
+        assert!(matches!(
+            block_on(client.sync(1, Some(100))),
+            Err(ClientError::ResyncRequired)
+        ));
     }
 
     #[test]

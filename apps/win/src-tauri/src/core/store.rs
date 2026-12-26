@@ -1,6 +1,8 @@
-use crate::core::history::{HistoryEntry, HistoryStack};
+use client_core::{
+    CalendarContext, CalendarSnapshot, HistoryEntry, HistoryStack, HistoryStepError,
+};
 use protocol::{
-    CivilDate, Item, ItemId, Timestamp, TzName, View, filter_view, sort_items,
+    CivilDate, Item, ItemId, Settings, Timestamp, TzName, View, filter_view, sort_items,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -20,12 +22,18 @@ pub struct StoreDelta {
     pub rev: u64,
 }
 
+fn default_week_start() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreSnapshot {
     pub items: Vec<Item>,
     pub rev: u64,
     pub today: CivilDate,
     pub tz: TzName,
+    #[serde(default = "default_week_start")]
+    pub week_start: u8,
     pub conn: ConnStatus,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -36,7 +44,7 @@ pub struct MemoryStore {
     items: BTreeMap<ItemId, Item>,
     rev: u64,
     conn: ConnStatus,
-    tz: TzName,
+    calendar: CalendarContext,
     history: HistoryStack,
 }
 
@@ -46,7 +54,7 @@ impl Default for MemoryStore {
             items: BTreeMap::new(),
             rev: 0,
             conn: ConnStatus::LoggedOut,
-            tz: local_tz(),
+            calendar: CalendarContext::new(local_tz(), 1),
             history: HistoryStack::new(),
         }
     }
@@ -77,11 +85,33 @@ impl MemoryStore {
     }
 
     pub fn tz(&self) -> &TzName {
-        &self.tz
+        &self.calendar.tz
     }
 
     pub fn set_tz(&mut self, tz: TzName) {
-        self.tz = tz;
+        self.calendar.set_tz(tz);
+    }
+
+    pub fn apply_settings(&mut self, settings: &Settings) {
+        self.calendar
+            .apply_settings(settings.timezone.clone(), settings.week_start);
+    }
+
+    pub fn calibrate_clock(&mut self, server_time: Timestamp, local_now: Timestamp) {
+        self.calendar.calibrate_clock(server_time, local_now);
+    }
+
+    pub fn calendar_snapshot(&self, local_now: Timestamp) -> CalendarSnapshot {
+        self.calendar.snapshot(local_now)
+    }
+
+    pub fn today(&self) -> CivilDate {
+        self.calendar.today(Timestamp::now())
+    }
+
+    pub fn next_refresh_delay_ms(&self, local_now: Timestamp) -> u64 {
+        let all = self.all_items();
+        self.calendar.next_refresh_delay_ms(local_now, &all)
     }
 
     pub fn get(&self, id: ItemId) -> Option<&Item> {
@@ -135,16 +165,17 @@ impl MemoryStore {
     }
 
     pub fn snapshot(&self, view: Option<View>) -> StoreSnapshot {
-        let today = local_today(&self.tz);
-        let now = Timestamp::now();
+        let cal = self.calendar.snapshot(Timestamp::now());
+        let today = cal.today;
+        let now = cal.now;
         let all = self.all_items();
         let items = match view {
             Some(v) => {
-                let mut filtered: Vec<Item> = filter_view(&all, v, today, &self.tz, 7)
+                let mut filtered: Vec<Item> = filter_view(&all, v, today, &cal.tz, 7)
                     .into_iter()
                     .cloned()
                     .collect();
-                sort_items(&mut filtered, v, today, now, &self.tz);
+                sort_items(&mut filtered, v, today, now, &cal.tz);
                 filtered
             }
             None => all,
@@ -153,7 +184,8 @@ impl MemoryStore {
             items,
             rev: self.rev,
             today,
-            tz: self.tz.clone(),
+            tz: cal.tz,
+            week_start: cal.week_start,
             conn: self.conn,
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
@@ -161,30 +193,38 @@ impl MemoryStore {
     }
 
     pub fn push_history(&mut self, entry: HistoryEntry) {
-        self.history.push(entry);
+        self.history.record(entry);
     }
 
-    pub fn pop_undo(&mut self) -> Option<HistoryEntry> {
-        self.history.pop_undo()
+    pub fn begin_undo(&mut self) -> Result<Option<HistoryEntry>, HistoryStepError> {
+        self.history.begin_undo()
     }
 
-    pub fn pop_redo(&mut self) -> Option<HistoryEntry> {
-        self.history.pop_redo()
+    pub fn finish_undo(&mut self, succeeded: bool) {
+        self.history.finish_undo(succeeded);
     }
 
-    pub fn rollback_undo(&mut self) {
-        self.history.rollback_undo();
+    pub fn begin_redo(&mut self) -> Result<Option<HistoryEntry>, HistoryStepError> {
+        self.history.begin_redo()
     }
 
-    pub fn rollback_redo(&mut self) {
-        self.history.rollback_redo();
+    pub fn finish_redo(&mut self, succeeded: bool) {
+        self.history.finish_redo(succeeded);
     }
 
     pub fn clear_on_logout(&mut self) {
         self.items.clear();
         self.rev = 0;
         self.conn = ConnStatus::LoggedOut;
+        self.calendar.reset_calibration();
         self.history.clear();
+    }
+
+    /// Clear only the confirmed remote item mirror and sync cursor (used on 410 full resync),
+    /// preserving calendar settings and history boundaries.
+    pub fn clear_remote_mirror(&mut self) {
+        self.items.clear();
+        self.rev = 0;
     }
 }
 

@@ -1,10 +1,13 @@
-use crate::history::{HistoryAction, item_to_patch};
 use crate::store::AppStore;
 use async_trait::async_trait;
-use protocol::{Item, ItemId, NewItem, PatchItem, Timestamp};
-use ui::{Backend, UiError};
+use client_core::{
+    ActionPlan, HistoryDirection, HistoryEntry, HistoryStepError, ItemAction, MutationOrigin,
+    plan_item_action,
+};
 use leptos::prelude::{GetUntracked, Update};
+use protocol::{Item, ItemId, ItemStatus, NewItem, PatchItem, Timestamp};
 use std::sync::Arc;
+use ui::{Backend, UiError};
 
 #[async_trait(?Send)]
 pub trait ItemBackendPort: Send + Sync {
@@ -54,7 +57,7 @@ impl<B: Backend + Send + Sync> ItemBackendPort for B {
     }
 }
 
-/// Coordinates item mutations between `Backend` and local `AppStore` cache.
+/// Coordinates item mutations between `Backend`, shared `client_core::HistoryStack`, and `AppStore`.
 #[derive(Clone)]
 pub struct ItemService {
     backend: Arc<dyn ItemBackendPort>,
@@ -75,6 +78,9 @@ impl ItemService {
     pub async fn create_item(&self, input: NewItem) -> Result<Item, UiError> {
         let created = self.backend.create_item(input).await?;
         self.store.upsert_item(created.clone());
+        self.store
+            .history
+            .update(|h| h.record(HistoryEntry::from_create(&created)));
         Ok(created)
     }
 
@@ -84,111 +90,158 @@ impl ItemService {
         patch: PatchItem,
         version: u32,
     ) -> Result<Item, UiError> {
-        let before = self
-            .store
-            .items
-            .get_untracked()
-            .get(&id)
-            .map(item_to_patch);
+        let before = self.store.items.get_untracked().get(&id).cloned();
         let updated = self.backend.patch_item(id, patch, version).await?;
-        let after = item_to_patch(&updated);
         self.store.upsert_item(updated.clone());
-        if let Some(before) = before {
-            self.store
-                .history
-                .update(|h| h.push(HistoryAction::Edit { id, before, after }));
+        if let Some(before) = before
+            && let Some(entry) = HistoryEntry::from_edit(&before, &updated)
+        {
+            self.store.history.update(|h| h.record(entry));
         }
         Ok(updated)
     }
 
     pub async fn toggle_complete(&self, id: ItemId, done: bool) -> Result<Item, UiError> {
+        let current = self.store.items.get_untracked().get(&id).cloned();
+        let plan = plan_item_action(
+            ItemAction::SetCompleted {
+                id,
+                completed: done,
+            },
+            current.as_ref(),
+            MutationOrigin::User,
+        );
+        if matches!(plan, ActionPlan::Noop)
+            && let Some(existing) = current
+        {
+            return Ok(existing);
+        }
+        let before_done = current
+            .as_ref()
+            .map(|i| i.status == ItemStatus::Done)
+            .unwrap_or(!done);
         let updated = self.apply_toggle_complete(id, done).await?;
-        self.store
-            .history
-            .update(|h| h.push(HistoryAction::ToggleComplete { id, done }));
+        if let Some(entry) =
+            HistoryEntry::from_completion(id, updated.title.clone(), before_done, done)
+        {
+            self.store.history.update(|h| h.record(entry));
+        }
         Ok(updated)
     }
 
     pub async fn delete_item(&self, id: ItemId) -> Result<(), UiError> {
+        let current = self.store.items.get_untracked().get(&id).cloned();
+        let plan = plan_item_action(
+            ItemAction::Delete {
+                id,
+                base_version: None,
+            },
+            current.as_ref(),
+            MutationOrigin::User,
+        );
+        if matches!(plan, ActionPlan::Noop) {
+            return Ok(());
+        }
         self.backend.delete_item(id).await?;
         self.store.mark_item_deleted(id, Timestamp::now());
-        self.store
-            .history
-            .update(|h| h.push(HistoryAction::Delete { id }));
+        let entry = current
+            .as_ref()
+            .map(HistoryEntry::from_delete)
+            .unwrap_or(HistoryEntry::Delete {
+                id,
+                title: String::new(),
+                version: 1,
+            });
+        self.store.history.update(|h| h.record(entry));
         Ok(())
     }
 
     pub async fn restore_item(&self, id: ItemId) -> Result<Item, UiError> {
+        let current = self.store.items.get_untracked().get(&id).cloned();
+        let plan = plan_item_action(
+            ItemAction::Restore { id },
+            current.as_ref(),
+            MutationOrigin::User,
+        );
+        if matches!(plan, ActionPlan::Noop)
+            && let Some(existing) = current
+        {
+            return Ok(existing);
+        }
         let restored = self.backend.restore_item(id).await?;
         self.store.upsert_item(restored.clone());
+        self.store
+            .history
+            .update(|h| h.record(HistoryEntry::from_restore(&restored)));
         Ok(restored)
     }
 
     pub async fn undo(&self) -> Result<bool, UiError> {
-        let mut popped = None;
-        self.store.history.update(|h| popped = h.pop_undo());
-        let Some(action) = popped else {
-            return Ok(false);
-        };
-
-        let res = match &action {
-            HistoryAction::Delete { id } => self.restore_item(*id).await.map(|_| ()),
-            HistoryAction::ToggleComplete { id, done } => {
-                self.apply_toggle_complete(*id, !done).await.map(|_| ())
-            }
-            HistoryAction::Edit { id, before, .. } => {
-                self.apply_history_patch(*id, before.clone()).await
-            }
-        };
-
-        match res {
-            Ok(()) => {
-                self.store.history.update(|h| h.push_redo(action));
-                Ok(true)
-            }
-            Err(err) => {
-                self.store
-                    .history
-                    .update(|h| h.push_undo_without_clearing_redo(action));
-                Err(err)
-            }
-        }
+        self.run_history_step(HistoryDirection::Undo).await
     }
 
     pub async fn redo(&self) -> Result<bool, UiError> {
-        let mut popped = None;
-        self.store.history.update(|h| popped = h.pop_redo());
-        let Some(action) = popped else {
-            return Ok(false);
+        self.run_history_step(HistoryDirection::Redo).await
+    }
+
+    async fn run_history_step(&self, direction: HistoryDirection) -> Result<bool, UiError> {
+        let mut begin_res = Ok(None);
+        self.store.history.update(|h| {
+            begin_res = match direction {
+                HistoryDirection::Undo => h.begin_undo(),
+                HistoryDirection::Redo => h.begin_redo(),
+            };
+        });
+        let entry = match begin_res {
+            Ok(Some(e)) => e,
+            Ok(None) => return Ok(false),
+            Err(HistoryStepError::Busy) => return Ok(false),
+            Err(err) => return Err(UiError::Message(err.to_string())),
         };
 
-        let res = match &action {
-            HistoryAction::Delete { id } => match self.backend.delete_item(*id).await {
-                Ok(()) => {
-                    self.store.mark_item_deleted(*id, Timestamp::now());
-                    Ok(())
-                }
-                Err(err) => Err(err),
-            },
-            HistoryAction::ToggleComplete { id, done } => {
-                self.apply_toggle_complete(*id, *done).await.map(|_| ())
-            }
-            HistoryAction::Edit { id, after, .. } => {
-                self.apply_history_patch(*id, after.clone()).await
-            }
+        let current = self.store.items.get_untracked().get(&entry.item_id()).cloned();
+        let res = match entry.plan_action(direction, current.as_ref()) {
+            Ok(action) => self.execute_history_action(action).await,
+            Err(err) => Err(UiError::Message(err.to_string())),
         };
 
-        match res {
-            Ok(()) => {
-                self.store
-                    .history
-                    .update(|h| h.push_undo_without_clearing_redo(action));
-                Ok(true)
+        let succeeded = res.is_ok();
+        self.store.history.update(|h| match direction {
+            HistoryDirection::Undo => h.finish_undo(succeeded),
+            HistoryDirection::Redo => h.finish_redo(succeeded),
+        });
+        res.map(|()| true)
+    }
+
+    async fn execute_history_action(&self, action: ItemAction) -> Result<(), UiError> {
+        match action {
+            ItemAction::Delete { id, .. } => {
+                self.backend.delete_item(id).await?;
+                self.store.mark_item_deleted(id, Timestamp::now());
+                Ok(())
             }
-            Err(err) => {
-                self.store.history.update(|h| h.push_redo(action));
-                Err(err)
+            ItemAction::Restore { id } => {
+                let restored = self.backend.restore_item(id).await?;
+                self.store.upsert_item(restored);
+                Ok(())
             }
+            ItemAction::SetCompleted { id, completed } => {
+                self.apply_toggle_complete(id, completed).await.map(|_| ())
+            }
+            ItemAction::Edit {
+                id,
+                patch,
+                base_version,
+            } => {
+                let version = match base_version {
+                    Some(v) => v,
+                    None => self.backend.get_item(id).await?.version,
+                };
+                let updated = self.backend.patch_item(id, patch, version).await?;
+                self.store.upsert_item(updated);
+                Ok(())
+            }
+            ItemAction::Create { .. } | ItemAction::Move { .. } => Ok(()),
         }
     }
 
@@ -211,16 +264,6 @@ impl ItemService {
                 Err(err)
             }
         }
-    }
-
-    async fn apply_history_patch(&self, id: ItemId, patch: PatchItem) -> Result<(), UiError> {
-        let version = match self.store.items.get_untracked().get(&id) {
-            Some(it) => it.version,
-            None => self.backend.get_item(id).await?.version,
-        };
-        let updated = self.backend.patch_item(id, patch, version).await?;
-        self.store.upsert_item(updated);
-        Ok(())
     }
 }
 

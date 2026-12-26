@@ -22,6 +22,7 @@ tauri-build.workspace = true
 
 [dependencies]
 client = { path = "../../../crates/client", features = ["native"] }
+client-core = { path = "../../../crates/client-core" }
 protocol = { path = "../../../crates/protocol" }
 quickadd = { path = "../../../crates/quickadd" }
 async-trait.workspace = true

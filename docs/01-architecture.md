@@ -55,22 +55,27 @@ flowchart LR
 ```mermaid
 flowchart TB
   subgraph Shared["crates/（公共库工作区）"]
-    P["protocol<br/>DTO / 枚举 / 校验 / 错误码"]
+    P["protocol<br/>DTO / 枚举 / 校验 / 错误码 / 深链路由"]
     C["client<br/>类型化 API 客户端"]
-    U["ui<br/>Leptos 组件 + 共享表单"]
-    Q["quickadd<br/>快速输入解析"]
+    CC["client-core<br/>客户端纯规则（动作 / 历史 / 通知决策）"]
+    U["ui<br/>Leptos 组件 + 共享表单 + 快捷键"]
+    Q["quickadd<br/>快速输入解析与提交策略"]
     C --> P
+    CC --> P
     U --> P
     U --> Q
+    U --> CC
     Q --> P
   end
 
   S["apps/server"] --> P
   S --> Q
   W["apps/web"] --> C
+  W --> CC
   W --> U
   W --> Q
   N["apps/win"] --> C
+  N --> CC
   N --> U
   N --> Q
 
@@ -103,10 +108,11 @@ oDoT/
 │
 ├── crates/                       # ★ 公共库（被应用依赖，不依赖应用）
 │   ├── Cargo.toml                # 公共库测试与依赖继承工作区
-│   ├── protocol/                 # DTO、枚举、校验、错误码、视图排序（无 IO，可编译到 wasm）
+│   ├── protocol/                 # DTO、枚举、校验、错误码、深链路由、通知载荷、视图排序（无 IO，可编译到 wasm）
 │   ├── client/                   # 类型化 API 客户端（native + wasm）
-│   ├── ui/                       # Leptos 共享组件、表单模型（forms）与 Backend trait
-│   └── quickadd/                 # “明天 9点 开会” 解析（纯函数）
+│   ├── client-core/              # 客户端共享纯规则（ItemAction、HistoryStack、通知交互与深链决策；无 IO/UI/DB）
+│   ├── ui/                       # Leptos 共享组件、表单模型（forms）、快捷键（shortcuts）与 Backend trait
+│   └── quickadd/                 # “明天 9点 开会” 解析与提交策略（纯函数）
 │
 ├── apps/                         # ★ 独立应用入口（各自独立 Cargo 工作区与 Cargo.lock）
 │   ├── server/                   # 应用一：API 服务 + 提醒调度（二进制：odot-server）

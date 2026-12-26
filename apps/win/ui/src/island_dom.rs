@@ -28,7 +28,28 @@ pub fn keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> 
         shift: ev.shift_key(),
         alt: ev.alt_key(),
         meta: ev.meta_key(),
+        repeat: ev.repeat(),
     })
+}
+
+/// True when the event target is a text editing element (`INPUT`, `TEXTAREA`, `SELECT`, or
+/// `contenteditable`) so global shortcuts do not hijack native Ctrl+Z / arrow keys.
+pub fn is_text_input_target(ev: &web_sys::KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<web_sys::Element>() else {
+        return false;
+    };
+    let tag = el.tag_name();
+    if tag.eq_ignore_ascii_case("INPUT")
+        || tag.eq_ignore_ascii_case("TEXTAREA")
+        || tag.eq_ignore_ascii_case("SELECT")
+    {
+        return true;
+    }
+    el.get_attribute("contenteditable")
+        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
 }
 
 /// Format current local wall-clock `HH:MM` via JS `Date` (works cleanly inside WebView2).

@@ -19,10 +19,10 @@ check_forbidden() {
   done
 }
 
-# 1. apps/server must not reference web, win, crates/client, or crates/ui
+# 1. apps/server must not reference web, win, crates/client, crates/client-core, or crates/ui
 if [ -d "$ROOT_DIR/apps/server" ]; then
   mapfile -t SERVER_TOMLS < <(find "$ROOT_DIR/apps/server" -name Cargo.toml -not -path "*/target/*")
-  check_forbidden "server" "apps/(web|win)|crates/(client|ui)|^[[:space:]]*(client|ui)[[:space:]]*=" "${SERVER_TOMLS[@]}"
+  check_forbidden "server" "apps/(web|win)|crates/(client|client-core|ui)|^[[:space:]]*(client|client-core|ui)[[:space:]]*=" "${SERVER_TOMLS[@]}"
 fi
 
 # 2. apps/web must not reference apps/server or apps/win
@@ -44,7 +44,11 @@ if [ -d "$ROOT_DIR/crates" ]; then
 
   check_forbidden "crates-lightweight" "\b(regex|tokio|sqlx)\b" \
     "$ROOT_DIR/crates/protocol/Cargo.toml" \
-    "$ROOT_DIR/crates/quickadd/Cargo.toml"
+    "$ROOT_DIR/crates/quickadd/Cargo.toml" \
+    "$ROOT_DIR/crates/client-core/Cargo.toml"
+
+  check_forbidden "client-core-pure" "\b(leptos|tauri|web-sys|web_sys|reqwest|rusqlite|keyring|gloo-net|gloo_net)\b" \
+    "$ROOT_DIR/crates/client-core/Cargo.toml"
 fi
 
 # 5. Architectural layer boundary checks (no contract penetration)
@@ -88,14 +92,14 @@ done
 
 # 6. apps/win layer boundary checks
 if [ -f "$ROOT_DIR/apps/win/ui/Cargo.toml" ]; then
-  check_forbidden "win-ui-deps" "crates/client|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
+  check_forbidden "win-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
     "$ROOT_DIR/apps/win/ui/Cargo.toml"
 fi
 
 check_forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
   "$ROOT_DIR/apps/win/src-tauri/src/island/state_machine.rs" \
   "$ROOT_DIR/apps/win/src-tauri/src/island/geometry.rs" \
-  "$ROOT_DIR/apps/win/src-tauri/src/core/history.rs" \
+  "$ROOT_DIR/crates/client-core/src/history.rs" \
   "$ROOT_DIR/apps/win/ui/src/keymap.rs"
 
 if [ -d "$ROOT_DIR/apps/win/ui/src/views" ]; then

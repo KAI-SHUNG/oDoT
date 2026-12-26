@@ -8,9 +8,10 @@ use crate::bridge::{
     self, ConnStatus, LocalSettingsDto, StoreDeltaDto, StoreSnapshotDto,
 };
 use crate::island_dom::set_timeout_ms;
-use crate::main_actions::build_main_actions;
+use crate::main_actions::{build_main_actions, handle_main_keydown, open_deep_link_target};
+use client_core::{CalendarSnapshot, PendingDeepLink};
 use collection::{CollectionKind, MainCollectionView};
-use protocol::{Item, ItemId, Timestamp, TzName};
+use protocol::{Item, ItemId, NotificationTarget, Timestamp, TzName};
 use home::MainHomeView;
 use item_form::MainItemFormView;
 use leptos::prelude::*;
@@ -40,12 +41,15 @@ pub fn MainWindowView() -> impl IntoView {
     let (items_map, set_items_map) = signal(BTreeMap::<ItemId, Item>::new());
     let (today, set_today) = signal(Timestamp::now().to_civil_date(&TzName::default()));
     let (tz, set_tz) = signal(TzName::default());
+    let (week_start, set_week_start) = signal(1u8);
     let (conn, set_conn) = signal(ConnStatus::LoggedOut);
     let (can_undo, set_can_undo) = signal(false);
     let (can_redo, set_can_redo) = signal(false);
     let (settings, set_settings) = signal(Option::<LocalSettingsDto>::None);
     let (route, set_route) = signal(MainRoute::Home);
     let (toast, set_toast) = signal(Option::<String>::None);
+    let (bootstrapped, set_bootstrapped) = signal(false);
+    let pending_deep_link = StoredValue::new_local(PendingDeepLink::default());
 
     let show_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
@@ -56,13 +60,37 @@ pub fn MainWindowView() -> impl IntoView {
         });
     });
 
+    let open_home_cb = Callback::new(move |()| set_route.set(MainRoute::Home));
+    let open_item_cb = Callback::new(move |item: Item| set_route.set(MainRoute::EditItem(item)));
+    let dispatch_target = move |target: NotificationTarget| {
+        if !logged_in.get_untracked() || !bootstrapped.get_untracked() {
+            pending_deep_link.update_value(|p| p.set(None, target));
+            return;
+        }
+        open_deep_link_target(
+            target,
+            logged_in.get_untracked(),
+            conn.get_untracked(),
+            items_map,
+            open_home_cb,
+            open_item_cb,
+            show_toast,
+        );
+    };
+
     let apply_snapshot = move |snap: StoreSnapshotDto| {
         set_items_map.set(snap.items.into_iter().map(|i| (i.id, i)).collect());
         set_today.set(snap.today);
         set_tz.set(snap.tz);
+        set_week_start.set(snap.week_start);
         set_conn.set(snap.conn);
         set_can_undo.set(snap.can_undo);
         set_can_redo.set(snap.can_redo);
+        set_bootstrapped.set(true);
+        let ready = logged_in.get_untracked();
+        if let Some((_, target)) = pending_deep_link.try_update_value(|p| p.take_when_ready(ready)).flatten() {
+            open_deep_link_target(target, true, snap.conn, items_map, open_home_cb, open_item_cb, show_toast);
+        }
     };
 
     Effect::new(move |_| {
@@ -96,6 +124,11 @@ pub fn MainWindowView() -> impl IntoView {
             });
         });
         bridge::listen_event::<ConnStatus>("conn://status", move |st| set_conn.set(st));
+        bridge::listen_event::<CalendarSnapshot>("calendar://tick", move |cal| {
+            set_today.set(cal.today);
+            set_tz.set(cal.tz);
+            set_week_start.set(cal.week_start);
+        });
         bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
             bridge::apply_theme_and_glass(&s);
             set_settings.set(Some(s));
@@ -110,12 +143,11 @@ pub fn MainWindowView() -> impl IntoView {
                 set_route.set(MainRoute::Settings);
             }
         });
+        bridge::listen_event::<serde_json::Value>("nav://home", move |_| {
+            dispatch_target(NotificationTarget::Home);
+        });
         bridge::listen_event::<ItemId>("nav://item", move |id| {
-            if logged_in.get_untracked() {
-                if let Some(item) = items_map.get_untracked().get(&id).cloned() {
-                    set_route.set(MainRoute::EditItem(item));
-                }
-            }
+            dispatch_target(NotificationTarget::Item { item_id: id });
         });
     });
 
@@ -133,18 +165,13 @@ pub fn MainWindowView() -> impl IntoView {
         if !logged_in.get_untracked() {
             return;
         }
-        if ev.key() == "Escape" && route.get_untracked() != MainRoute::Home {
-            ev.prevent_default();
-            set_route.set(MainRoute::Home);
-        } else if ev.ctrl_key() && !ev.alt_key() && route.get_untracked() == MainRoute::Home {
-            if ev.key().eq_ignore_ascii_case("z") {
-                ev.prevent_default();
-                if ev.shift_key() { actions.on_redo.run(()); } else { actions.on_undo.run(()); }
-            } else if ev.key().eq_ignore_ascii_case("y") {
-                ev.prevent_default();
-                actions.on_redo.run(());
-            }
-        }
+        handle_main_keydown(
+            &ev,
+            route.get_untracked() != MainRoute::Home,
+            actions,
+            open_home_cb,
+            Callback::new(move |_| set_route.set(MainRoute::NewItem)),
+        );
     };
 
     view! {
@@ -203,10 +230,10 @@ pub fn MainWindowView() -> impl IntoView {
                             on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
                     }.into_any(),
                     MainRoute::NewItem => view! {
-                        <MainItemFormView item=None today=today tz=tz on_close=back />
+                        <MainItemFormView item=None today=today tz=tz week_start=week_start on_close=back />
                     }.into_any(),
                     MainRoute::EditItem(it) => view! {
-                        <MainItemFormView item=Some(it) today=today tz=tz on_close=back />
+                        <MainItemFormView item=Some(it) today=today tz=tz week_start=week_start on_close=back />
                     }.into_any(),
                     MainRoute::Settings => view! {
                         <MainSettingsView settings=settings on_back=back

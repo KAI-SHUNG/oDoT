@@ -1,11 +1,14 @@
 use crate::bridge;
 use crate::island_dom::{focus_element_by_id, focus_input_by_id, set_timeout_ms};
 use crate::keymap::{FocusZone, IslandIntent, MoveDir};
-use protocol::{Item, ItemId, PatchItem};
 use leptos::prelude::*;
+use protocol::{CivilDate, Item, ItemId, PatchItem, TzName};
+use quickadd::{DefaultDatePolicy, parse_quick_add_item};
 use wasm_bindgen_futures::spawn_local;
 
 pub struct IslandActionCtx {
+    pub today: ReadSignal<CivilDate>,
+    pub tz: ReadSignal<TzName>,
     pub draft: ReadSignal<String>,
     pub set_draft: WriteSignal<String>,
     pub set_focus_zone: WriteSignal<FocusZone>,
@@ -25,14 +28,24 @@ pub fn dispatch_island_intent(intent: IslandIntent, flat: &[&Item], ctx: &Island
         IslandIntent::Collapse => spawn_local(bridge::island_collapse()),
         IslandIntent::SubmitInput => {
             let text = ctx.draft.get_untracked();
-            if text.trim().is_empty() {
-                return;
-            }
+            let input = match parse_quick_add_item(
+                &text,
+                ctx.today.get_untracked(),
+                &ctx.tz.get_untracked(),
+                DefaultDatePolicy::Today,
+            ) {
+                Ok(it) => it,
+                Err(_) if text.trim().is_empty() => return,
+                Err(msg) => {
+                    on_toast.run(msg.into());
+                    return;
+                }
+            };
             let draft_sig = ctx.draft;
             let set_draft = ctx.set_draft;
             set_draft.set(String::new());
             spawn_local(async move {
-                match bridge::item_quick(text.clone(), true).await {
+                match bridge::item_create(input).await {
                     Ok(_) => on_toast.run("已添加 · 回车继续，Esc 收起".into()),
                     Err(err) => {
                         if draft_sig.get_untracked().is_empty() {

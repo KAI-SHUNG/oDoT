@@ -30,12 +30,15 @@ impl Notifier for WebhookNotifier {
         };
 
         let payload = serde_json::json!({
-            "notification_id": ctx.notification_id,
-            "item_id": ctx.item_id,
-            "title": ctx.title,
-            "body": ctx.body,
-            "level": ctx.level,
-            "fire_at": ctx.fire_at,
+            "notification_id": ctx.payload.notification_id,
+            "item_id": ctx.payload.item_id,
+            "title": ctx.payload.title,
+            "body": ctx.payload.body,
+            "level": ctx.payload.level,
+            "fire_at": ctx.payload.fire_at,
+            "target": ctx.payload.target,
+            "url": ctx.payload.url(),
+            "is_test": ctx.payload.is_test,
         });
 
         let resp = self

@@ -23,8 +23,16 @@ pub trait CacheStore: Send + Sync {
         rev: u64,
     ) -> Result<(), CoreError>;
     fn clear_origin(&self, server_origin: &str) -> Result<(), CoreError>;
-    fn has_seen_notification(&self, id: NotificationId) -> Result<bool, CoreError>;
-    fn record_seen_notification(&self, id: NotificationId) -> Result<(), CoreError>;
+    fn has_seen_notification(
+        &self,
+        server_origin: &str,
+        id: NotificationId,
+    ) -> Result<bool, CoreError>;
+    fn record_seen_notification(
+        &self,
+        server_origin: &str,
+        id: NotificationId,
+    ) -> Result<(), CoreError>;
 }
 
 pub struct SqliteCacheStore {
@@ -59,6 +67,12 @@ impl SqliteCacheStore {
             CREATE TABLE IF NOT EXISTS seen_notifications (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
                 id  TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE IF NOT EXISTS seen_notifications_scoped (
+                seq           INTEGER PRIMARY KEY AUTOINCREMENT,
+                server_origin TEXT NOT NULL,
+                id            TEXT NOT NULL,
+                UNIQUE(server_origin, id)
             );
             ",
         )
@@ -129,15 +143,24 @@ impl CacheStore for SqliteCacheStore {
             params![server_origin],
         )
         .map_err(|e| CoreError::Storage(e.to_string()))?;
+        conn.execute(
+            "DELETE FROM seen_notifications_scoped WHERE server_origin = ?1",
+            params![server_origin],
+        )
+        .map_err(|e| CoreError::Storage(e.to_string()))?;
         Ok(())
     }
 
-    fn has_seen_notification(&self, id: NotificationId) -> Result<bool, CoreError> {
+    fn has_seen_notification(
+        &self,
+        server_origin: &str,
+        id: NotificationId,
+    ) -> Result<bool, CoreError> {
         let conn = self.conn.lock().unwrap();
         let exists: Option<i64> = conn
             .query_row(
-                "SELECT 1 FROM seen_notifications WHERE id = ?1",
-                params![id.to_string()],
+                "SELECT 1 FROM seen_notifications_scoped WHERE server_origin = ?1 AND id = ?2",
+                params![server_origin, id.to_string()],
                 |r| r.get(0),
             )
             .optional()
@@ -145,19 +168,26 @@ impl CacheStore for SqliteCacheStore {
         Ok(exists.is_some())
     }
 
-    fn record_seen_notification(&self, id: NotificationId) -> Result<(), CoreError> {
+    fn record_seen_notification(
+        &self,
+        server_origin: &str,
+        id: NotificationId,
+    ) -> Result<(), CoreError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR IGNORE INTO seen_notifications (id) VALUES (?1)",
-            params![id.to_string()],
+            "INSERT OR IGNORE INTO seen_notifications_scoped (server_origin, id) VALUES (?1, ?2)",
+            params![server_origin, id.to_string()],
         )
         .map_err(|e| CoreError::Storage(e.to_string()))?;
         conn.execute(
-            "DELETE FROM seen_notifications
-             WHERE seq NOT IN (
-                 SELECT seq FROM seen_notifications ORDER BY seq DESC LIMIT ?1
+            "DELETE FROM seen_notifications_scoped
+             WHERE server_origin = ?1
+               AND seq NOT IN (
+                 SELECT seq FROM seen_notifications_scoped
+                 WHERE server_origin = ?1
+                 ORDER BY seq DESC LIMIT ?2
              )",
-            params![MAX_SEEN_NOTIFICATIONS],
+            params![server_origin, MAX_SEEN_NOTIFICATIONS],
         )
         .map_err(|e| CoreError::Storage(e.to_string()))?;
         Ok(())
@@ -213,8 +243,10 @@ mod tests {
         assert_eq!(cache.load_snapshot("http://127.0.0.1:8080").unwrap().rev, 0);
 
         let nid = NotificationId::new();
-        assert!(!cache.has_seen_notification(nid).unwrap());
-        cache.record_seen_notification(nid).unwrap();
-        assert!(cache.has_seen_notification(nid).unwrap());
+        assert!(!cache.has_seen_notification("http://127.0.0.1:9090", nid).unwrap());
+        cache.record_seen_notification("http://127.0.0.1:9090", nid).unwrap();
+        assert!(cache.has_seen_notification("http://127.0.0.1:9090", nid).unwrap());
+        // Isolated by origin: another library does not inherit seen records
+        assert!(!cache.has_seen_notification("http://127.0.0.1:8080", nid).unwrap());
     }
 }

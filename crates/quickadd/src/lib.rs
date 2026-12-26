@@ -1,8 +1,13 @@
 pub mod date_zh;
 pub mod lexer;
 pub mod reminder;
+pub mod submit;
 pub mod tags;
 pub mod time_zh;
+
+pub use submit::{
+    DefaultDatePolicy, QuickAddInput, QuickAddMode, build_quick_add_item, parse_quick_add_item,
+};
 
 #[cfg(test)]
 mod tests;

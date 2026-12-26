@@ -40,10 +40,10 @@ impl HttpBackend {
 fn map_err(err: ClientError) -> UiError {
     match err {
         ClientError::Unauthorized => UiError::Unauthorized,
+        ClientError::NotFound => UiError::NotFound,
+        ClientError::ResyncRequired => UiError::Message("本地同步游标已过期，正在重新同步".into()),
         ClientError::VersionMismatch(item) => UiError::VersionMismatch(item),
-        ClientError::RateLimited(secs) => {
-            UiError::Message(format!("请求过于频繁，请 {secs} 秒后再试"))
-        }
+        ClientError::RateLimited(secs) => UiError::RateLimited(secs),
         ClientError::Api(env) if env.error.code == ErrorCode::NotFound => UiError::NotFound,
         ClientError::Api(env) => UiError::Message(env.error.message),
         ClientError::Network(msg) => UiError::Network(msg),
@@ -161,10 +161,12 @@ impl SettingsGateway for HttpBackend {
 impl SyncGateway for HttpBackend {
     async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, SyncError> {
         self.client.sync(since, limit).await.map_err(|e| match e {
+            ClientError::ResyncRequired => SyncError::ResyncRequired,
             ClientError::Api(env) if env.error.code == ErrorCode::ResyncRequired => {
                 SyncError::ResyncRequired
             }
             ClientError::Unauthorized => SyncError::Unauthorized,
+            ClientError::RateLimited(secs) => SyncError::RateLimited(secs),
             other => SyncError::Other(map_err(other)),
         })
     }

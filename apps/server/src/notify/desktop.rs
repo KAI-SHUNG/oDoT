@@ -1,7 +1,7 @@
 use crate::events::EventHub;
 use crate::notify::{DeliveryContext, Notifier, NotifyError, SendOutcome};
 use async_trait::async_trait;
-use protocol::{ChannelType, ItemId, SseEvent};
+use protocol::{ChannelType, NotificationTarget, SseEvent};
 use std::sync::Arc;
 
 pub struct DesktopNotifier {
@@ -29,19 +29,37 @@ impl Notifier for DesktopNotifier {
             return Ok(SendOutcome::DeferredOffline);
         }
 
-        self.hub.publish_to(
-            session_id,
-            SseEvent::Notification {
-                id: ctx.notification_id,
-                item_id: ctx.item_id.unwrap_or_else(ItemId::new),
-                title: ctx.title.clone(),
-                body: ctx.body.clone(),
-                fire_at: ctx.fire_at,
-                level: ctx.level,
-                actions: vec!["complete".into(), "snooze".into()],
-            },
-        );
-
-        Ok(SendOutcome::PushedPendingAck)
+        match ctx.payload.target {
+            NotificationTarget::Item { item_id } if !ctx.payload.is_test => {
+                self.hub.publish_to(
+                    session_id,
+                    SseEvent::Notification {
+                        id: ctx.payload.notification_id,
+                        item_id,
+                        title: ctx.payload.title.clone(),
+                        body: ctx.payload.body.clone(),
+                        fire_at: ctx.payload.fire_at,
+                        level: ctx.payload.level,
+                        actions: ctx.payload.button_wire_actions(),
+                    },
+                );
+                Ok(SendOutcome::PushedPendingAck)
+            }
+            _ => {
+                // Synthetic test notifications target Home without fabricating a random ItemId.
+                // Emitted on a dedicated SSE event so older clients ignore it safely.
+                self.hub.publish_to(
+                    session_id,
+                    SseEvent::TestNotification {
+                        id: ctx.payload.notification_id,
+                        title: ctx.payload.title.clone(),
+                        body: ctx.payload.body.clone(),
+                        fire_at: ctx.payload.fire_at,
+                        level: ctx.payload.level,
+                    },
+                );
+                Ok(SendOutcome::Sent)
+            }
+        }
     }
 }

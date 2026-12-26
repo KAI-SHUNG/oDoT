@@ -11,9 +11,62 @@ use crate::services::WebServices;
 use crate::store::AppStore;
 use crate::sync::SyncController;
 use crate::theme::set_page_surface;
-use protocol::{Item, ItemId};
-use ui::{Button, ConnState, UiError};
+use client_core::{HistoryAction, NavigationAction};
 use leptos::prelude::*;
+use protocol::{Item, ItemId};
+use ui::{
+    Button, ConnState, FocusZone, Key, KeyChord, ShortcutCapabilities, ShortcutContext,
+    ShortcutOutcome, UiError, resolve_shortcut,
+};
+use wasm_bindgen::JsCast;
+
+fn web_keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> {
+    let key = match ev.key().as_str() {
+        "Enter" => Key::Enter,
+        "Escape" => Key::Escape,
+        " " | "Spacebar" => Key::Space,
+        "Tab" => Key::Tab,
+        "Delete" => Key::Delete,
+        "ArrowUp" => Key::ArrowUp,
+        "ArrowDown" => Key::ArrowDown,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        s => {
+            let mut chars = s.chars();
+            let ch = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Key::Char(ch)
+        }
+    };
+    Some(KeyChord {
+        key,
+        ctrl: ev.ctrl_key(),
+        shift: ev.shift_key(),
+        alt: ev.alt_key(),
+        meta: ev.meta_key(),
+        repeat: ev.repeat(),
+    })
+}
+
+fn is_web_text_input_target(ev: &web_sys::KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<web_sys::Element>() else {
+        return false;
+    };
+    let tag = el.tag_name();
+    if tag.eq_ignore_ascii_case("INPUT")
+        || tag.eq_ignore_ascii_case("TEXTAREA")
+        || tag.eq_ignore_ascii_case("SELECT")
+    {
+        return true;
+    }
+    el.get_attribute("contenteditable")
+        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
+}
 
 async fn bootstrap_session(
     services: WebServices,
@@ -48,21 +101,46 @@ fn AuthenticatedShell(
 
     Effect::new(move |_| {
         if let WebRoute::EditItem(id) = route.get() {
-            if store.items.get_untracked().contains_key(&id) {
-                set_deep_link_error.set(None);
-                return;
-            }
-            set_deep_link_error.set(None);
-            let svc = items_svc.get_value();
-            wasm_bindgen_futures::spawn_local(async move {
-                if let Err(err) = svc.fetch_item(id).await {
-                    let msg = match err {
-                        UiError::NotFound => "未找到该事项，可能已被删除".to_string(),
-                        other => other.to_string(),
-                    };
-                    set_deep_link_error.set(Some((id, msg)));
-                }
+            let items = store.items.get_untracked();
+            let cached = items.get(&id);
+            let online = !matches!(store.conn.get_untracked(), ConnState::Offline);
+            let decision = client_core::resolve_deep_link_open(client_core::DeepLinkOpenContext {
+                target: protocol::NotificationTarget::Item { item_id: id },
+                target_library: None,
+                active_library: None,
+                authenticated: true,
+                online,
+                cached_item: cached,
             });
+            match decision {
+                client_core::DeepLinkOpenDecision::OpenItem(_) => {
+                    set_deep_link_error.set(None);
+                }
+                client_core::DeepLinkOpenDecision::ItemDeleted(_) => {
+                    set_deep_link_error.set(Some((id, "该事项已在回收站中，可前往回收站恢复".to_string())));
+                }
+                client_core::DeepLinkOpenDecision::OfflineMissing(_) => {
+                    set_deep_link_error.set(Some((id, "当前处于离线状态，暂无法加载该事项".to_string())));
+                }
+                client_core::DeepLinkOpenDecision::FetchRemote(fetch_id) => {
+                    set_deep_link_error.set(None);
+                    let svc = items_svc.get_value();
+                    wasm_bindgen_futures::spawn_local(async move {
+                        if let Err(err) = svc.fetch_item(fetch_id).await {
+                            let msg = match err {
+                                UiError::NotFound => "未找到该事项，可能已被删除".to_string(),
+                                other => other.to_string(),
+                            };
+                            set_deep_link_error.set(Some((fetch_id, msg)));
+                        }
+                    });
+                }
+                client_core::DeepLinkOpenDecision::OpenHome
+                | client_core::DeepLinkOpenDecision::NeedLogin
+                | client_core::DeepLinkOpenDecision::LibraryMismatch => {
+                    set_deep_link_error.set(None);
+                }
+            }
         } else {
             set_deep_link_error.set(None);
         }
@@ -136,8 +214,64 @@ fn AuthenticatedShell(
         )
     });
 
+    let on_keydown = move |ev: web_sys::KeyboardEvent| {
+        let is_composing = ev.is_composing() || ev.key_code() == 229;
+        let Some(chord) = web_keyboard_event_to_chord(&ev) else {
+            return;
+        };
+        let cur_route = route.get_untracked();
+        let is_subpage = !matches!(cur_route, WebRoute::List);
+        let zone = if is_web_text_input_target(&ev) {
+            FocusZone::TextInput
+        } else {
+            FocusZone::Page
+        };
+        let outcome = resolve_shortcut(
+            ShortcutContext {
+                zone,
+                has_draft: false,
+                list_len: 0,
+                selected_idx: None,
+                is_composing,
+                is_subpage,
+                capabilities: ShortcutCapabilities {
+                    can_collapse: false,
+                    can_type_to_input: false,
+                    can_inline_edit: false,
+                    can_open_new: matches!(cur_route, WebRoute::List),
+                },
+            },
+            chord,
+        );
+        match outcome {
+            ShortcutOutcome::Unhandled => {}
+            ShortcutOutcome::History(HistoryAction::Undo) => {
+                ev.prevent_default();
+                on_undo.run(());
+            }
+            ShortcutOutcome::History(HistoryAction::Redo) => {
+                ev.prevent_default();
+                on_redo.run(());
+            }
+            ShortcutOutcome::Navigation(NavigationAction::Back) => {
+                ev.prevent_default();
+                let back = match cur_route {
+                    WebRoute::NewItem | WebRoute::EditItem(_) => return_route.get_untracked(),
+                    _ => WebRoute::List,
+                };
+                navigate(back);
+            }
+            ShortcutOutcome::Navigation(NavigationAction::NewItem) => {
+                ev.prevent_default();
+                set_return_route.set(WebRoute::List);
+                navigate(WebRoute::NewItem);
+            }
+            _ => {}
+        }
+    };
+
     view! {
-        <div class="web-shell">
+        <div class="web-shell" tabindex="-1" on:keydown=on_keydown>
             {move || match route.get() {
                 WebRoute::List => view! {
                     <ListPage
@@ -194,6 +328,7 @@ fn AuthenticatedShell(
                 WebRoute::NewItem => view! {
                     <ItemFormPage
                         item=None
+                        default_date_enabled=true
                         on_close=Callback::new(move |_| navigate(return_route.get_untracked()))
                     />
                 }

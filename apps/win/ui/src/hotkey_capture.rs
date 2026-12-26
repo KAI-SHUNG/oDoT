@@ -45,6 +45,7 @@ pub fn key_chord_to_accelerator(
 }
 
 fn normalize_main_key(key: &str, code: &str) -> Option<String> {
+    // Allowlist strictly aligned with native `apps/win/src-tauri/src/hotkeys.rs::parse_key_code`.
     match code {
         "Slash" => return Some("/".into()),
         "Backslash" => return Some("\\".into()),
@@ -60,17 +61,6 @@ fn normalize_main_key(key: &str, code: &str) -> Option<String> {
         "Space" => return Some("Space".into()),
         "Tab" => return Some("Tab".into()),
         "Enter" => return Some("Enter".into()),
-        "Backspace" => return Some("Backspace".into()),
-        "Delete" => return Some("Delete".into()),
-        "Insert" => return Some("Insert".into()),
-        "Home" => return Some("Home".into()),
-        "End" => return Some("End".into()),
-        "PageUp" => return Some("PageUp".into()),
-        "PageDown" => return Some("PageDown".into()),
-        "ArrowUp" => return Some("Up".into()),
-        "ArrowDown" => return Some("Down".into()),
-        "ArrowLeft" => return Some("Left".into()),
-        "ArrowRight" => return Some("Right".into()),
         _ => {}
     }
 
@@ -125,5 +115,8 @@ mod tests {
             Ok(Some("Ctrl+Alt+K".into()))
         );
         assert!(key_chord_to_accelerator("a", "KeyA", false, false, false, false).is_err());
+        // Keys not accepted by native `hotkeys::parse_key_code` must be rejected during recording
+        assert!(key_chord_to_accelerator("Delete", "Delete", true, true, false, false).is_err());
+        assert!(key_chord_to_accelerator("ArrowUp", "ArrowUp", true, true, false, false).is_err());
     }
 }

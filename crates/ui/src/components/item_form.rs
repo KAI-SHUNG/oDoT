@@ -64,6 +64,9 @@ pub fn ItemFormView(
     };
 
     let handle_delete = move |_| {
+        if submitting.get_untracked() {
+            return;
+        }
         if let Some((id, _, _, _)) = edit_meta.get_value() {
             on_delete.run(id);
         }
@@ -160,7 +163,12 @@ pub fn ItemFormView(
 
                 {is_edit.then(|| view! {
                     <section class="dtd-form-card">
-                        <button type="button" class="dtd-danger-btn" on:click=handle_delete>
+                        <button
+                            type="button"
+                            class="dtd-danger-btn"
+                            disabled=move || submitting.get()
+                            on:click=handle_delete
+                        >
                             {delete_label}
                         </button>
                     </section>

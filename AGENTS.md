@@ -32,9 +32,9 @@
 
 1. **应用间零代码依赖**：`apps/server`、`apps/web`、`apps/win` 各自为独立 Cargo workspace 与独立 `Cargo.lock`，彼此之间**严禁**出现 `path = "../..."` 跨应用依赖。
 2. **依赖单向向下**：
-   - `crates/`（`protocol`、`quickadd`、`client`、`ui`）只能被应用依赖，**严禁**反向依赖任何 `apps/*`。
-   - `apps/server` **严禁**依赖 `crates/client` 或 `crates/ui`（仅可依赖 `crates/protocol` 与 `crates/quickadd`）。
-   - `crates/protocol` 与 `crates/quickadd` 必须保持轻量与纯函数，**严禁**引入 `regex`、`tokio`、`sqlx`。
+   - `crates/`（`protocol`、`quickadd`、`client`、`client-core`、`ui`）只能被应用依赖，**严禁**反向依赖任何 `apps/*`。
+   - `apps/server` **严禁**依赖 `crates/client`、`crates/client-core` 或 `crates/ui`（仅可依赖 `crates/protocol` 与 `crates/quickadd`）。
+   - `crates/protocol`、`crates/quickadd` 与 `crates/client-core` 必须保持轻量与纯函数，**严禁**引入 `regex`、`tokio`、`sqlx`（`client-core` 亦严禁引入 `leptos`、`tauri`、`web-sys`、`reqwest`、`rusqlite`、`keyring`）。
 3. **禁止死依赖与“两张皮”**：不使用的 crate 依赖必须移除；`crates/ui` 导出的共享组件（如 `ItemFormView`、`ScheduleCard`、`LoginCard`、`SubpageHeader`、`EntryCard`、`TrashList`、`Backend`）必须真实服务于双端，禁止在客户端另写一套平行控件把共享层架空。
 
 ---

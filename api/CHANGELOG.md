@@ -4,4 +4,5 @@
 
 - Initial `/api/v1` protocol definition (`protocol`).
 - Added `web_push` notification channel (`ChannelType::WebPush`, `WebPushConfig`) and `GET /api/v1/channels/web-push/public-key` for iOS 16.4+ PWA / browser native notifications.
+- Added backward-compatible `SseEvent::TestNotification` (`event: test_notification`) for synthetic channel test notifications targeting Home without fabricating a random `ItemId`, plus shared `NotificationPayload` / `DeepLinkRoute` (`protocol::routes`) and additive `target`/`actions`/`is_test` fields in Web Push JSON payloads.
 - `openapi.json` will be generated and kept in sync by `odot-server openapi`.

@@ -13,12 +13,18 @@ pub enum ConnStatus {
     LoggedOut,
 }
 
+fn default_week_start() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct StoreSnapshotDto {
     pub items: Vec<Item>,
     pub rev: u64,
     pub today: CivilDate,
     pub tz: TzName,
+    #[serde(default = "default_week_start")]
+    pub week_start: u8,
     pub conn: ConnStatus,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -129,6 +135,10 @@ pub struct HotkeyTestResultDto {
 struct IpcErrorPayload {
     code: String,
     message: String,
+    #[serde(default)]
+    current_item: Option<Box<Item>>,
+    #[serde(default)]
+    retry_after_secs: Option<u64>,
 }
 
 fn map_js_err(val: JsValue) -> UiError {
@@ -137,6 +147,12 @@ fn map_js_err(val: JsValue) -> UiError {
         if let Ok(parsed) = serde_json::from_str::<IpcErrorPayload>(&s) {
             return match parsed.code.as_str() {
                 "unauthorized" => UiError::Unauthorized,
+                "not_found" => UiError::NotFound,
+                "version_mismatch" => match parsed.current_item {
+                    Some(item) => UiError::VersionMismatch(item),
+                    None => UiError::Message(parsed.message),
+                },
+                "rate_limited" => UiError::RateLimited(parsed.retry_after_secs.unwrap_or(60)),
                 "network_error" => UiError::Network(parsed.message),
                 _ => UiError::Message(parsed.message),
             };
