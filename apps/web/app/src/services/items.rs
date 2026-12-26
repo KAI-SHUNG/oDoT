@@ -1,5 +1,4 @@
 use crate::store::AppStore;
-use async_trait::async_trait;
 use client_core::{
     ActionPlan, HistoryDirection, HistoryEntry, HistoryStepError, ItemAction, MutationOrigin,
     plan_item_action,
@@ -9,63 +8,15 @@ use protocol::{Item, ItemId, ItemStatus, NewItem, PatchItem, Timestamp};
 use std::sync::Arc;
 use ui::{Backend, UiError};
 
-#[async_trait(?Send)]
-pub trait ItemBackendPort: Send + Sync {
-    async fn get_item(&self, id: ItemId) -> Result<Item, UiError>;
-    async fn create_item(&self, input: NewItem) -> Result<Item, UiError>;
-    async fn patch_item(&self, id: ItemId, patch: PatchItem, version: u32)
-        -> Result<Item, UiError>;
-    async fn complete_item(&self, id: ItemId) -> Result<Item, UiError>;
-    async fn reopen_item(&self, id: ItemId) -> Result<Item, UiError>;
-    async fn delete_item(&self, id: ItemId) -> Result<(), UiError>;
-    async fn restore_item(&self, id: ItemId) -> Result<Item, UiError>;
-}
-
-#[async_trait(?Send)]
-impl<B: Backend + Send + Sync> ItemBackendPort for B {
-    async fn get_item(&self, id: ItemId) -> Result<Item, UiError> {
-        Backend::get_item(self, id).await
-    }
-
-    async fn create_item(&self, input: NewItem) -> Result<Item, UiError> {
-        Backend::create_item(self, input).await
-    }
-
-    async fn patch_item(
-        &self,
-        id: ItemId,
-        patch: PatchItem,
-        version: u32,
-    ) -> Result<Item, UiError> {
-        Backend::patch_item(self, id, patch, version).await
-    }
-
-    async fn complete_item(&self, id: ItemId) -> Result<Item, UiError> {
-        Backend::complete_item(self, id).await
-    }
-
-    async fn reopen_item(&self, id: ItemId) -> Result<Item, UiError> {
-        Backend::reopen_item(self, id).await
-    }
-
-    async fn delete_item(&self, id: ItemId) -> Result<(), UiError> {
-        Backend::delete_item(self, id).await
-    }
-
-    async fn restore_item(&self, id: ItemId) -> Result<Item, UiError> {
-        Backend::restore_item(self, id).await
-    }
-}
-
-/// Coordinates item mutations between `Backend`, shared `client_core::HistoryStack`, and `AppStore`.
+/// Coordinates item mutations between `ui::Backend`, shared `client_core::HistoryStack`, and `AppStore`.
 #[derive(Clone)]
 pub struct ItemService {
-    backend: Arc<dyn ItemBackendPort>,
+    backend: Arc<dyn Backend>,
     store: AppStore,
 }
 
 impl ItemService {
-    pub fn new(backend: Arc<dyn ItemBackendPort>, store: AppStore) -> Self {
+    pub fn new(backend: Arc<dyn Backend>, store: AppStore) -> Self {
         Self { backend, store }
     }
 
@@ -270,8 +221,9 @@ impl ItemService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
     use leptos::prelude::Owner;
-    use protocol::{ItemKind, ItemStatus, Priority, SortKey};
+    use protocol::{ItemKind, ItemStatus, MoveTarget, Priority, SortKey};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Poll, Waker};
 
@@ -314,11 +266,14 @@ mod tests {
     }
 
     #[async_trait(?Send)]
-    impl ItemBackendPort for FailOnceDeleteBackend {
+    impl Backend for FailOnceDeleteBackend {
         async fn get_item(&self, _id: ItemId) -> Result<Item, UiError> {
             Ok(self.item.clone())
         }
         async fn create_item(&self, _input: NewItem) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn quick_create(&self, _text: String) -> Result<Item, UiError> {
             Ok(self.item.clone())
         }
         async fn patch_item(
@@ -344,6 +299,9 @@ mod tests {
             }
         }
         async fn restore_item(&self, _id: ItemId) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn move_item(&self, _id: ItemId, _target: MoveTarget) -> Result<Item, UiError> {
             Ok(self.item.clone())
         }
     }

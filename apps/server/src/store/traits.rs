@@ -7,6 +7,7 @@ use protocol::{
     PatchItem, Priority, ReminderId, ReminderState, Schedule, SessionId, SessionInfo, SessionKind,
     Settings, Timestamp, Trigger, TzName,
 };
+use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
 pub struct PreparedReminder {
@@ -71,6 +72,14 @@ pub trait ItemRepo: Send + Sync {
     async fn ping(&self) -> Result<(), AppError>;
     async fn current_rev(&self) -> Result<u64, AppError>;
     async fn get_item(&self, id: ItemId) -> Result<Item, AppError>;
+    /// Batch-fetch items by ID (including tags & reminders) for reminder claim flows without N+1.
+    async fn get_items_by_ids(&self, ids: &[ItemId]) -> Result<HashMap<ItemId, Item>, AppError>;
+    /// Narrow batch lookup returning whether each existing item is active (`open` and not deleted)
+    /// without loading tags or reminders. Missing IDs are omitted from the map.
+    async fn get_item_active_states(
+        &self,
+        ids: &[ItemId],
+    ) -> Result<HashMap<ItemId, bool>, AppError>;
     async fn query_items(&self, filter: &ItemQueryFilter) -> Result<Vec<Item>, AppError>;
     async fn list_non_deleted_items(&self) -> Result<Vec<Item>, AppError>;
     async fn insert_item(&self, rec: &NewItemRecord) -> Result<Item, AppError>;
@@ -204,6 +213,12 @@ pub struct NewStoredChannel {
 pub trait ChannelRepo: Send + Sync {
     async fn list_channels(&self) -> Result<Vec<StoredChannel>, AppError>;
     async fn get_channel(&self, id: ChannelId) -> Result<StoredChannel, AppError>;
+    /// Narrow batch lookup for dispatch: loads only channel metadata & encrypted config without
+    /// joining `last_delivery` across the `deliveries` table.
+    async fn get_channels_for_dispatch(
+        &self,
+        ids: &[ChannelId],
+    ) -> Result<HashMap<ChannelId, StoredChannel>, AppError>;
     async fn find_desktop_channel_by_session(
         &self,
         session_id: SessionId,

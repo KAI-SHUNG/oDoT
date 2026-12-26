@@ -7,65 +7,19 @@ use crate::pages::{
 };
 use crate::router::{WebRoute, current_route, sync_browser_url};
 use crate::services::WebServices;
+use crate::shell_actions::{build_shell_actions, handle_shell_keydown, resolve_edit_deep_link};
 use crate::store::AppStore;
 use crate::sync::SyncController;
 use crate::theme::set_page_surface;
-use client_core::{HistoryAction, NavigationAction};
 use leptos::prelude::*;
 use protocol::{Item, ItemId};
 use std::time::Duration;
-use ui::{
-    BottomDock, Button, ConnState, FocusZone, Key, KeyChord, QuickAddSubmit, ShortcutCapabilities,
-    ShortcutContext, ShortcutOutcome, ToastPill, UiError, resolve_shortcut,
-};
-use wasm_bindgen::JsCast;
+use ui::{BottomDock, Button, ConnState, ToastPill, UiError};
 
-fn web_keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> {
-    let key = match ev.key().as_str() {
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        " " | "Spacebar" => Key::Space,
-        "Tab" => Key::Tab,
-        "Delete" => Key::Delete,
-        "ArrowUp" => Key::ArrowUp,
-        "ArrowDown" => Key::ArrowDown,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        s => {
-            let mut chars = s.chars();
-            let ch = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Char(ch)
-        }
-    };
-    Some(KeyChord {
-        key,
-        ctrl: ev.ctrl_key(),
-        shift: ev.shift_key(),
-        alt: ev.alt_key(),
-        meta: ev.meta_key(),
-        repeat: ev.repeat(),
-    })
-}
-
-fn is_web_text_input_target(ev: &web_sys::KeyboardEvent) -> bool {
-    let Some(target) = ev.target() else {
-        return false;
-    };
-    let Ok(el) = target.dyn_into::<web_sys::Element>() else {
-        return false;
-    };
-    let tag = el.tag_name();
-    if tag.eq_ignore_ascii_case("INPUT")
-        || tag.eq_ignore_ascii_case("TEXTAREA")
-        || tag.eq_ignore_ascii_case("SELECT")
-    {
-        return true;
-    }
-    el.get_attribute("contenteditable")
-        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
+#[derive(Clone)]
+struct ActiveSession {
+    credential: StoredCredential,
+    services: WebServices,
 }
 
 async fn bootstrap_session(
@@ -99,7 +53,6 @@ fn AuthenticatedShell(
     let (return_route, set_return_route) = signal(WebRoute::List);
     let (deep_link_error, set_deep_link_error) = signal(Option::<(ItemId, String)>::None);
     let (toast, set_toast) = signal(Option::<String>::None);
-    let (quick_add_busy, set_quick_add_busy) = signal(false);
 
     let show_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
@@ -115,46 +68,7 @@ fn AuthenticatedShell(
 
     Effect::new(move |_| {
         if let WebRoute::EditItem(id) = route.get() {
-            let items = store.items.get_untracked();
-            let cached = items.get(&id);
-            let online = !matches!(store.conn.get_untracked(), ConnState::Offline);
-            let decision = client_core::resolve_deep_link_open(client_core::DeepLinkOpenContext {
-                target: protocol::NotificationTarget::Item { item_id: id },
-                target_library: None,
-                active_library: None,
-                authenticated: true,
-                online,
-                cached_item: cached,
-            });
-            match decision {
-                client_core::DeepLinkOpenDecision::OpenItem(_) => {
-                    set_deep_link_error.set(None);
-                }
-                client_core::DeepLinkOpenDecision::ItemDeleted(_) => {
-                    set_deep_link_error.set(Some((id, "该事项已在回收站中，可前往回收站恢复".to_string())));
-                }
-                client_core::DeepLinkOpenDecision::OfflineMissing(_) => {
-                    set_deep_link_error.set(Some((id, "当前处于离线状态，暂无法加载该事项".to_string())));
-                }
-                client_core::DeepLinkOpenDecision::FetchRemote(fetch_id) => {
-                    set_deep_link_error.set(None);
-                    let svc = items_svc.get_value();
-                    wasm_bindgen_futures::spawn_local(async move {
-                        if let Err(err) = svc.fetch_item(fetch_id).await {
-                            let msg = match err {
-                                UiError::NotFound => "未找到该事项，可能已被删除".to_string(),
-                                other => other.to_string(),
-                            };
-                            set_deep_link_error.set(Some((fetch_id, msg)));
-                        }
-                    });
-                }
-                client_core::DeepLinkOpenDecision::OpenHome
-                | client_core::DeepLinkOpenDecision::NeedLogin
-                | client_core::DeepLinkOpenDecision::LibraryMismatch => {
-                    set_deep_link_error.set(None);
-                }
-            }
+            resolve_edit_deep_link(id, store, items_svc, set_deep_link_error);
         } else {
             set_deep_link_error.set(None);
         }
@@ -166,99 +80,13 @@ fn AuthenticatedShell(
     };
 
     Effect::new(move |_| {
-        let surface = matches!(
-            route.get(),
-            WebRoute::Done | WebRoute::All | WebRoute::Trash
-        )
-        .then_some("plain");
+        let surface = matches!(route.get(), WebRoute::Done | WebRoute::All | WebRoute::Trash)
+            .then_some("plain");
         set_page_surface(surface);
     });
     on_cleanup(|| set_page_surface(None));
 
-    // Shell-scoped callbacks survive List <-> Done route transitions so pending completions commit cleanly.
-    let on_quick_add = Callback::new(move |sub: QuickAddSubmit| {
-        if quick_add_busy.get_untracked() {
-            return;
-        }
-        let input = match sub.into_new_item(Some(store.today.get_untracked())) {
-            Ok(it) => it,
-            Err(msg) => {
-                show_toast.run(msg.into());
-                return;
-            }
-        };
-        let svc = items_svc.get_value();
-        set_quick_add_busy.set(true);
-        wasm_bindgen_futures::spawn_local(async move {
-            match svc.create_item(input).await {
-                Ok(_) => show_toast.run("已添加".into()),
-                Err(err) => show_toast.run(err.to_string()),
-            }
-            set_quick_add_busy.set(false);
-        });
-    });
-
-    let on_toggle_item = Callback::new(move |(id, done): (ItemId, bool)| {
-        let svc = items_svc.get_value();
-        wasm_bindgen_futures::spawn_local(async move {
-            if let Err(err) = svc.toggle_complete(id, done).await {
-                show_toast.run(err.to_string());
-            }
-        });
-    });
-
-    let on_delete_item = Callback::new(move |id: ItemId| {
-        let svc = items_svc.get_value();
-        wasm_bindgen_futures::spawn_local(async move {
-            match svc.delete_item(id).await {
-                Ok(()) => show_toast.run("已移入回收站".into()),
-                Err(err) => show_toast.run(err.to_string()),
-            }
-        });
-    });
-
-    let on_restore_item = Callback::new(move |id: ItemId| {
-        let svc = items_svc.get_value();
-        wasm_bindgen_futures::spawn_local(async move {
-            match svc.restore_item(id).await {
-                Ok(_) => show_toast.run("已恢复".into()),
-                Err(err) => show_toast.run(err.to_string()),
-            }
-        });
-    });
-
-    let (history_busy, set_history_busy) = signal(false);
-    let on_undo = Callback::new(move |()| {
-        if history_busy.get_untracked() {
-            return;
-        }
-        set_history_busy.set(true);
-        let svc = items_svc.get_value();
-        wasm_bindgen_futures::spawn_local(async move {
-            match svc.undo().await {
-                Ok(true) => show_toast.run("已撤回".into()),
-                Ok(false) => {}
-                Err(err) => show_toast.run(err.to_string()),
-            }
-            set_history_busy.set(false);
-        });
-    });
-    let on_redo = Callback::new(move |()| {
-        if history_busy.get_untracked() {
-            return;
-        }
-        set_history_busy.set(true);
-        let svc = items_svc.get_value();
-        wasm_bindgen_futures::spawn_local(async move {
-            match svc.redo().await {
-                Ok(true) => show_toast.run("已重做".into()),
-                Ok(false) => {}
-                Err(err) => show_toast.run(err.to_string()),
-            }
-            set_history_busy.set(false);
-        });
-    });
-
+    let actions = build_shell_actions(items_svc, store, show_toast);
     let show_dock = Signal::derive(move || {
         matches!(
             route.get(),
@@ -267,64 +95,18 @@ fn AuthenticatedShell(
     });
 
     let on_keydown = move |ev: web_sys::KeyboardEvent| {
-        let is_composing = ev.is_composing() || ev.key_code() == 229;
-        let Some(chord) = web_keyboard_event_to_chord(&ev) else {
-            return;
-        };
         let cur_route = route.get_untracked();
-        let is_subpage = !matches!(cur_route, WebRoute::List);
-        let can_undo_redo = matches!(
-            cur_route,
-            WebRoute::List | WebRoute::All | WebRoute::Done | WebRoute::Trash
-        );
-        let zone = if is_web_text_input_target(&ev) {
-            FocusZone::TextInput
-        } else {
-            FocusZone::Page
-        };
-        let outcome = resolve_shortcut(
-            ShortcutContext {
-                zone,
-                has_draft: false,
-                list_len: 0,
-                selected_idx: None,
-                is_composing,
-                is_subpage,
-                capabilities: ShortcutCapabilities {
-                    can_collapse: false,
-                    can_type_to_input: false,
-                    can_inline_edit: false,
-                    can_open_new: matches!(cur_route, WebRoute::List),
-                    can_undo_redo,
-                },
-            },
-            chord,
-        );
-        match outcome {
-            ShortcutOutcome::Unhandled => {}
-            ShortcutOutcome::History(HistoryAction::Undo) => {
-                ev.prevent_default();
-                on_undo.run(());
-            }
-            ShortcutOutcome::History(HistoryAction::Redo) => {
-                ev.prevent_default();
-                on_redo.run(());
-            }
-            ShortcutOutcome::Navigation(NavigationAction::Back) => {
-                ev.prevent_default();
-                let back = match cur_route {
-                    WebRoute::NewItem | WebRoute::EditItem(_) => return_route.get_untracked(),
-                    _ => WebRoute::List,
-                };
-                navigate(back);
-            }
-            ShortcutOutcome::Navigation(NavigationAction::NewItem) => {
-                ev.prevent_default();
+        handle_shell_keydown(
+            &ev,
+            &cur_route,
+            return_route,
+            actions,
+            navigate,
+            move || {
                 set_return_route.set(WebRoute::List);
                 navigate(WebRoute::NewItem);
-            }
-            _ => {}
-        }
+            },
+        );
     };
 
     view! {
@@ -333,8 +115,8 @@ fn AuthenticatedShell(
                 WebRoute::List => view! {
                     <ListPage
                         app_name=app_name.clone()
-                        quick_add_busy=quick_add_busy.into()
-                        on_quick_add=on_quick_add
+                        quick_add_busy=actions.quick_add_busy.into()
+                        on_quick_add=actions.on_quick_add
                         on_open_edit=Callback::new(move |it: Item| {
                             set_return_route.set(WebRoute::List);
                             navigate(WebRoute::EditItem(it.id));
@@ -344,8 +126,8 @@ fn AuthenticatedShell(
                         on_open_trash=Callback::new(move |_| navigate(WebRoute::Trash))
                         on_open_settings=Callback::new(move |_| navigate(WebRoute::Settings))
                         on_logout=on_logout
-                        on_toggle_item=on_toggle_item
-                        on_delete_item=on_delete_item
+                        on_toggle_item=actions.on_toggle_item
+                        on_delete_item=actions.on_delete_item
                     />
                 }
                 .into_any(),
@@ -356,9 +138,9 @@ fn AuthenticatedShell(
                             set_return_route.set(WebRoute::All);
                             navigate(WebRoute::EditItem(it.id));
                         })
-                        on_toggle_item=on_toggle_item
-                        on_delete_item=on_delete_item
-                        on_restore_item=on_restore_item
+                        on_toggle_item=actions.on_toggle_item
+                        on_delete_item=actions.on_delete_item
+                        on_restore_item=actions.on_restore_item
                     />
                 }
                 .into_any(),
@@ -369,16 +151,16 @@ fn AuthenticatedShell(
                             set_return_route.set(WebRoute::Done);
                             navigate(WebRoute::EditItem(it.id));
                         })
-                        on_toggle_item=on_toggle_item
-                        on_delete_item=on_delete_item
-                        on_restore_item=on_restore_item
+                        on_toggle_item=actions.on_toggle_item
+                        on_delete_item=actions.on_delete_item
+                        on_restore_item=actions.on_restore_item
                     />
                 }
                 .into_any(),
                 WebRoute::Trash => view! {
                     <TrashPage
                         on_back=Callback::new(move |_| navigate(WebRoute::List))
-                        on_restore_item=on_restore_item
+                        on_restore_item=actions.on_restore_item
                     />
                 }
                 .into_any(),
@@ -414,18 +196,13 @@ fn AuthenticatedShell(
                                     </div>
                                 }
                                 .into_any(),
-                                None => view! {
-                                    <div class="dtd-empty">"正在加载事项…"</div>
-                                }
-                                .into_any(),
+                                None => view! { <div class="dtd-empty">"正在加载事项…"</div> }.into_any(),
                             }
                         }
                     }
                 }
                 WebRoute::Settings => view! {
-                    <SettingsPage
-                        on_back=Callback::new(move |_| navigate(WebRoute::List))
-                    />
+                    <SettingsPage on_back=Callback::new(move |_| navigate(WebRoute::List)) />
                 }
                 .into_any(),
             }}
@@ -434,13 +211,13 @@ fn AuthenticatedShell(
                     show_new_button=Signal::derive(move || matches!(route.get(), WebRoute::List))
                     can_undo=Signal::derive(move || store.history.get().can_undo())
                     can_redo=Signal::derive(move || store.history.get().can_redo())
-                    busy=history_busy
+                    busy=actions.history_busy
                     on_open_new=Callback::new(move |_| {
                         set_return_route.set(WebRoute::List);
                         navigate(WebRoute::NewItem);
                     })
-                    on_undo=on_undo
-                    on_redo=on_redo
+                    on_undo=actions.on_undo
+                    on_redo=actions.on_redo
                 />
             </Show>
             <ToastPill message=toast />
@@ -454,26 +231,42 @@ pub fn App() -> impl IntoView {
     provide_context(store);
 
     let (config, set_config) = signal(Option::<RuntimeConfig>::None);
-    let (credential, set_credential) = signal(Option::<StoredCredential>::None);
+    // Reuse a single `WebServices` instance per authenticated session instead of rebuilding on render.
+    let (session, set_session) = signal(Option::<ActiveSession>::None);
     let (route, set_route) = signal(current_route());
     let sync_ctrl = StoredValue::new_local(SyncController::new());
 
     // Keep a deep-linked plain surface from leaking onto the loading/login screens.
     Effect::new(move |_| {
-        if config.get().is_some() && credential.get().is_none() {
+        if config.get().is_some() && session.get().is_none() {
             set_page_surface(None);
         }
     });
 
-    let clear_local_session = Callback::new(move |()| {
+    // Unified teardown shared by auth expiry (`revoke_remote = false`) and explicit logout (`true`).
+    // Captures remote auth context first, clears browser credentials exactly once, then revokes remotely.
+    let end_session = move |revoke_remote: bool| {
+        let remote_auth = if revoke_remote {
+            session.get_untracked().map(|s| s.services.auth)
+        } else {
+            None
+        };
         sync_ctrl.with_value(|c| c.disconnect());
         clear_credential();
         store.set_persist_snapshot(false);
         store.clear_all();
-        set_credential.set(None);
+        set_session.set(None);
         sync_browser_url(&WebRoute::List);
         set_route.set(WebRoute::List);
-    });
+        if let Some(auth) = remote_auth {
+            wasm_bindgen_futures::spawn_local(async move {
+                auth.logout_remote().await;
+            });
+        }
+    };
+
+    let on_session_expired = Callback::new(move |()| end_session(false));
+    let on_logout = Callback::new(move |()| end_session(true));
 
     Effect::new(move |_| {
         let ctrl = sync_ctrl.with_value(|c| c.clone());
@@ -487,23 +280,24 @@ pub fn App() -> impl IntoView {
                 if !cred.public_device {
                     store.restore_snapshot();
                 }
-                set_credential.set(Some(cred.clone()));
                 let services =
-                    HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
+                    HttpBackend::new(cfg.api_base, Some(cred.token.clone())).into_services(store);
+                set_session.set(Some(ActiveSession {
+                    credential: cred,
+                    services: services.clone(),
+                }));
                 match services.auth.verify_session().await {
                     Ok(_) => {
-                        bootstrap_session(services, store, ctrl, clear_local_session).await;
+                        bootstrap_session(services, store, ctrl, on_session_expired).await;
                     }
-                    Err(UiError::Unauthorized) => {
-                        clear_local_session.run(());
-                    }
+                    Err(UiError::Unauthorized) => on_session_expired.run(()),
                     Err(_) => {
                         store.conn.set(ConnState::Offline);
                         ctrl.connect(
                             services.sync_gateway,
                             services.settings,
                             store,
-                            clear_local_session,
+                            on_session_expired,
                         );
                     }
                 }
@@ -513,32 +307,18 @@ pub fn App() -> impl IntoView {
 
     let on_logged_in = Callback::new(move |cred: StoredCredential| {
         store.set_persist_snapshot(!cred.public_device);
-        set_credential.set(Some(cred.clone()));
         if let Some(cfg) = config.get_untracked() {
             let services =
-                HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
+                HttpBackend::new(cfg.api_base, Some(cred.token.clone())).into_services(store);
+            set_session.set(Some(ActiveSession {
+                credential: cred,
+                services: services.clone(),
+            }));
             let ctrl = sync_ctrl.with_value(|c| c.clone());
             wasm_bindgen_futures::spawn_local(async move {
-                bootstrap_session(services, store, ctrl, clear_local_session).await;
+                bootstrap_session(services, store, ctrl, on_session_expired).await;
             });
         }
-    });
-
-    let handle_logout = Callback::new(move |()| {
-        sync_ctrl.with_value(|c| c.disconnect());
-        clear_credential();
-        store.set_persist_snapshot(false);
-        if let (Some(cfg), Some(cred)) = (config.get_untracked(), credential.get_untracked()) {
-            let services =
-                HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
-            wasm_bindgen_futures::spawn_local(async move {
-                services.auth.logout().await;
-            });
-        }
-        store.clear_all();
-        set_credential.set(None);
-        sync_browser_url(&WebRoute::List);
-        set_route.set(WebRoute::List);
     });
 
     view! {
@@ -546,7 +326,7 @@ pub fn App() -> impl IntoView {
             let Some(cfg) = config.get() else {
                 return view! { <div class="dtd-empty">"加载中…"</div> }.into_any();
             };
-            let Some(cred) = credential.get() else {
+            let Some(active) = session.get() else {
                 let auth = HttpBackend::new(cfg.api_base.clone(), None)
                     .into_services(store)
                     .auth;
@@ -555,15 +335,14 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any();
             };
-
-            let services = HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
+            let _ = &active.credential;
             view! {
                 <AuthenticatedShell
                     app_name=cfg.app_name
-                    services=services
+                    services=active.services
                     route=route
                     set_route=set_route
-                    on_logout=handle_logout
+                    on_logout=on_logout
                 />
             }
             .into_any()

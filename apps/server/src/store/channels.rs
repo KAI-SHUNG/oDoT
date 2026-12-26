@@ -4,7 +4,8 @@ use crate::store::mapping::{ch_type_str, str_ch_type};
 use crate::store::traits::{ChannelRepo, NewStoredChannel, StoredChannel};
 use async_trait::async_trait;
 use protocol::{ChannelId, LastDelivery, SessionId, Timestamp};
-use sqlx::Row;
+use sqlx::{QueryBuilder, Row, Sqlite};
+use std::collections::HashMap;
 
 const SELECT_CHANNEL_WITH_LAST_DELIVERY: &str = "\
 SELECT c.id, c.type, c.name, c.enabled, c.config, c.session_id, c.created_at, \
@@ -16,7 +17,10 @@ LEFT JOIN ( \
     FROM deliveries \
 ) ld ON ld.channel_id = c.id AND ld.rn = 1";
 
-fn row_to_stored_channel(row: &sqlx::sqlite::SqliteRow) -> Result<StoredChannel, AppError> {
+fn row_to_stored_channel_core(
+    row: &sqlx::sqlite::SqliteRow,
+    last_delivery: Option<LastDelivery>,
+) -> Result<StoredChannel, AppError> {
     let id_str: String = row.get("id");
     let id: ChannelId = id_str
         .parse()
@@ -27,18 +31,6 @@ fn row_to_stored_channel(row: &sqlx::sqlite::SqliteRow) -> Result<StoredChannel,
         .map(|s| s.parse::<SessionId>())
         .transpose()
         .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    let ld_state: Option<String> = row.get("ld_state");
-    let ld_at: Option<i64> = row.get("ld_at");
-    let last_delivery = match (ld_state, ld_at) {
-        (Some(state), Some(at_ms)) => Some(LastDelivery {
-            at: Timestamp::from_millisecond(at_ms)
-                .map_err(|e| AppError::Internal(e.to_string()))?,
-            ok: matches!(state.as_str(), "sent" | "acked"),
-            error: row.get("ld_error"),
-        }),
-        _ => None,
-    };
 
     Ok(StoredChannel {
         id,
@@ -51,6 +43,21 @@ fn row_to_stored_channel(row: &sqlx::sqlite::SqliteRow) -> Result<StoredChannel,
         created_at: Timestamp::from_millisecond(row.get("created_at"))
             .map_err(|e| AppError::Internal(e.to_string()))?,
     })
+}
+
+fn row_to_stored_channel(row: &sqlx::sqlite::SqliteRow) -> Result<StoredChannel, AppError> {
+    let ld_state: Option<String> = row.get("ld_state");
+    let ld_at: Option<i64> = row.get("ld_at");
+    let last_delivery = match (ld_state, ld_at) {
+        (Some(state), Some(at_ms)) => Some(LastDelivery {
+            at: Timestamp::from_millisecond(at_ms)
+                .map_err(|e| AppError::Internal(e.to_string()))?,
+            ok: matches!(state.as_str(), "sent" | "acked"),
+            error: row.get("ld_error"),
+        }),
+        _ => None,
+    };
+    row_to_stored_channel_core(row, last_delivery)
 }
 
 #[async_trait]
@@ -69,6 +76,30 @@ impl ChannelRepo for SqliteStore {
             .await?
             .ok_or_else(|| AppError::NotFound("通道不存在".into()))?;
         row_to_stored_channel(&row)
+    }
+
+    async fn get_channels_for_dispatch(
+        &self,
+        ids: &[ChannelId],
+    ) -> Result<HashMap<ChannelId, StoredChannel>, AppError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+            "SELECT id, type, name, enabled, config, session_id, created_at FROM channels WHERE id IN (",
+        );
+        let mut sep = qb.separated(", ");
+        for id in ids {
+            sep.push_bind(id.to_string());
+        }
+        qb.push(")");
+        let rows = qb.build().fetch_all(&self.pool).await?;
+        let mut out = HashMap::with_capacity(rows.len());
+        for row in &rows {
+            let ch = row_to_stored_channel_core(row, None)?;
+            out.insert(ch.id, ch);
+        }
+        Ok(out)
     }
 
     async fn find_desktop_channel_by_session(

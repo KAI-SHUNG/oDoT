@@ -14,10 +14,11 @@ use protocol::{
     SseEvent, SyncResponse, Timestamp, View, filter_view, sort_items, validate_new_item,
     validate_patch_item,
 };
+use serde::Deserialize;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct ItemListQuery {
     pub view: Option<View>,
     pub kind: Option<ItemKind>,

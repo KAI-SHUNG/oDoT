@@ -9,22 +9,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use protocol::{
-    BatchRequest, BatchResponse, CivilDate, Item, ItemId, ItemKind, ListItemsResponse, MoveTarget,
-    NewItem, PatchItem, QuickCreateRequest, QuickCreateResponse, View,
+    BatchRequest, BatchResponse, Item, ItemId, ListItemsResponse, MoveTarget, NewItem, PatchItem,
+    QuickCreateRequest, QuickCreateResponse,
 };
 use serde::Deserialize;
-
-#[derive(Debug, Deserialize)]
-pub struct ListQueryParams {
-    pub view: Option<View>,
-    pub kind: Option<ItemKind>,
-    pub from: Option<CivilDate>,
-    pub to: Option<CivilDate>,
-    pub days: Option<u32>,
-    pub q: Option<String>,
-    pub tag: Option<String>,
-    pub limit: Option<u32>,
-}
 
 #[utoipa::path(
     get,
@@ -34,21 +22,9 @@ pub struct ListQueryParams {
 pub async fn list_items(
     State(state): State<AppState>,
     _auth: AuthSession,
-    Query(params): Query<ListQueryParams>,
+    Query(params): Query<ItemListQuery>,
 ) -> Result<Json<ListItemsResponse>, AppError> {
-    let resp = state
-        .items
-        .list_items(ItemListQuery {
-            view: params.view,
-            kind: params.kind,
-            from: params.from,
-            to: params.to,
-            days: params.days,
-            q: params.q,
-            tag: params.tag,
-            limit: params.limit,
-        })
-        .await?;
+    let resp = state.items.list_items(params).await?;
     Ok(Json(resp))
 }
 

@@ -23,9 +23,10 @@ pub enum UiError {
     Network(String),
 }
 
-/// Narrow boundary decoupling shared UI components from HTTP (Web) or Tauri IPC (Win).
+/// Narrow, dyn-compatible boundary decoupling shared UI components & services
+/// from HTTP (Web) or Tauri IPC (Win). Clone lives on concrete holders (`Arc<dyn Backend>`).
 #[async_trait(?Send)]
-pub trait Backend: Clone + 'static {
+pub trait Backend: Send + Sync + 'static {
     async fn get_item(&self, id: ItemId) -> Result<Item, UiError>;
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError>;
     async fn quick_create(&self, text: String) -> Result<Item, UiError>;

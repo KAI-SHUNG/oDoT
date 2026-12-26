@@ -1,6 +1,5 @@
 use crate::clock::Clock;
 use crate::config::NotifyConfig;
-use crate::error::AppError;
 use crate::events::EventHub;
 use crate::notify::{
     DeliveryContext, Notifier, NotifyError, SendOutcome, bark::BarkNotifier,
@@ -12,10 +11,10 @@ use crate::store::traits::{
     ChannelRepo, DeliveryTransition, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use protocol::{
-    Channel, ChannelType, DeliveryState, ItemStatus, NotificationId, NotificationLevel,
+    Channel, ChannelId, ChannelType, DeliveryState, ItemId, NotificationId, NotificationLevel,
     NotificationPayload, Timestamp,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,17 +275,40 @@ impl Dispatcher {
             }
         };
 
+        // Batch-prefetch item active flags (narrow SELECT, no tags/reminders) and channels
+        // (narrow SELECT, no `last_delivery` window join) once for the entire due batch.
+        let item_ids: Vec<ItemId> = due
+            .iter()
+            .filter_map(|d| d.item_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let active_items = match self.items.get_item_active_states(&item_ids).await {
+            Ok(map) => map,
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to batch-check item active states before dispatch");
+                return;
+            }
+        };
+
+        let channel_ids: Vec<ChannelId> = due
+            .iter()
+            .map(|d| d.channel_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let mut channels_by_id = match self.channels.get_channels_for_dispatch(&channel_ids).await {
+            Ok(map) => map,
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to batch-prefetch channels before dispatch");
+                return;
+            }
+        };
+
         for d in due {
             // 1. Re-verify associated item is still open and not soft-deleted.
             if let Some(item_id) = d.item_id {
-                let still_active = match self.items.get_item(item_id).await {
-                    Ok(item) => item.status == ItemStatus::Open && item.deleted_at.is_none(),
-                    Err(AppError::NotFound(_)) => false,
-                    Err(e) => {
-                        tracing::warn!(error = %e, %item_id, "failed to verify item before dispatch");
-                        continue;
-                    }
-                };
+                let still_active = active_items.get(&item_id).copied().unwrap_or(false);
                 if !still_active {
                     self.commit_transition(
                         &d.delivery_id,
@@ -304,10 +326,10 @@ impl Dispatcher {
                 }
             }
 
-            // 2. Load channel, distinguishing transient storage errors from missing/disabled channels.
-            let stored = match self.channels.get_channel(d.channel_id).await {
-                Ok(s) if s.enabled => s,
-                Ok(_) | Err(AppError::NotFound(_)) => {
+            // 2. Verify channel exists and is still enabled (re-checked after in-batch 410 disables).
+            let stored = match channels_by_id.get(&d.channel_id) {
+                Some(s) if s.enabled => s.clone(),
+                _ => {
                     self.commit_transition(
                         &d.delivery_id,
                         d.attempts,
@@ -320,10 +342,6 @@ impl Dispatcher {
                         now,
                     )
                     .await;
-                    continue;
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, channel_id = %d.channel_id, "transient error loading channel");
                     continue;
                 }
             };
@@ -432,7 +450,7 @@ impl Dispatcher {
             if committed && decision.disable_channel {
                 // Only disable if the channel still holds the same encrypted subscription config
                 // so an old 410 cannot disable a freshly renewed subscription.
-                if let Err(err) = self
+                match self
                     .channels
                     .disable_channel_if_config_matches(
                         d.channel_id,
@@ -441,7 +459,15 @@ impl Dispatcher {
                     )
                     .await
                 {
-                    tracing::warn!(error = %err, channel_id = %d.channel_id, "failed to disable expired channel");
+                    Ok(true) => {
+                        if let Some(ch) = channels_by_id.get_mut(&d.channel_id) {
+                            ch.enabled = false;
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        tracing::warn!(error = %err, channel_id = %d.channel_id, "failed to disable expired channel");
+                    }
                 }
             }
         }

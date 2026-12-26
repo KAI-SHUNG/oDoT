@@ -246,6 +246,12 @@ mod tests {
     impl ChannelRepo for MockChannelRepo {
         async fn list_channels(&self) -> Result<Vec<StoredChannel>, AppError> { Ok(vec![]) }
         async fn get_channel(&self, _id: ChannelId) -> Result<StoredChannel, AppError> { unreachable!() }
+        async fn get_channels_for_dispatch(
+            &self,
+            _ids: &[ChannelId],
+        ) -> Result<std::collections::HashMap<ChannelId, StoredChannel>, AppError> {
+            Ok(std::collections::HashMap::new())
+        }
         async fn find_desktop_channel_by_session(&self, _sid: SessionId) -> Result<Option<StoredChannel>, AppError> { Ok(None) }
         async fn insert_channel(&self, _rec: &NewStoredChannel) -> Result<StoredChannel, AppError> { unreachable!() }
         async fn update_channel(&self, _id: ChannelId, _n: &str, _e: bool, _c: &str, _now: Timestamp) -> Result<StoredChannel, AppError> { unreachable!() }

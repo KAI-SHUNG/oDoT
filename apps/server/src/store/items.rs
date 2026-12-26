@@ -2,7 +2,7 @@ use crate::domain::reminder::{LifecycleReminderEffect, lifecycle_reminder_effect
 use crate::error::AppError;
 use crate::store::SqliteStore;
 use crate::store::mapping::{
-    expand_schedule, kind_str, rem_state_str, row_to_item, row_to_reminder, status_str,
+    expand_schedule, kind_str, rem_state_str, row_to_item, row_to_reminder, status_str, str_status,
 };
 use crate::store::traits::{
     BatchPatchPreparer, ItemQueryFilter, ItemRepo, NewItemRecord, PreparedReminder,
@@ -251,16 +251,42 @@ async fn update_item_tx(
     get_item_tx(tx, id).await
 }
 
+struct ItemLifecycleMeta {
+    status: ItemStatus,
+    deleted: bool,
+    version: u32,
+}
+
+async fn get_item_lifecycle_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: ItemId,
+) -> Result<ItemLifecycleMeta, AppError> {
+    let row = sqlx::query("SELECT status, deleted_at, version FROM items WHERE id = ?")
+        .bind(id.to_string())
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("条目不存在".into()))?;
+    let status = str_status(row.get::<String, _>("status").as_str());
+    let deleted = row.get::<Option<i64>, _>("deleted_at").is_some();
+    let version = row.get::<i64, _>("version") as u32;
+    Ok(ItemLifecycleMeta {
+        status,
+        deleted,
+        version,
+    })
+}
+
 async fn soft_delete_item_tx(
     tx: &mut Transaction<'_, Sqlite>,
     id: ItemId,
     if_match: Option<u32>,
     now: Timestamp,
 ) -> Result<u64, AppError> {
-    let current = get_item_tx(tx, id).await?;
+    let meta = get_item_lifecycle_tx(tx, id).await?;
     if let Some(expected) = if_match
-        && current.version != expected
+        && meta.version != expected
     {
+        let current = get_item_tx(tx, id).await?;
         return Err(AppError::VersionMismatch(Box::new(current)));
     }
     let rev = SqliteStore::next_rev_tx(tx).await?;
@@ -275,9 +301,9 @@ async fn soft_delete_item_tx(
     .execute(&mut **tx)
     .await?;
     let effect = lifecycle_reminder_effect(
-        current.status == ItemStatus::Open,
-        current.deleted_at.is_some(),
-        current.status == ItemStatus::Open,
+        meta.status == ItemStatus::Open,
+        meta.deleted,
+        meta.status == ItemStatus::Open,
         true,
     );
     apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
@@ -289,7 +315,7 @@ async fn complete_item_tx(
     id: ItemId,
     now: Timestamp,
 ) -> Result<Item, AppError> {
-    let current = get_item_tx(tx, id).await?;
+    let meta = get_item_lifecycle_tx(tx, id).await?;
     let rev = SqliteStore::next_rev_tx(tx).await?;
     let id_str = id.to_string();
     sqlx::query(
@@ -301,12 +327,8 @@ async fn complete_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    let effect = lifecycle_reminder_effect(
-        current.status == ItemStatus::Open,
-        current.deleted_at.is_some(),
-        false,
-        current.deleted_at.is_some(),
-    );
+    let effect =
+        lifecycle_reminder_effect(meta.status == ItemStatus::Open, meta.deleted, false, meta.deleted);
     apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     get_item_tx(tx, id).await
 }
@@ -316,7 +338,7 @@ async fn reopen_item_tx(
     id: ItemId,
     now: Timestamp,
 ) -> Result<Item, AppError> {
-    let current = get_item_tx(tx, id).await?;
+    let meta = get_item_lifecycle_tx(tx, id).await?;
     let rev = SqliteStore::next_rev_tx(tx).await?;
     let id_str = id.to_string();
     sqlx::query(
@@ -327,12 +349,8 @@ async fn reopen_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    let effect = lifecycle_reminder_effect(
-        current.status == ItemStatus::Open,
-        current.deleted_at.is_some(),
-        true,
-        current.deleted_at.is_some(),
-    );
+    let effect =
+        lifecycle_reminder_effect(meta.status == ItemStatus::Open, meta.deleted, true, meta.deleted);
     apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     get_item_tx(tx, id).await
 }
@@ -342,7 +360,7 @@ async fn restore_item_tx(
     id: ItemId,
     now: Timestamp,
 ) -> Result<Item, AppError> {
-    let current = get_item_tx(tx, id).await?;
+    let meta = get_item_lifecycle_tx(tx, id).await?;
     let rev = SqliteStore::next_rev_tx(tx).await?;
     let id_str = id.to_string();
     sqlx::query(
@@ -354,9 +372,9 @@ async fn restore_item_tx(
     .execute(&mut **tx)
     .await?;
     let effect = lifecycle_reminder_effect(
-        current.status == ItemStatus::Open,
-        current.deleted_at.is_some(),
-        current.status == ItemStatus::Open,
+        meta.status == ItemStatus::Open,
+        meta.deleted,
+        meta.status == ItemStatus::Open,
         false,
     );
     apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
@@ -451,6 +469,51 @@ impl ItemRepo for SqliteStore {
         let item = get_item_tx(&mut tx, id).await?;
         tx.commit().await?;
         Ok(item)
+    }
+
+    async fn get_items_by_ids(&self, ids: &[ItemId]) -> Result<HashMap<ItemId, Item>, AppError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut tx = self.pool.begin().await?;
+        let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT * FROM items WHERE id IN (");
+        let mut sep = qb.separated(", ");
+        for id in ids {
+            sep.push_bind(id.to_string());
+        }
+        qb.push(")");
+        let rows = qb.build().fetch_all(&mut *tx).await?;
+        let hydrated = hydrate_item_rows_tx(&mut tx, rows).await?;
+        tx.commit().await?;
+        Ok(hydrated.into_iter().map(|it| (it.id, it)).collect())
+    }
+
+    async fn get_item_active_states(
+        &self,
+        ids: &[ItemId],
+    ) -> Result<HashMap<ItemId, bool>, AppError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut qb: QueryBuilder<'_, Sqlite> =
+            QueryBuilder::new("SELECT id, status, deleted_at FROM items WHERE id IN (");
+        let mut sep = qb.separated(", ");
+        for id in ids {
+            sep.push_bind(id.to_string());
+        }
+        qb.push(")");
+        let rows = qb.build().fetch_all(&self.pool).await?;
+        let mut out = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let id_str: String = row.get("id");
+            let id: ItemId = id_str
+                .parse()
+                .map_err(|e| AppError::Internal(format!("invalid item id: {e}")))?;
+            let status = str_status(row.get::<String, _>("status").as_str());
+            let deleted = row.get::<Option<i64>, _>("deleted_at").is_some();
+            out.insert(id, status == ItemStatus::Open && !deleted);
+        }
+        Ok(out)
     }
 
     async fn query_items(&self, filter: &ItemQueryFilter) -> Result<Vec<Item>, AppError> {

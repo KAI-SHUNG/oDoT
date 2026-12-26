@@ -7,9 +7,10 @@ use crate::store::traits::{
     ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use protocol::{
-    AckRequest, ItemKind, ItemStatus, Notification, NotificationId, ReminderState, SessionId,
-    Timestamp,
+    AckRequest, ItemId, ItemKind, ItemStatus, Notification, NotificationId, ReminderState,
+    SessionId, Timestamp,
 };
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -58,11 +59,19 @@ impl ReminderService {
         let enabled_channels = self.channels.list_enabled_channel_ids().await?;
         let grace_ms = missed_grace_minutes * 60_000;
 
+        // Batch-fetch all distinct items referenced by this claim window instead of N+1 queries.
+        let distinct_item_ids: Vec<ItemId> = due
+            .iter()
+            .map(|r| r.item_id)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let items_by_id = self.items.get_items_by_ids(&distinct_item_ids).await?;
+
         let mut created_ids = Vec::new();
         for rem in due {
-            let item = match self.items.get_item(rem.item_id).await {
-                Ok(it) => it,
-                Err(_) => continue,
+            let Some(item) = items_by_id.get(&rem.item_id) else {
+                continue;
             };
 
             if item.status != ItemStatus::Open || item.deleted_at.is_some() {
@@ -80,9 +89,9 @@ impl ReminderService {
             }
 
             let delayed = now.as_millisecond() - rem.fire_at.as_millisecond() > 120_000;
-            let level = notification_level_for_item(&item);
+            let level = notification_level_for_item(item);
             let (title, body) = build_notification_text(
-                &item,
+                item,
                 &rem.trigger,
                 rem.is_snooze,
                 delayed,

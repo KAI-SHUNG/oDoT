@@ -7,6 +7,7 @@ mod pages;
 mod push;
 mod router;
 mod services;
+mod shell_actions;
 mod storage;
 mod store;
 mod sync;

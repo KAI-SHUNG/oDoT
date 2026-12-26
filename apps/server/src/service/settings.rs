@@ -152,6 +152,18 @@ mod tests {
         async fn ping(&self) -> Result<(), AppError> { Ok(()) }
         async fn current_rev(&self) -> Result<u64, AppError> { Ok(1) }
         async fn get_item(&self, _id: ItemId) -> Result<Item, AppError> { unreachable!() }
+        async fn get_items_by_ids(
+            &self,
+            _ids: &[ItemId],
+        ) -> Result<std::collections::HashMap<ItemId, Item>, AppError> {
+            Ok(std::collections::HashMap::new())
+        }
+        async fn get_item_active_states(
+            &self,
+            _ids: &[ItemId],
+        ) -> Result<std::collections::HashMap<ItemId, bool>, AppError> {
+            Ok(std::collections::HashMap::new())
+        }
         async fn query_items(&self, _f: &ItemQueryFilter) -> Result<Vec<Item>, AppError> { Ok(vec![]) }
         async fn list_non_deleted_items(&self) -> Result<Vec<Item>, AppError> {
             Ok(self.items.clone())

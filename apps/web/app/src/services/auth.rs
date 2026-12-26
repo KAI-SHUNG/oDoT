@@ -1,4 +1,4 @@
-use crate::auth::{StoredCredential, clear_credential, save_credential};
+use crate::auth::{StoredCredential, save_credential};
 use crate::services::AuthGateway;
 use protocol::{DeviceInfo, DeviceKind, LoginRequest, SessionInfo};
 use ui::UiError;
@@ -47,10 +47,9 @@ impl AuthService {
         self.gateway.verify_session().await
     }
 
-    pub async fn logout(&self) {
-        // Clear local credential synchronously before network I/O so an immediate reload
-        // can never leave a stale token behind in browser storage.
-        clear_credential();
+    /// Best-effort remote session revocation without touching browser storage (used by the
+    /// unified session teardown flow after local credentials have already been cleared once).
+    pub async fn logout_remote(&self) {
         let _ = self.gateway.logout().await;
     }
 }
