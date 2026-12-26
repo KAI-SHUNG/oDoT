@@ -1,6 +1,6 @@
 # 13 · oDoT 跨端行为、通知与独立运行改造方案
 
-**2026-12-26 · 代码审查与实施建议 · 批次 1–3 及批次 4（C3 / S2 / R3 双端 UI 统一）已完成（`refactor` 分支），批次 4 其余项（R1–R2 / B3）与批次 5–6 待实施**
+**2026-12-26 · 代码审查与实施建议 · 批次 1–3 及批次 4（C3 / S2 / R1 / R2 / R3 双端 UI 统一）已完成（`refactor` 分支），批次 4 其余项（R3 Web 壳 / B3）与批次 5–6 待实施**
 
 基线为 `c2635e7`（PWA Web Push 提交），包含 iOS PWA 通知、迁移 0003 和 Service Worker。行号按当前文件从 1 开始，范围含首尾。所有源码链接相对于本文件，若行号移动，以旁边的符号名和行为为准。标注“新增”的路径是建议落点，尚无行号。
 
@@ -251,7 +251,7 @@
 <a id="cleanup"></a>
 ## 7. 大类、接口和重复渲染的拆分位置
 
-### R1 · Windows 原生核心
+### R1 · Windows 原生核心 [DONE]
 
 [apps/win/src-tauri/src/state.rs:39-98](../apps/win/src-tauri/src/state.rs#L39-L98) 的 `AppState` 有 15 个字段、33 个公开方法（含构造）。[apps/win/src-tauri/src/core/sync.rs:57-84](../apps/win/src-tauri/src/core/sync.rs#L57-L84) 也持有 API、凭据、缓存、内存库和事件出口。保留一个组合入口，逐个抽走行为。仅为减少字段再包一层依赖集合，无法解决多处重置状态的问题。
 
@@ -263,7 +263,7 @@
 | [apps/win/src-tauri/src/state.rs:488-558](../apps/win/src-tauri/src/state.rs#L488-L558)、[apps/win/src-tauri/src/hotkeys.rs:213-258](../apps/win/src-tauri/src/hotkeys.rs#L213-L258)、[apps/win/src-tauri/src/settings.rs:332-346](../apps/win/src-tauri/src/settings.rs#L332-L346) | 本地设置服务对校验、重绑、写盘和通知统一排序。写盘失败回滚成功重绑的热键，窗口尺寸保存避免旧快照覆盖新设置 | 配置文件写失败、快捷键占用或并发调整窗口时，内存、磁盘与系统绑定可核对 |
 | [apps/win/src-tauri/src/state.rs:767-842](../apps/win/src-tauri/src/state.rs#L767-L842) | 将 URL、热键回滚、快速添加和历史场景拆成独立测试，另留一条组合测试 | 修改历史逻辑不必启动真实快捷键、凭据或窗口环境 |
 
-### R2 · Windows 桥接和窗口
+### R2 · Windows 桥接和窗口 [DONE]
 
 - [apps/win/ui/src/bridge.rs:7-132](../apps/win/ui/src/bridge.rs#L7-L132) 对应 [apps/win/src-tauri/src/core/store.rs:8-32](../apps/win/src-tauri/src/core/store.rs#L8-L32)、[apps/win/src-tauri/src/state.rs:21-35](../apps/win/src-tauri/src/state.rs#L21-L35)、[apps/win/src-tauri/src/settings.rs:79-173](../apps/win/src-tauri/src/settings.rs#L79-L173)。移动 IPC 模型和默认值到 Windows 共用类型。`top_margin` 的缺省回退在 UI 为 4，在原生为 8，完整载荷通常会覆盖它。用缺字段、旧设置和完整载荷验证两侧一致。
 - [apps/win/ui/src/bridge.rs:134-224](../apps/win/ui/src/bridge.rs#L134-L224)、[227-339](../apps/win/ui/src/bridge.rs#L227-L339)、[341-445](../apps/win/ui/src/bridge.rs#L341-L445) 拆为命令调用、事件监听、主题和窗口 DOM。`invoke_unit` 当前把失败转成成功，应传播真实结果。[apps/win/src-tauri/src/settings.rs:296-301](../apps/win/src-tauri/src/settings.rs#L296-L301) 的旧遮罩系数只有测试使用，实际显示由 UI 计算。保留一份生产规则并迁移测试。
@@ -342,7 +342,7 @@
 | 1 · 可单独修复 **[DONE]** | C1、C2、A2 的重做回滚、A4 取消解析、N2 关闭反馈 | 先在现有位置补回归测试。用户立即看到正确日期、原文、失败提示和可重试历史 |
 | 2 · 数据正确性 **[DONE]** | S1、B1、B2、N3 条件写回，可并行拆分 | 501 条完整、事务内连续修改不丢字段、重开恢复提醒、ACK 不被覆盖 |
 | 3 · 统一协议和行为 **[DONE]** | N1、N4、A1、A2，随后 A3、A4 | 旧 SSE 和 SW 兼容，跨窗口历史只执行一次。协议变更先于调用方 |
-| 4 · 状态与结构整理（C3 / S2 **[DONE]**） | C3、S2、R1–R3、B3，承接前三批 | 一处管理会话和日期。行为测试可脱离 GUI 跑。单次增量不触发全量读取 |
+| 4 · 状态与结构整理（C3 / S2 / R1 / R2 **[DONE]**） | C3、S2、R1–R3、B3，承接前三批 | 一处管理会话和日期。行为测试可脱离 GUI 跑。单次增量不触发全量读取 |
 | 5 · 单机可用 | L1、L2 先做操作和持久化，再接 L3 | 无远程配置，断网启动、编辑、重启、备份恢复、提醒能力提示全部通过 |
 | 6 · 可选双向同步 | 仅在明确需要后实施 L4 | 幂等、冲突、设备切换、崩溃重放和调度交接全部通过再启用 |
 

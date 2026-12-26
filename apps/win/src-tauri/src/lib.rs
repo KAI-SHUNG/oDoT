@@ -5,6 +5,7 @@ pub mod hotkeys;
 pub mod island;
 pub mod notify;
 pub mod settings;
+pub mod settings_service;
 pub mod single_instance;
 pub mod state;
 pub mod tray;

@@ -14,6 +14,7 @@ name = "win-ui-app"
 path = "src/main.rs"
 
 [dependencies]
+win-ipc-types = { path = "../ipc-types" }
 protocol = { path = "../../../crates/protocol" }
 quickadd = { path = "../../../crates/quickadd" }
 client-core = { path = "../../../crates/client-core" }

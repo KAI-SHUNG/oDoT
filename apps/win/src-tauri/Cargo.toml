@@ -21,6 +21,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build.workspace = true
 
 [dependencies]
+win-ipc-types = { path = "../ipc-types" }
 client = { path = "../../../crates/client", features = ["native"] }
 client-core = { path = "../../../crates/client-core" }
 protocol = { path = "../../../crates/protocol" }

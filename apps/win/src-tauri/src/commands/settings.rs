@@ -1,20 +1,8 @@
 use crate::core::error::IpcError;
-use crate::hotkeys::HotkeyAction;
 use crate::settings::LocalSettings;
 use crate::state::AppState;
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
-
-#[derive(Debug, Deserialize)]
-pub struct HotkeyTestArgs {
-    pub accelerator: String,
-    pub for_action: Option<HotkeyAction>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct HotkeyTestResult {
-    pub normalized: String,
-}
+pub use win_ipc_types::{HotkeyTestArgs, HotkeyTestResult};
 
 #[tauri::command]
 pub fn local_settings_get(state: State<'_, AppState>) -> LocalSettings {

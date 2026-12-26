@@ -1,4 +1,4 @@
-use crate::bridge::{self, LocalSettingsDto};
+use crate::bridge::{self, HotkeyAction, LocalSettings, ThemePref};
 use crate::components::hotkey_recorder::HotkeyRecorderRow;
 use leptos::prelude::*;
 use ui::{
@@ -8,9 +8,9 @@ use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn MainSettingsView(
-    settings: ReadSignal<Option<LocalSettingsDto>>,
+    settings: ReadSignal<Option<LocalSettings>>,
     on_back: Callback<()>,
-    on_saved: Callback<LocalSettingsDto>,
+    on_saved: Callback<LocalSettings>,
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let (draft, set_draft) = signal(settings.get_untracked());
@@ -69,7 +69,9 @@ pub fn MainSettingsView(
             })}
 
             {move || draft.get().map(|cur| {
-                let cur_theme = Signal::derive(move || draft.get().map(|d| d.theme).unwrap_or_else(|| "system".into()));
+                let cur_theme = Signal::derive(move || {
+                    draft.get().map(|d| d.theme.as_str().to_string()).unwrap_or_else(|| "system".into())
+                });
                 let locked = Signal::derive(move || draft.get().map(|d| d.island.position_locked).unwrap_or(true));
                 let hide_fs = Signal::derive(move || draft.get().map(|d| d.island.hide_on_fullscreen).unwrap_or(true));
                 let toast_on = Signal::derive(move || draft.get().map(|d| d.notify.toast).unwrap_or(true));
@@ -116,7 +118,7 @@ pub fn MainSettingsView(
                         <HotkeyRecorderRow
                             label="展开/收起顶部灵动岛"
                             hint="默认 Alt+/"
-                            action_key="island_toggle"
+                            action=HotkeyAction::IslandToggle
                             value=hk_island
                             on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.hotkeys.island_toggle = v; }))
                             on_probe_feedback=on_probe_feedback
@@ -125,7 +127,7 @@ pub fn MainSettingsView(
                         <HotkeyRecorderRow
                             label="显示/隐藏主窗口"
                             hint="默认 Alt+Shift+/"
-                            action_key="main_toggle"
+                            action=HotkeyAction::MainToggle
                             value=hk_main
                             on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.hotkeys.main_toggle = v; }))
                             on_probe_feedback=on_probe_feedback
@@ -194,7 +196,7 @@ pub fn MainSettingsView(
                                     SegmentedOption::new("dark".to_string(), "深色"),
                                 ]
                                 value=cur_theme
-                                on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.theme = v; }))
+                                on_change=Callback::new(move |v: String| set_draft.update(|d| if let Some(s) = d { s.theme = ThemePref::from_str_lossy(&v); }))
                             />
                         </div>
                         <div class="dtd-form-divider"></div>

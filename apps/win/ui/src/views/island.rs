@@ -1,5 +1,6 @@
 use crate::bridge::{
-    self, ConnStatus, LocalSettingsDto, StoreDeltaDto, StoreSnapshotDto,
+    self, EVENT_ISLAND_COLLAPSE, EVENT_ISLAND_EXPAND, EVENT_SETTINGS_CHANGED, LocalSettings,
+    WindowStoreSignals,
 };
 use crate::components::island_list::IslandItemSection;
 use crate::components::island_pill::IslandPill;
@@ -11,24 +12,18 @@ use crate::island_dom::{
 use crate::island_drag::IslandDragController;
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
-use client_core::CalendarSnapshot;
-use protocol::{Item, ItemId, Timestamp, TzName};
 use leptos::prelude::*;
-use std::collections::BTreeMap;
+use protocol::{Item, ItemId, Timestamp};
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn IslandView() -> impl IntoView {
-    let (items_map, set_items_map) = signal(BTreeMap::<ItemId, Item>::new());
-    let (today, set_today) = signal(Timestamp::now().to_civil_date(&TzName::default()));
-    let (tz, set_tz) = signal(TzName::default());
-    let (conn, set_conn) = signal(ConnStatus::LoggedOut);
+    let store = WindowStoreSignals::new();
     let (expanded, set_expanded) = signal(false);
     let (locked, set_locked) = signal(true);
     let (offset_x, set_offset_x) = signal(0i32);
     let drag = IslandDragController::new(offset_x, set_offset_x);
     let (clock, set_clock) = signal(current_local_hm());
-    let (now_tick, set_now_tick) = signal(0u64);
 
     let (focus_zone, set_focus_zone) = signal(FocusZone::Input);
     let (selected_idx, set_selected_idx) = signal(None::<usize>);
@@ -41,45 +36,30 @@ pub fn IslandView() -> impl IntoView {
     let on_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
         set_timeout_ms(2200, move || {
-            if toast.get_untracked().as_deref() == Some(msg.as_str()) { set_toast.set(None); }
+            if toast.get_untracked().as_deref() == Some(msg.as_str()) {
+                set_toast.set(None);
+            }
         });
     });
 
-    let apply_snapshot = move |snap: StoreSnapshotDto| {
-        set_items_map.set(snap.items.into_iter().map(|i| (i.id, i)).collect());
-        set_today.set(snap.today);
-        set_tz.set(snap.tz);
-        set_conn.set(snap.conn);
-    };
-
     Effect::new(move |_| {
         spawn_local(async move {
-            // Register store/calendar listeners BEFORE fetching initial snapshot so no startup
-            // delta/snapshot emitted during bootstrap can be missed.
-            bridge::listen_event_ready::<StoreSnapshotDto>("store://snapshot", move |s| apply_snapshot(s)).await;
-            bridge::listen_event_ready::<StoreDeltaDto>("store://delta", move |delta| {
-                set_items_map.update(|map| { for item in delta.upserted { map.insert(item.id, item); } });
-            }).await;
-            bridge::listen_event_ready::<ConnStatus>("conn://status", move |st| set_conn.set(st)).await;
-            bridge::listen_event_ready::<CalendarSnapshot>("calendar://tick", move |cal| {
-                set_today.set(cal.today); set_tz.set(cal.tz);
-                set_now_tick.update(|n| *n = n.wrapping_add(1));
-            }).await;
+            bridge::subscribe_store_events(store, move |snap| store.apply_snapshot(snap)).await;
             if let Ok(settings) = bridge::fetch_settings().await {
                 bridge::apply_theme_and_glass(&settings);
                 set_locked.set(settings.island.position_locked);
                 set_offset_x.set(settings.island.offset_x);
             }
             if let Ok(snap) = bridge::fetch_snapshot_with_retry().await {
-                apply_snapshot(snap);
+                store.apply_snapshot(snap);
             }
         });
-        bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
+        bridge::listen_event::<LocalSettings>(EVENT_SETTINGS_CHANGED, move |s| {
             bridge::apply_theme_and_glass(&s);
             set_locked.set(s.island.position_locked);
             set_offset_x.set(s.island.offset_x);
         });
-        bridge::listen_event::<serde_json::Value>("island://expand", move |_| {
+        bridge::listen_event::<serde_json::Value>(EVENT_ISLAND_EXPAND, move |_| {
             set_editing_id.set(None);
             set_focus_zone.set(FocusZone::Input);
             set_selected_idx.set(None);
@@ -90,7 +70,7 @@ pub fn IslandView() -> impl IntoView {
                 focus_input_by_id("island-quick-input", false);
             });
         });
-        bridge::listen_event::<serde_json::Value>("island://collapse", move |_| {
+        bridge::listen_event::<serde_json::Value>(EVENT_ISLAND_COLLAPSE, move |_| {
             set_editing_id.set(None);
             set_expanded.set(false);
         });
@@ -101,14 +81,14 @@ pub fn IslandView() -> impl IntoView {
         });
         set_interval_ms(10_000, move || {
             set_clock.set(current_local_hm());
-            set_now_tick.update(|n| *n = n.wrapping_add(1));
+            store.set_now_tick.update(|n| *n = n.wrapping_add(1));
         });
     });
 
     let vm = Memo::new(move |_| {
-        let _ = now_tick.get();
-        let all: Vec<Item> = items_map.get().into_values().collect();
-        IslandViewModel::from_items(&all, today.get(), Timestamp::now(), &tz.get())
+        let _ = store.now_tick.get();
+        let all: Vec<Item> = store.items_map.get().into_values().collect();
+        IslandViewModel::from_items(&all, store.today.get(), Timestamp::now(), &store.tz.get())
     });
     let today_items = Signal::derive(move || vm.get().summary.today);
     let tomorrow_items = Signal::derive(move || vm.get().summary.tomorrow);
@@ -128,7 +108,7 @@ pub fn IslandView() -> impl IntoView {
         if raw.trim().is_empty() {
             return None;
         }
-        let parts: Vec<String> = quickadd::parse(&raw, today.get(), &tz.get())
+        let parts: Vec<String> = quickadd::parse(&raw, store.today.get(), &store.tz.get())
             .spans
             .into_iter()
             .map(|s| s.text)
@@ -158,8 +138,18 @@ pub fn IslandView() -> impl IntoView {
         };
         ev.prevent_default();
         let ctx = IslandActionCtx {
-            today, tz, draft, set_draft, set_focus_zone, selected_idx, set_selected_idx,
-            editing_id, set_editing_id, edit_text, set_edit_text, on_toast,
+            today: store.today,
+            tz: store.tz,
+            draft,
+            set_draft,
+            set_focus_zone,
+            selected_idx,
+            set_selected_idx,
+            editing_id,
+            set_editing_id,
+            edit_text,
+            set_edit_text,
+            on_toast,
         };
         dispatch_island_intent(intent, &flat, &ctx);
     };
@@ -191,7 +181,7 @@ pub fn IslandView() -> impl IntoView {
                     }
                 }
             >
-                <IslandPill vm=vm conn=conn clock=clock />
+                <IslandPill vm=vm conn=store.conn clock=clock />
 
                 <div id="island-exp-inner" class="island-expanded">
                     <div class="island-input-box">
@@ -220,8 +210,8 @@ pub fn IslandView() -> impl IntoView {
                     <div class="island-list">
                         <IslandItemSection
                             title="今天"
-                            grouped_day=Signal::derive(move || Some(today.get()))
-                            items=today_items base_idx=today_base today=today tz=tz
+                            grouped_day=Signal::derive(move || Some(store.today.get()))
+                            items=today_items base_idx=today_base today=store.today tz=store.tz
                             focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                             edit_text=edit_text set_focus_zone=set_focus_zone
                             set_selected_idx=set_selected_idx set_edit_text=set_edit_text
@@ -230,8 +220,8 @@ pub fn IslandView() -> impl IntoView {
                         <div class="island-divider"></div>
                         <IslandItemSection
                             title="明天"
-                            grouped_day=Signal::derive(move || today.get().tomorrow().ok())
-                            items=tomorrow_items base_idx=tomorrow_base today=today tz=tz
+                            grouped_day=Signal::derive(move || store.today.get().tomorrow().ok())
+                            items=tomorrow_items base_idx=tomorrow_base today=store.today tz=store.tz
                             focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                             edit_text=edit_text set_focus_zone=set_focus_zone
                             set_selected_idx=set_selected_idx set_edit_text=set_edit_text

@@ -1,4 +1,4 @@
-use crate::bridge;
+use crate::bridge::{self, HotkeyAction};
 use crate::hotkey_capture::key_chord_to_accelerator;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -8,7 +8,7 @@ use wasm_bindgen_futures::spawn_local;
 pub fn HotkeyRecorderRow(
     label: &'static str,
     hint: &'static str,
-    action_key: &'static str,
+    action: HotkeyAction,
     #[prop(into)] value: Signal<String>,
     on_change: Callback<String>,
     on_probe_feedback: Callback<(bool, String)>,
@@ -37,11 +37,13 @@ pub fn HotkeyRecorderRow(
             Ok(Some(accel)) => {
                 set_recording.set(false);
                 spawn_local(async move {
-                    match bridge::hotkey_record_test(accel, Some(action_key)).await {
+                    match bridge::hotkey_record_test(accel, Some(action)).await {
                         Ok(res) => {
                             on_change.run(res.normalized.clone());
-                            on_probe_feedback
-                                .run((true, format!("{label} 可用：{}（点击保存生效）", res.normalized)));
+                            on_probe_feedback.run((
+                                true,
+                                format!("{label} 可用：{}（点击保存生效）", res.normalized),
+                            ));
                         }
                         Err(err) => {
                             on_probe_feedback.run((false, format!("快捷键冲突：{err}")));

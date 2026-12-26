@@ -1,7 +1,7 @@
 use client::ClientError;
 use protocol::Item;
-use serde::Serialize;
 use thiserror::Error;
+pub use win_ipc_types::IpcError;
 
 /// Internal application error (never leaked raw to WebView; converted to `IpcError`).
 #[derive(Debug, Error)]
@@ -56,18 +56,6 @@ impl From<crate::settings::SettingsError> for CoreError {
     }
 }
 
-/// Safe, structured error payload returned across the Tauri IPC boundary, preserving
-/// conflict items (`412`) and rate-limit advice (`429`).
-#[derive(Debug, Clone, Serialize)]
-pub struct IpcError {
-    pub code: &'static str,
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub current_item: Option<Box<Item>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub retry_after_secs: Option<u64>,
-}
-
 impl From<CoreError> for IpcError {
     fn from(err: CoreError) -> Self {
         let message = err.to_string();
@@ -86,7 +74,7 @@ impl From<CoreError> for IpcError {
             CoreError::Credential(_) => ("credential_error", None, None),
         };
         Self {
-            code,
+            code: code.to_string(),
             message,
             current_item,
             retry_after_secs,

@@ -1,44 +1,9 @@
 use crate::core::error::IpcError;
 use crate::core::store::StoreSnapshot;
 use crate::state::{AppState, HistoryActionResult};
-use protocol::{Item, ItemId, MoveTarget, NewItem, PatchItem, View};
-use serde::Deserialize;
+use protocol::{Item, MoveTarget, NewItem};
 use tauri::State;
-
-#[derive(Debug, Deserialize)]
-pub struct SnapshotArgs {
-    pub view: Option<View>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct QuickArgs {
-    pub text: String,
-    #[serde(default = "default_true")]
-    pub default_today: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateArgs {
-    pub id: ItemId,
-    pub patch: PatchItem,
-    pub version: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct IdArgs {
-    pub id: ItemId,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MoveArgs {
-    pub id: ItemId,
-    pub after_id: Option<ItemId>,
-    pub before_id: Option<ItemId>,
-}
+pub use win_ipc_types::{IdArgs, MoveArgs, QuickArgs, SnapshotArgs, UpdateArgs};
 
 #[tauri::command]
 pub fn store_snapshot(state: State<'_, AppState>, args: Option<SnapshotArgs>) -> StoreSnapshot {

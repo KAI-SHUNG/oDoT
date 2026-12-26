@@ -1,15 +1,8 @@
 use crate::core::error::IpcError;
 use crate::state::{AppState, AuthStatus};
 use protocol::SessionInfo;
-use serde::Deserialize;
 use tauri::State;
-
-#[derive(Debug, Deserialize)]
-pub struct LoginArgs {
-    pub server_url: String,
-    pub password: String,
-    pub device_name: String,
-}
+pub use win_ipc_types::LoginArgs;
 
 #[tauri::command]
 pub fn auth_status(state: State<'_, AppState>) -> AuthStatus {

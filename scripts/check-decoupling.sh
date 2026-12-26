@@ -91,6 +91,11 @@ for dir in service scheduler notify; do
 done
 
 # 6. apps/win layer boundary checks
+if [ -f "$ROOT_DIR/apps/win/ipc-types/Cargo.toml" ]; then
+  check_forbidden "win-ipc-types-pure" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" \
+    "$ROOT_DIR/apps/win/ipc-types/Cargo.toml"
+fi
+
 if [ -f "$ROOT_DIR/apps/win/ui/Cargo.toml" ]; then
   check_forbidden "win-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
     "$ROOT_DIR/apps/win/ui/Cargo.toml"

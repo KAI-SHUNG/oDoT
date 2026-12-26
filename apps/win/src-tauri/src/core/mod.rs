@@ -2,6 +2,8 @@ pub mod api;
 pub mod cache;
 pub mod credential;
 pub mod error;
+pub mod items;
+pub mod session;
 pub mod sse;
 pub mod store;
 pub mod sync;

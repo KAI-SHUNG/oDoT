@@ -5047,8 +5047,18 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "win-ipc-types",
  "windows",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "win-ipc-types"
+version = "0.1.0"
+dependencies = [
+ "protocol",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5068,6 +5078,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "win-ipc-types",
 ]
 
 [[package]]

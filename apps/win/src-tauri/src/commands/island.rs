@@ -4,23 +4,8 @@ use crate::island::geometry::{select_monitor, snap_offset_x};
 use crate::island::state_machine::IslandInput;
 use crate::state::AppState;
 use crate::windows::{open_main_settings, toggle_main_window};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
-
-#[derive(Debug, Deserialize)]
-pub struct DragEndArgs {
-    pub offset_x: i32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct DragEndResult {
-    pub offset_x: i32,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ComposingArgs {
-    pub composing: bool,
-}
+pub use win_ipc_types::{ComposingArgs, DragOffsetPayload, ExpandedHeightArgs, OpenWebArgs};
 
 #[tauri::command]
 pub fn island_expand(app: AppHandle, state: State<'_, AppState>) {
@@ -51,11 +36,6 @@ pub fn island_collapsed(app: AppHandle, state: State<'_, AppState>) {
         .dispatch(&app, &cfg, IslandInput::CollapseAnimationFinished);
 }
 
-#[derive(Debug, Deserialize)]
-pub struct ExpandedHeightArgs {
-    pub height: u32,
-}
-
 #[tauri::command]
 pub fn island_set_expanded_height(
     app: AppHandle,
@@ -77,23 +57,23 @@ pub fn island_set_composing(state: State<'_, AppState>, args: ComposingArgs) {
 pub fn island_drag_move(
     app: AppHandle,
     state: State<'_, AppState>,
-    args: DragEndArgs,
-) -> DragEndResult {
+    args: DragOffsetPayload,
+) -> DragOffsetPayload {
     let cfg = state.settings().island;
     let snapped = state.island().preview_drag_offset(&app, &cfg, args.offset_x);
-    DragEndResult { offset_x: snapped }
+    DragOffsetPayload { offset_x: snapped }
 }
 
 #[tauri::command]
 pub fn island_drag_end(
     app: AppHandle,
     state: State<'_, AppState>,
-    args: DragEndArgs,
-) -> Result<DragEndResult, IpcError> {
+    args: DragOffsetPayload,
+) -> Result<DragOffsetPayload, IpcError> {
     state.island().end_drag();
-    let mut settings = state.settings();
+    let settings = state.settings();
     if settings.island.position_locked {
-        return Ok(DragEndResult {
+        return Ok(DragOffsetPayload {
             offset_x: settings.island.offset_x,
         });
     }
@@ -106,16 +86,13 @@ pub fn island_drag_end(
         work_w_logical,
         settings.island.collapsed_width,
     );
-    settings.island.offset_x = snapped;
-    let saved = state.update_settings(settings).map_err(IpcError::from)?;
+    let saved = state
+        .update_settings_in_place(|next| {
+            next.island.offset_x = snapped;
+        })
+        .map_err(IpcError::from)?;
     state.island().reposition_collapsed(&app, &saved.island);
-    Ok(DragEndResult { offset_x: snapped })
-}
-
-#[derive(Debug, Deserialize)]
-pub struct OpenWebArgs {
-    #[serde(default)]
-    pub path: String,
+    Ok(DragOffsetPayload { offset_x: snapped })
 }
 
 #[tauri::command]

@@ -19,6 +19,21 @@ use protocol::{ErrorCode, ErrorEnvelope, Item};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+/// Normalize an API base URL by trimming surrounding whitespace, trailing slashes,
+/// and an optional trailing `/api/v1` segment (plus any remaining trailing slashes).
+/// Preserves scheme, host, custom port, and subpath prefixes.
+pub fn normalize_api_base_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let stripped = trimmed.strip_suffix("/api/v1").unwrap_or(trimmed);
+    stripped.trim_end_matches('/').to_string()
+}
+
+/// Normalize a Web UI base URL by trimming surrounding whitespace and trailing slashes.
+/// Unlike [`normalize_api_base_url`], it never strips `/api/v1` because web paths are distinct.
+pub fn normalize_web_base_url(raw: &str) -> String {
+    raw.trim().trim_end_matches('/').to_string()
+}
+
 #[derive(Debug, Clone)]
 pub struct OdotClient<T: Transport> {
     base_url: String,
@@ -31,10 +46,8 @@ impl<T: Transport> OdotClient<T> {
     /// (`https://api.example.com/api/v1` or `/api/v1`).
     pub fn new(base_url: impl Into<String>, transport: T) -> Self {
         let raw = base_url.into();
-        let trimmed = raw.trim().trim_end_matches('/');
-        let origin = trimmed.strip_suffix("/api/v1").unwrap_or(trimmed);
         Self {
-            base_url: origin.to_string(),
+            base_url: normalize_api_base_url(&raw),
             token: None,
             transport,
         }
@@ -360,6 +373,31 @@ mod tests {
         );
         assert_eq!(mk("/api/v1").events_url("t3"), "/api/v1/events?ticket=t3");
         assert_eq!(mk("").events_url("t4"), "/api/v1/events?ticket=t4");
+    }
+
+    #[test]
+    fn shared_url_normalization_handles_ports_subpaths_and_web_base() {
+        assert_eq!(
+            normalize_api_base_url("  http://127.0.0.1:8080/  "),
+            "http://127.0.0.1:8080"
+        );
+        assert_eq!(
+            normalize_api_base_url("https://todo.home.arpa:8443/api/v1///"),
+            "https://todo.home.arpa:8443"
+        );
+        assert_eq!(
+            normalize_api_base_url("https://api.example.com/subpath/api/v1/"),
+            "https://api.example.com/subpath"
+        );
+        assert_eq!(normalize_api_base_url("/api/v1/"), "");
+        assert_eq!(
+            normalize_web_base_url("https://todo.example.com:8443/api/v1/"),
+            "https://todo.example.com:8443/api/v1"
+        );
+        assert_eq!(
+            normalize_web_base_url("  http://127.0.0.1:5173/// "),
+            "http://127.0.0.1:5173"
+        );
     }
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]

@@ -4,40 +4,9 @@ use client_core::{
 use protocol::{
     CivilDate, Item, ItemId, Settings, Timestamp, TzName, View, filter_view, sort_items,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConnStatus {
-    Online,
-    Syncing,
-    Offline,
-    LoggedOut,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreDelta {
-    pub upserted: Vec<Item>,
-    pub rev: u64,
-}
-
-fn default_week_start() -> u8 {
-    1
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreSnapshot {
-    pub items: Vec<Item>,
-    pub rev: u64,
-    pub today: CivilDate,
-    pub tz: TzName,
-    #[serde(default = "default_week_start")]
-    pub week_start: u8,
-    pub conn: ConnStatus,
-    pub can_undo: bool,
-    pub can_redo: bool,
-}
+pub use win_ipc_types::{ConnStatus, StoreDelta, StoreSnapshot};
 
 /// In-memory authoritative client store shared by the Dynamic Island and Main windows.
 pub struct MemoryStore {
@@ -122,6 +91,11 @@ impl MemoryStore {
         self.items.values().cloned().collect()
     }
 
+    /// Read `(can_undo, can_redo)` without cloning the item store.
+    pub fn history_flags(&self) -> (bool, bool) {
+        (self.history.can_undo(), self.history.can_redo())
+    }
+
     pub fn hydrate(&mut self, items: Vec<Item>, rev: u64) {
         self.items.clear();
         for item in items {
@@ -151,17 +125,34 @@ impl MemoryStore {
         StoreDelta {
             upserted,
             rev: self.rev,
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
         }
     }
 
     /// Upsert a single confirmed item response WITHOUT advancing the global sync cursor (`rev`),
     /// preventing intermediate server changes from other devices from being skipped.
-    pub fn upsert_item(&mut self, item: Item) -> StoreDelta {
+    /// Optionally records a history entry before building the delta so `can_undo`/`can_redo`
+    /// in the returned delta are immediately up to date.
+    pub fn upsert_item_with_history(
+        &mut self,
+        item: Item,
+        history: Option<HistoryEntry>,
+    ) -> StoreDelta {
         self.items.insert(item.id, item.clone());
+        if let Some(entry) = history {
+            self.history.record(entry);
+        }
         StoreDelta {
             upserted: vec![item],
             rev: self.rev,
+            can_undo: self.history.can_undo(),
+            can_redo: self.history.can_redo(),
         }
+    }
+
+    pub fn upsert_item(&mut self, item: Item) -> StoreDelta {
+        self.upsert_item_with_history(item, None)
     }
 
     pub fn snapshot(&self, view: Option<View>) -> StoreSnapshot {
@@ -263,12 +254,26 @@ mod tests {
         let delta = store.apply_sync(vec![item.clone()], 5);
         assert_eq!(delta.rev, 5);
         assert_eq!(delta.upserted.len(), 1);
+        assert!(!delta.can_undo);
+        assert!(!delta.can_redo);
         assert_eq!(store.get(item.id).unwrap().title, "写周报");
 
         store.clear_on_logout();
         assert_eq!(store.rev(), 0);
         assert_eq!(store.conn(), ConnStatus::LoggedOut);
         assert!(store.all_items().is_empty());
+    }
+
+    #[test]
+    fn upsert_item_with_history_carries_updated_history_flags_without_advancing_rev() {
+        let mut store = MemoryStore::default();
+        let item = make_item("新增任务", 10, None);
+        let delta =
+            store.upsert_item_with_history(item.clone(), Some(HistoryEntry::from_create(&item)));
+        assert_eq!(delta.rev, 0);
+        assert!(delta.can_undo);
+        assert!(!delta.can_redo);
+        assert_eq!(store.history_flags(), (true, false));
     }
 
     #[test]

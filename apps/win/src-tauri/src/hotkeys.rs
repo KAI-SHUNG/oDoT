@@ -1,26 +1,10 @@
 use crate::core::error::CoreError;
 use crate::settings::HotkeySettings;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HotkeyAction {
-    IslandToggle,
-    MainToggle,
-}
-
-impl HotkeyAction {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::IslandToggle => "灵动岛展开/收起",
-            Self::MainToggle => "显示/隐藏主体窗口",
-        }
-    }
-}
+pub use win_ipc_types::HotkeyAction;
 
 /// Parse user-facing accelerator text (`Win+/`, `Win+Shift+/`, `Ctrl+Alt+Space`, etc.)
 /// into a canonical `(Shortcut, normalized_display)` pair.

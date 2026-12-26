@@ -97,16 +97,16 @@ pub fn setup_tray<R: Runtime>(
             MENU_MAIN => toggle_main_window(app),
             MENU_LOCK => {
                 if let Some(state) = app.try_state::<AppState>() {
-                    let mut next = state.settings();
-                    next.island.position_locked = !next.island.position_locked;
-                    let _ = state.update_settings(next);
+                    let _ = state.update_settings_in_place(|next| {
+                        next.island.position_locked = !next.island.position_locked;
+                    });
                 }
             }
             MENU_FULLSCREEN => {
                 if let Some(state) = app.try_state::<AppState>() {
-                    let mut next = state.settings();
-                    next.island.hide_on_fullscreen = !next.island.hide_on_fullscreen;
-                    let _ = state.update_settings(next);
+                    let _ = state.update_settings_in_place(|next| {
+                        next.island.hide_on_fullscreen = !next.island.hide_on_fullscreen;
+                    });
                 }
             }
             MENU_SETTINGS => open_main_settings(app),

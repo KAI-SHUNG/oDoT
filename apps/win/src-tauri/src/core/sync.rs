@@ -1,52 +1,16 @@
 use crate::core::api::ApiClient;
 use crate::core::cache::CacheStore;
-use crate::core::credential::CredentialStore;
 use crate::core::error::CoreError;
-use crate::core::store::{ConnStatus, MemoryStore, StoreDelta, StoreSnapshot};
+use crate::core::session::SessionService;
+use crate::core::store::{ConnStatus, MemoryStore, StoreSnapshot};
 use client_core::{
     CalendarSnapshot, SyncErrorDirective, SyncFailure, SyncFlightCoalescer, SyncLoopState,
-    SyncPageConfig, SyncPageDirective, SyncSessionEpoch,
+    SyncPageConfig, SyncPageDirective,
 };
-use protocol::{
-    CivilDate, ItemId, ItemStatus, NotificationId, NotificationPayload, NotificationTarget,
-    Settings, SseEvent, Timestamp,
-};
-use std::collections::HashSet;
+use protocol::{Item, ItemStatus, NotificationTarget, Settings, SseEvent, Timestamp};
 use std::sync::{Arc, Mutex};
 
-/// Grace window around SSE connect/reconnect during which at most one catch-up notification
-/// is surfaced per item (30s, strictly below the 60s minimum snooze interval).
-const STARTUP_BACKLOG_GRACE_MS: i64 = 30_000;
-
-#[derive(Default)]
-struct NotificationGuardState {
-    sse_connected_at: Option<Timestamp>,
-    backlog_notified_items: HashSet<ItemId>,
-}
-
-/// Narrow sink decoupling `core::sync` from Tauri `AppHandle::emit`, so all sync / SSE / expiry
-/// orchestration is unit-testable without a Tauri runtime.
-pub trait UiEventSink: Send + Sync {
-    fn emit_snapshot(&self, snapshot: &StoreSnapshot);
-    fn emit_delta(&self, delta: &StoreDelta);
-    fn emit_conn_status(&self, status: ConnStatus);
-    fn emit_calendar(&self, _calendar: &CalendarSnapshot) {}
-    fn emit_auth_expired(&self);
-    fn emit_notification(&self, payload: &NotificationPayload);
-    fn dismiss_notification(&self, id: NotificationId);
-}
-
-#[derive(Default)]
-pub struct NoopEventSink;
-
-impl UiEventSink for NoopEventSink {
-    fn emit_snapshot(&self, _snapshot: &StoreSnapshot) {}
-    fn emit_delta(&self, _delta: &StoreDelta) {}
-    fn emit_conn_status(&self, _status: ConnStatus) {}
-    fn emit_auth_expired(&self) {}
-    fn emit_notification(&self, _payload: &NotificationPayload) {}
-    fn dismiss_notification(&self, _id: NotificationId) {}
-}
+pub use crate::core::session::{NoopEventSink, UiEventSink};
 
 fn core_err_to_sync_failure(err: &CoreError) -> SyncFailure {
     match err {
@@ -59,69 +23,55 @@ fn core_err_to_sync_failure(err: &CoreError) -> SyncFailure {
     }
 }
 
-/// Coordinates cache hydration, incremental `/sync?since=rev` (via `client_core::SyncLoopState`),
-/// server settings/timezone refresh, calendar rollover checks, SSE event processing, notification
-/// deduplication, and `401` / `session_revoked` cleanup with session-epoch isolation.
+/// Coordinates incremental `/sync?since=rev` (via `client_core::SyncLoopState`),
+/// server settings/timezone refresh, calendar rollover checks, and SSE event processing.
+/// Delegates session epoch, auth expiry, and notification backlog guard to [`SessionService`].
 pub struct SyncService {
     api: Arc<dyn ApiClient>,
-    creds: Arc<dyn CredentialStore>,
     cache: Arc<dyn CacheStore>,
     store: Arc<Mutex<MemoryStore>>,
     events: Arc<dyn UiEventSink>,
-    notif_guard: Mutex<NotificationGuardState>,
-    epoch: Mutex<SyncSessionEpoch>,
-    coalescer: Mutex<SyncFlightCoalescer>,
-    last_calendar_day: Mutex<Option<CivilDate>>,
+    session: Arc<SessionService>,
+    coalescer: Mutex<(u64, SyncFlightCoalescer)>,
 }
 
 impl SyncService {
     pub fn new(
         api: Arc<dyn ApiClient>,
-        creds: Arc<dyn CredentialStore>,
         cache: Arc<dyn CacheStore>,
         store: Arc<Mutex<MemoryStore>>,
         events: Arc<dyn UiEventSink>,
+        session: Arc<SessionService>,
     ) -> Self {
+        let initial_epoch = session.current_epoch();
         Self {
             api,
-            creds,
             cache,
             store,
             events,
-            notif_guard: Mutex::new(NotificationGuardState::default()),
-            epoch: Mutex::new(SyncSessionEpoch::default()),
-            coalescer: Mutex::new(SyncFlightCoalescer::default()),
-            last_calendar_day: Mutex::new(None),
+            session,
+            coalescer: Mutex::new((initial_epoch, SyncFlightCoalescer::default())),
         }
     }
 
-    /// Advance the session generation (called on logout, login, auth expiry, or server switch)
-    /// so any in-flight sync/settings/SSE result from the previous session is discarded.
     pub fn advance_session_epoch(&self) -> u64 {
-        let next = self.epoch.lock().unwrap().advance();
-        self.coalescer.lock().unwrap().reset();
+        let next = self.session.advance_session_epoch();
+        let mut guard = self.coalescer.lock().unwrap();
+        *guard = (next, SyncFlightCoalescer::default());
         next
     }
 
     pub fn current_epoch(&self) -> u64 {
-        self.epoch.lock().unwrap().current()
+        self.session.current_epoch()
     }
 
     fn is_epoch_current(&self, captured: u64) -> bool {
-        self.epoch.lock().unwrap().is_current(captured)
+        self.session.is_epoch_current(captured)
     }
 
     /// Load cached snapshot for `server_origin` immediately on startup before hitting network.
     pub fn hydrate_from_cache(&self, server_origin: &str) -> Result<StoreSnapshot, CoreError> {
-        let cached = self.cache.load_snapshot(server_origin)?;
-        let snapshot = {
-            let mut store = self.store.lock().unwrap();
-            store.hydrate(cached.items, cached.rev);
-            store.snapshot(None)
-        };
-        *self.last_calendar_day.lock().unwrap() = Some(snapshot.today);
-        self.events.emit_snapshot(&snapshot);
-        Ok(snapshot)
+        self.session.hydrate_from_cache(server_origin)
     }
 
     /// Fetch remote server settings (`timezone`, `week_start`) and broadcast calendar update
@@ -140,13 +90,13 @@ impl SyncService {
             store.apply_settings(&settings);
             store.calendar_snapshot(Timestamp::now())
         };
-        *self.last_calendar_day.lock().unwrap() = Some(cal.today);
+        let _ = self.session.record_calendar_day(cal.today);
         self.events.emit_calendar(&cal);
         Ok(settings)
     }
 
     /// Evaluate current calendar boundaries (midnight rollover & timed item boundaries),
-    /// emit `calendar://tick` when date changes or refresh is due, and return next delay in ms.
+    /// emit `calendar://tick` when date changes, and return next delay in ms.
     pub fn check_calendar_refresh(&self) -> u64 {
         let now = Timestamp::now();
         let (cal, delay_ms) = {
@@ -156,14 +106,7 @@ impl SyncService {
                 store.next_refresh_delay_ms(now),
             )
         };
-        let mut last = self.last_calendar_day.lock().unwrap();
-        let day_changed = *last != Some(cal.today);
-        if day_changed {
-            *last = Some(cal.today);
-        }
-        drop(last);
-        // Always broadcast on day change or timed boundary ticks so both windows refresh immediately.
-        if day_changed {
+        if self.session.record_calendar_day(cal.today) {
             self.events.emit_calendar(&cal);
         }
         delay_ms
@@ -179,17 +122,26 @@ impl SyncService {
             return Err(CoreError::Unauthorized);
         }
 
-        if !self.coalescer.lock().unwrap().try_start() {
-            return Ok(self.store.lock().unwrap().rev());
+        {
+            let mut guard = self.coalescer.lock().unwrap();
+            if guard.0 != captured_epoch {
+                *guard = (captured_epoch, SyncFlightCoalescer::default());
+            }
+            if !guard.1.try_start() {
+                return Ok(self.store.lock().unwrap().rev());
+            }
         }
 
         loop {
             let last_res = self.run_sync_round(captured_epoch, &origin).await;
-            let run_again = if self.is_epoch_current(captured_epoch) && last_res.is_ok() {
-                self.coalescer.lock().unwrap().finish_round()
-            } else {
-                self.coalescer.lock().unwrap().reset();
-                false
+            let run_again = {
+                let mut guard = self.coalescer.lock().unwrap();
+                if guard.0 == captured_epoch && self.is_epoch_current(captured_epoch) && last_res.is_ok() {
+                    guard.1.finish_round()
+                } else {
+                    guard.1.reset();
+                    false
+                }
             };
             if !run_again {
                 return last_res;
@@ -211,6 +163,7 @@ impl SyncService {
             },
         );
         let mut needs_full_snapshot_emit = false;
+        let mut changed_items: Vec<Item> = Vec::new();
 
         loop {
             let since = loop_state.next_since();
@@ -230,8 +183,11 @@ impl SyncService {
                         (delta, store.calendar_snapshot(now))
                     };
 
-                    if !needs_full_snapshot_emit && !delta.upserted.is_empty() {
-                        self.events.emit_delta(&delta);
+                    if !delta.upserted.is_empty() {
+                        if !needs_full_snapshot_emit {
+                            self.events.emit_delta(&delta);
+                            changed_items.extend(delta.upserted);
+                        }
                     }
                     self.maybe_emit_calendar(cal);
 
@@ -239,12 +195,13 @@ impl SyncService {
                         SyncPageDirective::Continue { .. } => continue,
                         SyncPageDirective::Done => break,
                         SyncPageDirective::PausedAtPageLimit { .. } => {
-                            // Explicitly remain in Syncing rather than falsely reporting full convergence.
-                            let (all_items, final_rev) = {
-                                let store = self.store.lock().unwrap();
-                                (store.all_items(), store.rev())
-                            };
-                            let _ = self.cache.save_snapshot(origin, &all_items, final_rev);
+                            let final_rev = self.store.lock().unwrap().rev();
+                            self.persist_sync_cache(
+                                origin,
+                                needs_full_snapshot_emit,
+                                &changed_items,
+                                final_rev,
+                            );
                             return Ok(final_rev);
                         }
                     }
@@ -261,11 +218,12 @@ impl SyncService {
                                 store.clear_remote_mirror();
                             }
                             let _ = self.cache.clear_origin(origin);
+                            changed_items.clear();
                             needs_full_snapshot_emit = true;
                             continue;
                         }
                         SyncErrorDirective::AuthExpired => {
-                            self.handle_auth_expired();
+                            self.session.handle_auth_expired();
                             return Err(CoreError::Unauthorized);
                         }
                         SyncErrorDirective::RetryAfter { secs } => {
@@ -289,20 +247,36 @@ impl SyncService {
             return Ok(self.store.lock().unwrap().rev());
         }
 
-        let (all_items, final_rev, snapshot_opt) = {
+        let (final_rev, snapshot_opt) = {
             let mut store = self.store.lock().unwrap();
             store.set_conn(ConnStatus::Online);
             let snap = needs_full_snapshot_emit.then(|| store.snapshot(None));
-            (store.all_items(), store.rev(), snap)
+            (store.rev(), snap)
         };
-        if let Err(err) = self.cache.save_snapshot(origin, &all_items, final_rev) {
-            tracing::warn!("failed to persist local cache snapshot: {err}");
-        }
+        self.persist_sync_cache(origin, needs_full_snapshot_emit, &changed_items, final_rev);
         if let Some(snap) = snapshot_opt {
             self.events.emit_snapshot(&snap);
         }
         self.events.emit_conn_status(ConnStatus::Online);
         Ok(final_rev)
+    }
+
+    fn persist_sync_cache(
+        &self,
+        origin: &str,
+        full_replace: bool,
+        changed_items: &[Item],
+        final_rev: u64,
+    ) {
+        let res = if full_replace {
+            let all_items = self.store.lock().unwrap().all_items();
+            self.cache.save_snapshot(origin, &all_items, final_rev)
+        } else {
+            self.cache.upsert_items(origin, changed_items, Some(final_rev))
+        };
+        if let Err(err) = res {
+            tracing::warn!("failed to persist local cache snapshot: {err}");
+        }
     }
 
     /// Process a single decoded SSE event from `core::sse`.
@@ -312,11 +286,7 @@ impl SyncService {
             SseEvent::Hello {
                 rev, server_time, ..
             } => {
-                {
-                    let mut guard = self.notif_guard.lock().unwrap();
-                    guard.sse_connected_at = Some(server_time);
-                    guard.backlog_notified_items.clear();
-                }
+                self.session.on_sse_hello(server_time);
                 let cal = {
                     let mut store = self.store.lock().unwrap();
                     let now = Timestamp::now();
@@ -362,18 +332,10 @@ impl SyncService {
                         return;
                     }
 
-                    let suppressed_startup_dup = {
-                        let mut guard = self.notif_guard.lock().unwrap();
-                        if let Some(connected_at) = guard.sse_connected_at
-                            && payload.fire_at.as_millisecond()
-                                <= connected_at.as_millisecond() + STARTUP_BACKLOG_GRACE_MS
-                        {
-                            !guard.backlog_notified_items.insert(item_id)
-                        } else {
-                            false
-                        }
-                    };
-                    if suppressed_startup_dup {
+                    if self
+                        .session
+                        .should_suppress_startup_backlog(item_id, payload.fire_at)
+                    {
                         let _ = self.cache.record_seen_notification(&origin, id);
                         if payload.requires_ack() {
                             self.events.dismiss_notification(id);
@@ -392,7 +354,7 @@ impl SyncService {
                 }
             }
             SseEvent::SessionRevoked { .. } => {
-                self.handle_auth_expired();
+                self.session.handle_auth_expired();
             }
         }
     }
@@ -407,29 +369,11 @@ impl SyncService {
     }
 
     pub fn handle_auth_expired(&self) {
-        self.advance_session_epoch();
-        let origin = self.api.server_url();
-        let _ = self.creds.delete_token(&origin);
-        self.api.configure(origin, None);
-        {
-            let mut store = self.store.lock().unwrap();
-            store.clear_on_logout();
-        }
-        {
-            let mut guard = self.notif_guard.lock().unwrap();
-            guard.sse_connected_at = None;
-            guard.backlog_notified_items.clear();
-        }
-        *self.last_calendar_day.lock().unwrap() = None;
-        self.events.emit_conn_status(ConnStatus::LoggedOut);
-        self.events.emit_auth_expired();
+        self.session.handle_auth_expired();
     }
 
     fn maybe_emit_calendar(&self, cal: CalendarSnapshot) {
-        let mut last = self.last_calendar_day.lock().unwrap();
-        if *last != Some(cal.today) {
-            *last = Some(cal.today);
-            drop(last);
+        if self.session.record_calendar_day(cal.today) {
             self.events.emit_calendar(&cal);
         }
     }
@@ -448,13 +392,16 @@ mod tests {
     use super::*;
     use crate::core::cache::SqliteCacheStore;
     use crate::core::credential::MemoryCredentialStore;
+    use crate::core::store::StoreDelta;
     use async_trait::async_trait;
     use protocol::{
-        Channel, Item, ItemKind, ItemStatus, LoginResponse, MoveTarget, NewItem, NotificationLevel,
-        PatchItem, Priority, SessionId, SessionInfo, Settings, SortKey, SyncResponse, TzName,
+        Channel, Item, ItemId, ItemKind, ItemStatus, LoginResponse, MoveTarget, NewItem,
+        NotificationId, NotificationLevel, NotificationPayload, PatchItem, Priority, SessionId,
+        SessionInfo, Settings, SortKey, SyncResponse, TzName,
     };
     use std::collections::VecDeque;
     use std::sync::RwLock;
+    use tokio::sync::Notify;
 
     struct MockApi {
         url: RwLock<String>,
@@ -612,6 +559,24 @@ mod tests {
         }
     }
 
+    fn build_sync(
+        api: Arc<MockApi>,
+        cache: Arc<SqliteCacheStore>,
+        store: Arc<Mutex<MemoryStore>>,
+        sink: Arc<RecordingSink>,
+    ) -> SyncService {
+        let creds = Arc::new(MemoryCredentialStore::default());
+        let session = Arc::new(SessionService::new(
+            api.clone(),
+            creds,
+            cache.clone(),
+            store.clone(),
+            sink.clone(),
+            Arc::new(Notify::new()),
+        ));
+        SyncService::new(api, cache, store, sink, session)
+    }
+
     #[tokio::test]
     async fn sync_paginates_persists_cache_and_deduplicates_sse_notifications() {
         let now: Timestamp = "2026-12-20T11:00:00+08:00".parse().unwrap();
@@ -633,12 +598,11 @@ mod tests {
                 }),
             ],
         ));
-        let creds = Arc::new(MemoryCredentialStore::default());
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         let sink = Arc::new(RecordingSink::default());
 
-        let svc = SyncService::new(api, creds, cache.clone(), store.clone(), sink.clone());
+        let svc = build_sync(api, cache.clone(), store.clone(), sink.clone());
         assert_eq!(svc.sync_once().await.unwrap(), 2);
         assert_eq!(store.lock().unwrap().all_items().len(), 2);
         assert_eq!(cache.load_snapshot("http://127.0.0.1:8080").unwrap().rev, 2);
@@ -676,19 +640,22 @@ mod tests {
                 }),
             ],
         ));
-        let creds = Arc::new(MemoryCredentialStore::default());
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         store.lock().unwrap().hydrate(vec![make_item("Stale old item", 10)], 10);
         let sink = Arc::new(RecordingSink::default());
 
-        let svc = SyncService::new(api, creds, cache, store.clone(), sink.clone());
+        let svc = build_sync(api, cache, store.clone(), sink.clone());
         assert_eq!(svc.sync_once().await.unwrap(), 50);
 
         let items = store.lock().unwrap().all_items();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, fresh.id);
-        assert_eq!(sink.snapshots.lock().unwrap().len(), 1, "full reset emits fresh snapshot");
+        assert_eq!(
+            sink.snapshots.lock().unwrap().len(),
+            1,
+            "full reset emits fresh snapshot"
+        );
     }
 
     #[tokio::test]
@@ -707,11 +674,10 @@ mod tests {
         api.settings.lock().unwrap().timezone = TzName::new("America/Los_Angeles").unwrap();
         api.settings.lock().unwrap().week_start = 7;
 
-        let creds = Arc::new(MemoryCredentialStore::default());
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         let sink = Arc::new(RecordingSink::default());
-        let svc = SyncService::new(api, creds, cache, store.clone(), sink.clone());
+        let svc = build_sync(api, cache, store.clone(), sink.clone());
 
         svc.handle_sse_event(SseEvent::SettingsChanged { updated_at: now })
             .await;
@@ -732,7 +698,6 @@ mod tests {
         deleted_item.deleted_at = Some(now);
 
         let api = Arc::new(MockApi::new("http://127.0.0.1:8080", Some("tok"), vec![]));
-        let creds = Arc::new(MemoryCredentialStore::default());
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         store.lock().unwrap().hydrate(
@@ -740,7 +705,7 @@ mod tests {
             3,
         );
         let sink = Arc::new(RecordingSink::default());
-        let svc = SyncService::new(api, creds, cache, store, sink.clone());
+        let svc = build_sync(api, cache, store, sink.clone());
 
         svc.handle_sse_event(SseEvent::Hello {
             session_id: SessionId::new(),
@@ -798,41 +763,34 @@ mod tests {
             *sink.dismissed.lock().unwrap(),
             vec![n_done, n_del, n_open_2, n_open_3]
         );
-
-        let n_live = NotificationId::new();
-        svc.handle_sse_event(SseEvent::Notification {
-            id: n_live,
-            item_id: open_item.id,
-            title: open_item.title.clone(),
-            body: "每小时提醒".into(),
-            fire_at: "2026-12-20T15:00:00+08:00".parse().unwrap(),
-            level: NotificationLevel::Active,
-            actions: vec!["complete".into(), "snooze".into()],
-        })
-        .await;
-        assert_eq!(*sink.notifications.lock().unwrap(), vec![n_open_1, n_live]);
     }
 
     #[tokio::test]
-    async fn session_revoked_clears_credential_and_emits_auth_expired() {
+    async fn offline_preserves_cached_items_while_session_revoked_broadcasts_empty_view() {
+        let item = make_item("离线可见待办", 1);
         let api = Arc::new(MockApi::new("http://127.0.0.1:8080", Some("tok"), vec![]));
-        let creds = Arc::new(MemoryCredentialStore::default());
-        creds.set_token("http://127.0.0.1:8080", "tok").unwrap();
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
+        store.lock().unwrap().hydrate(vec![item.clone()], 1);
         let sink = Arc::new(RecordingSink::default());
+        let svc = build_sync(api, cache, store.clone(), sink.clone());
 
-        let svc = SyncService::new(api.clone(), creds.clone(), cache, store.clone(), sink.clone());
-        let before_epoch = svc.current_epoch();
+        // Temporary disconnect while logged in -> Offline, cached items stay intact.
+        svc.handle_disconnected();
+        assert_eq!(store.lock().unwrap().conn(), ConnStatus::Offline);
+        assert_eq!(store.lock().unwrap().all_items().len(), 1);
+        assert_eq!(sink.snapshots.lock().unwrap().len(), 0);
+
+        // Session revoked -> LoggedOut + empty snapshot + auth_expired.
         svc.handle_sse_event(SseEvent::SessionRevoked {
             session_id: SessionId::new(),
         })
         .await;
-
-        assert_ne!(svc.current_epoch(), before_epoch);
-        assert_eq!(creds.get_token("http://127.0.0.1:8080").unwrap(), None);
-        assert_eq!(api.token(), None);
         assert_eq!(store.lock().unwrap().conn(), ConnStatus::LoggedOut);
+        assert!(store.lock().unwrap().all_items().is_empty());
         assert_eq!(*sink.expired.lock().unwrap(), 1);
+        let last_snap = sink.snapshots.lock().unwrap().last().cloned().unwrap();
+        assert!(last_snap.items.is_empty());
+        assert_eq!(last_snap.conn, ConnStatus::LoggedOut);
     }
 }

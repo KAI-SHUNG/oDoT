@@ -100,6 +100,11 @@ foreach ($sub in @("service", "scheduler", "notify")) {
 }
 
 # 6. apps/win layer boundary checks
+$winIpcTypesToml = Join-Path $RootDir "apps\win\ipc-types\Cargo.toml"
+if (Test-Path $winIpcTypesToml) {
+    Test-Forbidden "win-ipc-types-pure" "crates/client([`"']|$)|^\s*client\s*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" @($winIpcTypesToml)
+}
+
 $winUiToml = Join-Path $RootDir "apps\win\ui\Cargo.toml"
 if (Test-Path $winUiToml) {
     Test-Forbidden "win-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($winUiToml)

@@ -290,10 +290,14 @@ autostart = true
 
 ```text
 apps/win/
-├── Cargo.toml                     # 独立工作区：members = ["src-tauri", "ui"]
+├── Cargo.toml                     # 独立工作区：members = ["ipc-types", "src-tauri", "ui"]
 ├── Cargo.lock
 ├── README.md
 ├── Makefile.toml                  # dev / build / bundle
+│
+├── ipc-types/                     # —— Native / WASM 共用纯 IPC 类型（零 Tauri/Win32/DOM 依赖）——
+│   ├── Cargo.toml
+│   └── src/lib.rs                 # LocalSettings/IslandSettings、StoreSnapshot/StoreDelta、命令参数/事件名、compute_island_glass_vars
 │
 ├── src-tauri/                     # —— Rust 核心（native）——
 │   ├── Cargo.toml
@@ -305,8 +309,9 @@ apps/win/
 │   └── src/
 │       ├── main.rs                # #![windows_subsystem = "windows"]；调用 lib::run()
 │       ├── lib.rs                 # Builder：插件、setup、命令注册
-│       ├── state.rs               # AppState：Api、Store、History、LocalSettings、IslandController
-│       ├── settings.rs            # 本地设置读写与迁移
+│       ├── state.rs               # AppState：薄组合入口（编排 SettingsService/SessionService/ItemService/SyncService/IslandController）
+│       ├── settings.rs            # 本地设置 TOML 读写、URL 校验（复用 client::normalize_*）
+│       ├── settings_service.rs    # 串行设置服务：校验、热键重绑与写盘失败回滚、窗口尺寸防覆盖持久化
 │       ├── windows.rs             # 创建 island / main 窗口（关闭 main 拦截为 hide）
 │       ├── tray.rs                # 静默托盘图标、菜单、徽标
 │       ├── hotkeys.rs             # 全局快捷键注册（Win+/、Win+Shift+/）与冲突检测
@@ -320,9 +325,11 @@ apps/win/
 │       │   ├── mod.rs
 │       │   ├── api.rs             # client 封装、错误映射为前端可读信息
 │       │   ├── credential.rs      # keyring 读写
-│       │   ├── store.rs           # 内存条目 + rev，计算差量推给前端
-│       │   ├── history.rs         # 操作撤销/重做栈（纯逻辑，单测覆盖）
-│       │   ├── cache.rs           # rusqlite 快照与已展示通知 ID
+│       │   ├── error.rs           # CoreError → IpcError 映射
+│       │   ├── store.rs           # 内存条目 + rev + 共享 client-core 撤销/重做栈，增量携带 history flags
+│       │   ├── session.rs         # SessionService：统一启动、切服、登录、退出、401 失效与通道/去重重置
+│       │   ├── items.rs           # ItemService：事项 CRUD、quickadd、历史执行与按行持久化
+│       │   ├── cache.rs           # rusqlite 按行快照（snapshot_meta/snapshot_items，自动迁移旧快照）与分库通知去重
 │       │   ├── sync.rs            # 全量/增量同步协调
 │       │   └── sse.rs             # 事件流、退避重连、睡眠唤醒检测
 │       ├── island/
@@ -337,7 +344,7 @@ apps/win/
 │           └── toast.rs           # WinRT Toast、按钮回调、去重
 │
 ├── ui/                            # —— WebView 前端（wasm32）——
-│   ├── Cargo.toml                 # 依赖 ui、protocol、quickadd
+│   ├── Cargo.toml                 # 依赖 win-ipc-types、ui、protocol、quickadd、client-core
 │   ├── Trunk.toml
 │   ├── index.html                 # 单入口，按窗口标签渲染 Island / Main
 │   ├── styles/
@@ -346,7 +353,12 @@ apps/win/
 │   └── src/
 │       ├── main.rs
 │       ├── app.rs                 # 读取当前窗口 label → Island / Main
-│       ├── bridge.rs              # invoke / listen 的 wasm-bindgen 绑定
+│       ├── bridge/                # 拆分后的 Tauri 桥接层
+│       │   ├── mod.rs             # 统一导出 win-ipc-types 与桥接方法
+│       │   ├── invoke.rs          # 命令调用与错误传播（含 invoke_unit）
+│       │   ├── events.rs          # 事件监听与双窗共用 WindowStoreSignals / subscribe_store_events
+│       │   ├── theme.rs           # 主题与毛玻璃 CSS 变量应用（复用 compute_island_glass_vars）
+│       │   └── window.rs          # 窗口标签、紧凑密度与页面表面属性 DOM 控制
 │       ├── backend.rs             # TauriBackend：实现 ui::Backend
 │       ├── keymap.rs              # 灵动岛按键 → Intent 纯函数（含 Ctrl+Z/Y、IME 保护，单测覆盖）
 │       └── views/
@@ -354,7 +366,7 @@ apps/win/
 │           └── main/              # 主体窗口（参考手机端）
 │               ├── mod.rs         # 路由：今天明日主页 / 完成 / 全部 / 回收站 / 新建编辑 / 设置 / 登录
 │               ├── home.rs
-│               ├── list.rs
+│               ├── collection.rs
 │               ├── item_form.rs
 │               ├── login.rs
 │               └── settings.rs

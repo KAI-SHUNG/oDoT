@@ -4,18 +4,20 @@ mod item_form;
 mod login;
 mod settings;
 
-use crate::bridge::{self, ConnStatus, LocalSettingsDto, StoreDeltaDto, StoreSnapshotDto};
+use crate::bridge::{
+    self, EVENT_AUTH_EXPIRED, EVENT_NAV_HOME, EVENT_NAV_ITEM, EVENT_NAV_SETTINGS,
+    EVENT_SETTINGS_CHANGED, LocalSettings, StoreSnapshot, WindowStoreSignals,
+};
 use crate::island_dom::{set_interval_ms, set_timeout_ms};
 use crate::main_actions::{build_main_actions, handle_main_keydown, open_deep_link_target};
-use client_core::{CalendarSnapshot, PendingDeepLink};
+use client_core::PendingDeepLink;
 use collection::{CollectionKind, MainCollectionView};
 use home::MainHomeView;
 use item_form::MainItemFormView;
 use leptos::prelude::*;
 use login::MainLoginView;
-use protocol::{Item, ItemId, NotificationTarget, Timestamp, TzName};
+use protocol::{Item, ItemId, NotificationTarget, Timestamp};
 use settings::MainSettingsView;
-use std::collections::BTreeMap;
 use ui::{BottomDock, ToastPill};
 use wasm_bindgen_futures::spawn_local;
 
@@ -46,19 +48,11 @@ pub fn MainWindowView() -> impl IntoView {
     let (login_device, set_login_device) = signal(String::new());
     let (login_error, set_login_error) = signal(String::new());
 
-    let (items_map, set_items_map) = signal(BTreeMap::<ItemId, Item>::new());
-    let (today, set_today) = signal(Timestamp::now().to_civil_date(&TzName::default()));
-    let (tz, set_tz) = signal(TzName::default());
-    let (week_start, set_week_start) = signal(1u8);
-    let (now_tick, set_now_tick) = signal(0u64);
-    let (conn, set_conn) = signal(ConnStatus::LoggedOut);
-    let (can_undo, set_can_undo) = signal(false);
-    let (can_redo, set_can_redo) = signal(false);
-    let (settings, set_settings) = signal(Option::<LocalSettingsDto>::None);
+    let store = WindowStoreSignals::new();
+    let (settings, set_settings) = signal(Option::<LocalSettings>::None);
     let (route, set_route) = signal(MainRoute::Home);
     let (return_route, set_return_route) = signal(MainRoute::Home);
     let (toast, set_toast) = signal(Option::<String>::None);
-    let (bootstrapped, set_bootstrapped) = signal(false);
     let pending_deep_link = StoredValue::new_local(PendingDeepLink::default());
 
     let show_toast = Callback::new(move |msg: String| {
@@ -76,28 +70,22 @@ pub fn MainWindowView() -> impl IntoView {
         set_route.set(MainRoute::EditItem(item));
     });
     let dispatch_target = move |target: NotificationTarget| {
-        if !logged_in.get_untracked() || !bootstrapped.get_untracked() {
+        if !logged_in.get_untracked() || !store.bootstrapped.get_untracked() {
             pending_deep_link.update_value(|p| p.set(None, target));
             return;
         }
         open_deep_link_target(
-            target, logged_in.get_untracked(), conn.get_untracked(),
-            items_map, open_home_cb, open_item_cb, show_toast,
+            target, logged_in.get_untracked(), store.conn.get_untracked(),
+            store.items_map, open_home_cb, open_item_cb, show_toast,
         );
     };
 
-    let apply_snapshot = move |snap: StoreSnapshotDto| {
-        set_items_map.set(snap.items.into_iter().map(|i| (i.id, i)).collect());
-        set_today.set(snap.today);
-        set_tz.set(snap.tz);
-        set_week_start.set(snap.week_start);
-        set_conn.set(snap.conn);
-        set_can_undo.set(snap.can_undo);
-        set_can_redo.set(snap.can_redo);
-        set_bootstrapped.set(true);
+    let apply_snapshot = move |snap: StoreSnapshot| {
+        let conn = snap.conn;
+        store.apply_snapshot(snap);
         let ready = logged_in.get_untracked();
         if let Some((_, target)) = pending_deep_link.try_update_value(|p| p.take_when_ready(ready)).flatten() {
-            open_deep_link_target(target, true, snap.conn, items_map, open_home_cb, open_item_cb, show_toast);
+            open_deep_link_target(target, true, conn, store.items_map, open_home_cb, open_item_cb, show_toast);
         }
     };
 
@@ -109,40 +97,29 @@ pub fn MainWindowView() -> impl IntoView {
     Effect::new(move |_| {
         bridge::set_document_compact(false);
         spawn_local(async move {
-            bridge::listen_event_ready::<StoreSnapshotDto>("store://snapshot", move |s| apply_snapshot(s)).await;
-            bridge::listen_event_ready::<StoreDeltaDto>("store://delta", move |delta| {
-                set_items_map.update(|map| { for item in delta.upserted { map.insert(item.id, item); } });
-                spawn_local(async move {
-                    if let Ok(snap) = bridge::fetch_snapshot().await { set_can_undo.set(snap.can_undo); set_can_redo.set(snap.can_redo); }
-                });
-            }).await;
-            bridge::listen_event_ready::<ConnStatus>("conn://status", move |st| set_conn.set(st)).await;
-            bridge::listen_event_ready::<CalendarSnapshot>("calendar://tick", move |cal| {
-                set_today.set(cal.today); set_tz.set(cal.tz); set_week_start.set(cal.week_start);
-                set_now_tick.update(|n| *n = n.wrapping_add(1));
-            }).await;
+            bridge::subscribe_store_events(store, apply_snapshot).await;
             if let Ok(s) = bridge::fetch_settings().await { bridge::apply_theme_and_glass(&s); set_settings.set(Some(s)); }
             if let Ok(st) = bridge::fetch_auth_status().await {
                 set_logged_in.set(st.logged_in); set_login_url.set(st.server_url); set_login_device.set(st.device_name);
             }
             if let Ok(snap) = bridge::fetch_snapshot_with_retry().await { apply_snapshot(snap); }
         });
-        set_interval_ms(30_000, move || set_now_tick.update(|n| *n = n.wrapping_add(1)));
-        bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| { bridge::apply_theme_and_glass(&s); set_settings.set(Some(s)); });
-        bridge::listen_event::<serde_json::Value>("auth://expired", move |_| {
+        set_interval_ms(30_000, move || store.set_now_tick.update(|n| *n = n.wrapping_add(1)));
+        bridge::listen_event::<LocalSettings>(EVENT_SETTINGS_CHANGED, move |s| { bridge::apply_theme_and_glass(&s); set_settings.set(Some(s)); });
+        bridge::listen_event::<serde_json::Value>(EVENT_AUTH_EXPIRED, move |_| {
             set_logged_in.set(false); set_login_error.set("会话已过期，请重新登录".into()); set_route.set(MainRoute::Home);
         });
-        bridge::listen_event::<serde_json::Value>("nav://settings", move |_| { if logged_in.get_untracked() { set_route.set(MainRoute::Settings); } });
-        bridge::listen_event::<serde_json::Value>("nav://home", move |_| dispatch_target(NotificationTarget::Home));
-        bridge::listen_event::<ItemId>("nav://item", move |id| dispatch_target(NotificationTarget::Item { item_id: id }));
+        bridge::listen_event::<serde_json::Value>(EVENT_NAV_SETTINGS, move |_| { if logged_in.get_untracked() { set_route.set(MainRoute::Settings); } });
+        bridge::listen_event::<serde_json::Value>(EVENT_NAV_HOME, move |_| dispatch_target(NotificationTarget::Home));
+        bridge::listen_event::<ItemId>(EVENT_NAV_ITEM, move |id| dispatch_target(NotificationTarget::Item { item_id: id }));
     });
 
-    let all_items = Memo::new(move |_| items_map.get().into_values().collect::<Vec<Item>>());
-    let now = Signal::derive(move || { let _ = now_tick.get(); Timestamp::now() });
-    let actions = build_main_actions(today, set_can_undo, set_can_redo, show_toast);
+    let all_items = Memo::new(move |_| store.items_map.get().into_values().collect::<Vec<Item>>());
+    let now = Signal::derive(move || { let _ = store.now_tick.get(); Timestamp::now() });
+    let actions = build_main_actions(store.today, store.set_can_undo, store.set_can_redo, show_toast);
     let on_logout = Callback::new(move |_| {
         spawn_local(async move {
-            let _ = bridge::logout().await;
+            if let Err(err) = bridge::logout().await { show_toast.run(err.to_string()); return; }
             set_logged_in.set(false);
             set_route.set(MainRoute::Home);
         });
@@ -195,7 +172,7 @@ pub fn MainWindowView() -> impl IntoView {
                         {move || match route.get() {
                             MainRoute::Home => view! {
                                 <MainHomeView
-                                    all_items=all_items today=today now=now tz=tz conn=conn
+                                    all_items=all_items today=store.today now=now tz=store.tz conn=store.conn
                                     quick_add_busy=actions.quick_add_busy
                                     on_quick_add=actions.on_quick_add
                                     on_open_edit=open_edit(MainRoute::Home)
@@ -208,25 +185,25 @@ pub fn MainWindowView() -> impl IntoView {
                                 />
                             }.into_any(),
                             MainRoute::Done => view! {
-                                <MainCollectionView kind=CollectionKind::Done all_items=all_items today=today now=now tz=tz
+                                <MainCollectionView kind=CollectionKind::Done all_items=all_items today=store.today now=now tz=store.tz
                                     on_back=back_home on_open_edit=open_edit(MainRoute::Done) on_toggle_item=actions.on_toggle_item
                                     on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
                             }.into_any(),
                             MainRoute::All => view! {
-                                <MainCollectionView kind=CollectionKind::All all_items=all_items today=today now=now tz=tz
+                                <MainCollectionView kind=CollectionKind::All all_items=all_items today=store.today now=now tz=store.tz
                                     on_back=back_home on_open_edit=open_edit(MainRoute::All) on_toggle_item=actions.on_toggle_item
                                     on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
                             }.into_any(),
                             MainRoute::Trash => view! {
-                                <MainCollectionView kind=CollectionKind::Trash all_items=all_items today=today now=now tz=tz
+                                <MainCollectionView kind=CollectionKind::Trash all_items=all_items today=store.today now=now tz=store.tz
                                     on_back=back_home on_open_edit=open_edit(MainRoute::Trash) on_toggle_item=actions.on_toggle_item
                                     on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
                             }.into_any(),
                             MainRoute::NewItem => view! {
-                                <MainItemFormView item=None today=today tz=tz week_start=week_start on_close=close_form />
+                                <MainItemFormView item=None today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::EditItem(it) => view! {
-                                <MainItemFormView item=Some(it) today=today tz=tz week_start=week_start on_close=close_form />
+                                <MainItemFormView item=Some(it) today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::Settings => view! {
                                 <MainSettingsView settings=settings on_back=back_home
@@ -236,7 +213,7 @@ pub fn MainWindowView() -> impl IntoView {
                         <Show when=move || route.get().is_list_view()>
                             <BottomDock
                                 show_new_button=Signal::derive(move || route.get() == MainRoute::Home)
-                                can_undo=can_undo can_redo=can_redo busy=actions.history_busy
+                                can_undo=store.can_undo can_redo=store.can_redo busy=actions.history_busy
                                 on_open_new=Callback::new(move |_| { set_return_route.set(MainRoute::Home); set_route.set(MainRoute::NewItem); })
                                 on_undo=actions.on_undo on_redo=actions.on_redo
                             />
