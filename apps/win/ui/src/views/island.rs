@@ -54,28 +54,25 @@ pub fn IslandView() -> impl IntoView {
 
     Effect::new(move |_| {
         spawn_local(async move {
+            // Register store/calendar listeners BEFORE fetching initial snapshot so no startup
+            // delta/snapshot emitted during bootstrap can be missed.
+            bridge::listen_event_ready::<StoreSnapshotDto>("store://snapshot", move |s| apply_snapshot(s)).await;
+            bridge::listen_event_ready::<StoreDeltaDto>("store://delta", move |delta| {
+                set_items_map.update(|map| { for item in delta.upserted { map.insert(item.id, item); } });
+            }).await;
+            bridge::listen_event_ready::<ConnStatus>("conn://status", move |st| set_conn.set(st)).await;
+            bridge::listen_event_ready::<CalendarSnapshot>("calendar://tick", move |cal| {
+                set_today.set(cal.today); set_tz.set(cal.tz);
+                set_now_tick.update(|n| *n = n.wrapping_add(1));
+            }).await;
             if let Ok(settings) = bridge::fetch_settings().await {
                 bridge::apply_theme_and_glass(&settings);
                 set_locked.set(settings.island.position_locked);
                 set_offset_x.set(settings.island.offset_x);
             }
-            if let Ok(snap) = bridge::fetch_snapshot().await {
+            if let Ok(snap) = bridge::fetch_snapshot_with_retry().await {
                 apply_snapshot(snap);
             }
-        });
-        bridge::listen_event::<StoreSnapshotDto>("store://snapshot", move |s| apply_snapshot(s));
-        bridge::listen_event::<StoreDeltaDto>("store://delta", move |delta| {
-            set_items_map.update(|map| {
-                for item in delta.upserted {
-                    map.insert(item.id, item);
-                }
-            });
-        });
-        bridge::listen_event::<ConnStatus>("conn://status", move |st| set_conn.set(st));
-        bridge::listen_event::<CalendarSnapshot>("calendar://tick", move |cal| {
-            set_today.set(cal.today);
-            set_tz.set(cal.tz);
-            set_now_tick.update(|n| *n = n.wrapping_add(1));
         });
         bridge::listen_event::<LocalSettingsDto>("settings://changed", move |s| {
             bridge::apply_theme_and_glass(&s);

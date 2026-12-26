@@ -3,7 +3,7 @@ use crate::bridge::{self, ConnStatus};
 use crate::island_dom::{is_text_input_target, keyboard_event_to_chord};
 use client_core::{DeepLinkOpenContext, DeepLinkOpenDecision, HistoryAction, NavigationAction};
 use leptos::prelude::*;
-use protocol::{Item, ItemId, NotificationTarget};
+use protocol::{CivilDate, Item, ItemId, NotificationTarget};
 use std::collections::BTreeMap;
 use ui::{
     Backend, FocusZone, QuickAddSubmit, ShortcutCapabilities, ShortcutContext, ShortcutOutcome,
@@ -13,6 +13,8 @@ use wasm_bindgen_futures::spawn_local;
 
 #[derive(Clone, Copy)]
 pub struct MainActions {
+    pub quick_add_busy: ReadSignal<bool>,
+    pub history_busy: ReadSignal<bool>,
     pub on_quick_add: Callback<QuickAddSubmit>,
     pub on_toggle_item: Callback<(ItemId, bool)>,
     pub on_delete_item: Callback<ItemId>,
@@ -22,27 +24,36 @@ pub struct MainActions {
 }
 
 pub fn build_main_actions(
+    today: ReadSignal<CivilDate>,
     set_can_undo: WriteSignal<bool>,
     set_can_redo: WriteSignal<bool>,
     show_toast: Callback<String>,
 ) -> MainActions {
     let backend = TauriBackend;
+    let (quick_add_busy, set_quick_add_busy) = signal(false);
+    let (history_busy, set_history_busy) = signal(false);
+
     let on_quick_add = {
         let backend = backend.clone();
         Callback::new(move |sub: QuickAddSubmit| {
+            if quick_add_busy.get_untracked() {
+                return;
+            }
             let backend = backend.clone();
-            let input = match sub.into_new_item(None) {
+            let input = match sub.into_new_item(Some(today.get_untracked())) {
                 Ok(it) => it,
                 Err(msg) => {
                     show_toast.run(msg.into());
                     return;
                 }
             };
+            set_quick_add_busy.set(true);
             spawn_local(async move {
                 match backend.create_item(input).await {
                     Ok(_) => show_toast.run("已添加".into()),
                     Err(e) => show_toast.run(e.to_string()),
                 }
+                set_quick_add_busy.set(false);
             });
         })
     };
@@ -84,29 +95,47 @@ pub fn build_main_actions(
         });
     });
     let on_undo = Callback::new(move |_| {
+        if history_busy.get_untracked() {
+            return;
+        }
+        set_history_busy.set(true);
         spawn_local(async move {
-            if let Ok(res) = bridge::history_undo().await {
-                set_can_undo.set(res.can_undo);
-                set_can_redo.set(res.can_redo);
-                if let Some(msg) = res.summary {
-                    show_toast.run(msg);
+            match bridge::history_undo().await {
+                Ok(res) => {
+                    set_can_undo.set(res.can_undo);
+                    set_can_redo.set(res.can_redo);
+                    if let Some(msg) = res.summary {
+                        show_toast.run(msg);
+                    }
                 }
+                Err(e) => show_toast.run(e.to_string()),
             }
+            set_history_busy.set(false);
         });
     });
     let on_redo = Callback::new(move |_| {
+        if history_busy.get_untracked() {
+            return;
+        }
+        set_history_busy.set(true);
         spawn_local(async move {
-            if let Ok(res) = bridge::history_redo().await {
-                set_can_undo.set(res.can_undo);
-                set_can_redo.set(res.can_redo);
-                if let Some(msg) = res.summary {
-                    show_toast.run(msg);
+            match bridge::history_redo().await {
+                Ok(res) => {
+                    set_can_undo.set(res.can_undo);
+                    set_can_redo.set(res.can_redo);
+                    if let Some(msg) = res.summary {
+                        show_toast.run(msg);
+                    }
                 }
+                Err(e) => show_toast.run(e.to_string()),
             }
+            set_history_busy.set(false);
         });
     });
 
     MainActions {
+        quick_add_busy,
+        history_busy,
         on_quick_add,
         on_toggle_item,
         on_delete_item,
@@ -174,6 +203,7 @@ pub fn open_deep_link_target(
 pub fn handle_main_keydown(
     ev: &web_sys::KeyboardEvent,
     is_subpage: bool,
+    can_undo_redo: bool,
     actions: MainActions,
     on_back: Callback<()>,
     on_open_new: Callback<()>,
@@ -199,7 +229,8 @@ pub fn handle_main_keydown(
                 can_collapse: false,
                 can_type_to_input: false,
                 can_inline_edit: false,
-                can_open_new: true,
+                can_open_new: !is_subpage,
+                can_undo_redo,
             },
         },
         chord,

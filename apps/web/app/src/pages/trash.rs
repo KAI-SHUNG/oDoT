@@ -1,8 +1,7 @@
 use crate::store::AppStore;
-use crate::view_model::trash_items_desc;
 use leptos::prelude::*;
-use protocol::{Item, ItemId};
-use ui::{SubpageHeader, TrashList};
+use protocol::{Item, ItemId, Timestamp};
+use ui::{CollectionKind, CollectionView};
 
 #[component]
 pub fn TrashPage(
@@ -10,28 +9,24 @@ pub fn TrashPage(
     on_restore_item: Callback<ItemId>,
 ) -> impl IntoView {
     let store = expect_context::<AppStore>();
-
-    let trashed_items = Memo::new(move |_| {
-        let all = store.items.get().into_values().collect::<Vec<Item>>();
-        trash_items_desc(&all)
+    let all_items = Memo::new(move |_| store.items.get().into_values().collect::<Vec<Item>>());
+    let now = Signal::derive(move || {
+        let _ = store.now_tick.get();
+        store.calendar.get_untracked().effective_now(Timestamp::now())
     });
 
     view! {
-        <main class="web-main trash-page">
-            <SubpageHeader title="回收站" on_back=on_back />
-
-            <section class="flat-list-content">
-                {move || {
-                    view! {
-                        <TrashList
-                            items=trashed_items.get()
-                            today=store.today.get()
-                            tz=store.tz.get()
-                            on_restore=on_restore_item
-                        />
-                    }
-                }}
-            </section>
-        </main>
+        <CollectionView
+            kind=CollectionKind::Trash
+            all_items=all_items
+            today=store.today
+            now=now
+            tz=store.tz
+            on_back=on_back
+            on_open_edit=Callback::new(|_| {})
+            on_toggle_item=Callback::new(|_| {})
+            on_delete_item=Callback::new(|_| {})
+            on_restore_item=on_restore_item
+        />
     }
 }

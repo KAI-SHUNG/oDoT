@@ -1,8 +1,4 @@
-/* Web-specific page styles: flat-list surface & Bark notification channel management */
-
-.flat-list-content {
-  padding: 4px 2px;
-}
+/* Web-specific page styles: swipe surface & notification channel management */
 
 :root[data-surface="plain"] .swipe-row-fg {
   background: var(--bg-canvas);

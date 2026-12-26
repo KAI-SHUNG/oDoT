@@ -100,6 +100,11 @@ fn create_island_window<R: Runtime>(
     Ok(())
 }
 
+/// Uniform WebView2 zoom for the Windows Main Window so a 320px physical desktop window
+/// renders the exact 390 CSS px iPhone-16 proportions (320 / 390 ≈ 0.82) without any
+/// divergent desktop CSS overrides.
+const MAIN_WINDOW_ZOOM: f64 = 0.82;
+
 fn create_main_window<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
@@ -116,6 +121,8 @@ fn create_main_window<R: Runtime>(
         )
         .visible(false)
         .build()?;
+
+    let _ = win.set_zoom(MAIN_WINDOW_ZOOM);
 
     let monitors = crate::island::collect_monitors(app);
     if let Some(mon) = select_monitor(&monitors, &crate::settings::MonitorPref::Primary, None) {
@@ -149,6 +156,7 @@ fn create_main_window<R: Runtime>(
 }
 
 fn apply_main_opacity<R: Runtime>(win: &tauri::WebviewWindow<R>) {
+    let _ = win.set_zoom(MAIN_WINDOW_ZOOM);
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
         crate::island::win32::set_window_opacity(hwnd.0 as isize, 0.955);

@@ -11,7 +11,6 @@ mod storage;
 mod store;
 mod sync;
 mod theme;
-mod view_model;
 
 use app::App;
 use leptos::prelude::*;

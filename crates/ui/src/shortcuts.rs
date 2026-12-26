@@ -103,6 +103,7 @@ pub struct ShortcutCapabilities {
     pub can_type_to_input: bool,
     pub can_inline_edit: bool,
     pub can_open_new: bool,
+    pub can_undo_redo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,7 +214,7 @@ pub fn resolve_shortcut(ctx: ShortcutContext, chord: KeyChord) -> ShortcutOutcom
                     ShortcutOutcome::Unhandled
                 };
             }
-            if !chord.repeat && !ctx.is_subpage {
+            if !chord.repeat && (ctx.capabilities.can_undo_redo || !ctx.is_subpage) {
                 if is_undo(&chord) {
                     return ShortcutOutcome::History(HistoryAction::Undo);
                 }
@@ -326,6 +327,7 @@ mod tests {
                 can_type_to_input: false,
                 can_inline_edit: false,
                 can_open_new: true,
+                can_undo_redo: true,
             },
         }
     }

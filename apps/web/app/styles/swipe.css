@@ -3,11 +3,6 @@
 .swipe-row-wrap {
   position: relative;
   overflow: hidden;
-  border-bottom: 1px solid var(--border-row);
-}
-
-.swipe-row-wrap:last-child {
-  border-bottom: none;
 }
 
 .swipe-scroll {

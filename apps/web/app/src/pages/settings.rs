@@ -189,7 +189,7 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
     ];
 
     view! {
-        <div class="web-main">
+        <main class="dtd-main-stack">
             <SubpageHeader title="设置" on_back=on_back />
 
             <Card>
@@ -233,6 +233,6 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
                 on_key=Callback::new(move |v| set_bark_key.set(v))
                 on_submit=add_bark
             />
-        </div>
+        </main>
     }
 }

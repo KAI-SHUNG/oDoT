@@ -202,41 +202,51 @@ pub async fn invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), UiErro
     Ok(())
 }
 
+/// Listen to a Tauri event (`window.__TAURI__.event.listen`), awaiting listener registration
+/// so callers can safely fetch the initial snapshot right after without missing an event.
+pub async fn listen_event_ready<T: DeserializeOwned + 'static>(
+    event_name: &'static str,
+    handler: impl Fn(T) + 'static,
+) {
+    let Some(win) = web_sys::window() else { return };
+    let Ok(tauri) = get_prop(&win, "__TAURI__") else { return };
+    let Ok(event_ns) = get_prop(&tauri, "event") else { return };
+    let Ok(listen_val) = get_prop(&event_ns, "listen") else { return };
+    let Ok(listen_fn) = listen_val.dyn_into::<js_sys::Function>() else { return };
+
+    let cb = Closure::<dyn Fn(JsValue)>::new(move |ev: JsValue| {
+        let Ok(payload) = get_prop(&ev, "payload") else { return };
+        let text = if payload.is_undefined() || payload.is_null() {
+            "null".to_string()
+        } else {
+            js_sys::JSON::stringify(&payload)
+                .ok()
+                .and_then(|s| s.as_string())
+                .unwrap_or_else(|| "null".into())
+        };
+        if let Ok(parsed) = serde_json::from_str::<T>(&text) {
+            handler(parsed);
+        }
+    });
+
+    if let Ok(ret) = listen_fn.call2(
+        &event_ns,
+        &JsValue::from_str(event_name),
+        cb.as_ref().unchecked_ref(),
+    ) && let Ok(promise) = ret.dyn_into::<js_sys::Promise>()
+    {
+        let _ = JsFuture::from(promise).await;
+    }
+    cb.forget();
+}
+
 /// Listen to a Tauri event (`window.__TAURI__.event.listen`). The closure is kept alive for
 /// the lifetime of the WebView window (both `island` and `main` live for the full app session).
 pub fn listen_event<T: DeserializeOwned + 'static>(
     event_name: &'static str,
     handler: impl Fn(T) + 'static,
 ) {
-    wasm_bindgen_futures::spawn_local(async move {
-        let Some(win) = web_sys::window() else { return };
-        let Ok(tauri) = get_prop(&win, "__TAURI__") else { return };
-        let Ok(event_ns) = get_prop(&tauri, "event") else { return };
-        let Ok(listen_val) = get_prop(&event_ns, "listen") else { return };
-        let Ok(listen_fn) = listen_val.dyn_into::<js_sys::Function>() else { return };
-
-        let cb = Closure::<dyn Fn(JsValue)>::new(move |ev: JsValue| {
-            let Ok(payload) = get_prop(&ev, "payload") else { return };
-            let text = if payload.is_undefined() || payload.is_null() {
-                "null".to_string()
-            } else {
-                js_sys::JSON::stringify(&payload)
-                    .ok()
-                    .and_then(|s| s.as_string())
-                    .unwrap_or_else(|| "null".into())
-            };
-            if let Ok(parsed) = serde_json::from_str::<T>(&text) {
-                handler(parsed);
-            }
-        });
-
-        let _ = listen_fn.call2(
-            &event_ns,
-            &JsValue::from_str(event_name),
-            cb.as_ref().unchecked_ref(),
-        );
-        cb.forget();
-    });
+    wasm_bindgen_futures::spawn_local(listen_event_ready(event_name, handler));
 }
 
 /// Read current Tauri WebviewWindow label (`island` or `main`).
@@ -280,6 +290,24 @@ pub fn set_document_compact(compact: bool) {
         let _ = list.add_1("density-compact");
     } else {
         let _ = list.remove_1("density-compact");
+    }
+}
+
+/// Set or clear `data-surface` on `<html>` (e.g., `"plain"` for Done / All / Trash flat views).
+pub fn set_page_surface(surface: Option<&str>) {
+    let Some(root) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    else {
+        return;
+    };
+    match surface {
+        Some(value) => {
+            let _ = root.set_attribute("data-surface", value);
+        }
+        None => {
+            let _ = root.remove_attribute("data-surface");
+        }
     }
 }
 
@@ -366,6 +394,33 @@ struct IdPayload {
 
 pub async fn fetch_snapshot() -> Result<StoreSnapshotDto, UiError> {
     invoke("store_snapshot", &Empty {}).await
+}
+
+async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(win) = web_sys::window() {
+            let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        } else {
+            let _ = resolve.call0(&JsValue::NULL);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+/// Fetch initial store snapshot with bounded retries so transient WebView2 bridge startup
+/// timing never leaves the Island or Main window stuck empty.
+pub async fn fetch_snapshot_with_retry() -> Result<StoreSnapshotDto, UiError> {
+    let mut last_err = UiError::Message("snapshot unavailable".into());
+    for delay in [0, 120, 350] {
+        if delay > 0 {
+            sleep_ms(delay).await;
+        }
+        match fetch_snapshot().await {
+            Ok(snap) => return Ok(snap),
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
 }
 
 pub async fn fetch_settings() -> Result<LocalSettingsDto, UiError> {

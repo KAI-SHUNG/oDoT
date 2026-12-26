@@ -89,7 +89,7 @@ pub fn ItemFormPage(
             week_start=Signal::derive(move || store.settings.get().map_or(1, |s| s.week_start))
             submitting=submitting
             error=error
-            delete_label="删除此事项"
+            delete_label="移入回收站"
             on_cancel=on_close
             on_create=on_create
             on_update=on_update

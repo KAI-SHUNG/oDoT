@@ -35,7 +35,7 @@
    - `crates/`（`protocol`、`quickadd`、`client`、`client-core`、`ui`）只能被应用依赖，**严禁**反向依赖任何 `apps/*`。
    - `apps/server` **严禁**依赖 `crates/client`、`crates/client-core` 或 `crates/ui`（仅可依赖 `crates/protocol` 与 `crates/quickadd`）。
    - `crates/protocol`、`crates/quickadd` 与 `crates/client-core` 必须保持轻量与纯函数，**严禁**引入 `regex`、`tokio`、`sqlx`（`client-core` 亦严禁引入 `leptos`、`tauri`、`web-sys`、`reqwest`、`rusqlite`、`keyring`）。
-3. **禁止死依赖与“两张皮”**：不使用的 crate 依赖必须移除；`crates/ui` 导出的共享组件（如 `ItemFormView`、`ScheduleCard`、`LoginCard`、`SubpageHeader`、`EntryCard`、`TrashList`、`Backend`）必须真实服务于双端，禁止在客户端另写一套平行控件把共享层架空。
+3. **禁止死依赖与“两张皮”**：不使用的 crate 依赖必须移除；`crates/ui` 导出的共享组件（如 `HomeView`、`CollectionView`、`ItemListView`、`BottomDock`、`ToastPill`、`QuickAddBar`、`ItemFormView`、`ScheduleCard`、`LoginCard`、`SubpageHeader`、`EntryCard`、`TrashList`、`Backend`）必须真实服务于双端，禁止在客户端另写一套平行控件或平行布局把共享层架空。
 
 ---
 
@@ -77,7 +77,7 @@
 
 ## 4. 样式与资源规范
 
-- 设计令牌与密度变量定义在 `assets/styles/tokens.css`（`:root` 为 Web 常规密度，`.ui-compact` 为桌面主窗紧凑实底密度，`.density-compact` 为 Windows 灵动岛毛玻璃密度）；共享组件与公共表单/卡片/子页头样式统一定义在 `assets/styles/components.css`。
+- 设计令牌与密度变量定义在 `assets/styles/tokens.css`（`:root` 为 Web 与 Windows 主窗 100% 共用的统一 iOS-16 视觉/字号/间距令牌，Windows 主窗通过原生 WebView2 等比缩放 `set_zoom(0.82)` 适配桌面 96 DPI，`.density-compact` 仅用于 Windows 灵动岛毛玻璃密度）；共享组件、页面壳（`.dtd-app-shell` / `.dtd-main-stack` / `.dtd-bottom-dock`）与公共表单/卡片/列表分隔线样式统一定义在 `assets/styles/components.css`。
 - Web 私有样式按职责拆分在 `apps/web/app/styles/`（`layout.css`、`swipe.css`、`pages.css`），Windows 私有样式拆分在 `apps/win/ui/styles/`（`main.css`、`island.css`），禁止与 `assets/styles/components.css` 重复定义平行样式。
 - 图标统一收口到 `crates/ui/src/icons.rs`，禁止在页面文件中散落手写 `<svg>`。
 

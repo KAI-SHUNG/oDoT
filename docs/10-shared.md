@@ -22,8 +22,8 @@ api/
 assets/
 ├── icons/                         # Lucide 线框 SVG + 唯一主应用图标 app-icon.svg + scripts/generate-icons.py 统一导出的 app/（Web/iOS/Desktop 共用）
 └── styles/
-    ├── tokens.css                 # 设计令牌与密度变量（:root / .ui-compact / .density-compact）
-    └── components.css             # crates/ui 组件及共享表单/卡片/子页头/完成态样式
+    ├── tokens.css                 # 设计令牌与尺度变量（:root Web/Win 主窗 100% 共享 iOS-16 视觉，Win 主窗原生等比缩放 / .density-compact 灵动岛毛玻璃）
+    └── components.css             # crates/ui 组件、统一页面壳/底栏/列表分隔线及共享表单/卡片/子页头/完成态样式
 
 crates/
 ├── Cargo.toml                     # 公共库工作区（供单测、wasm 检查与依赖继承）
@@ -32,8 +32,8 @@ crates/
 ├── protocol/                      # 包名 protocol（feature: "openapi"；含 routes / NotificationPayload）
 ├── quickadd/                      # 包名 quickadd（零正则中英文词法解析 + submit 提交策略）
 ├── client/                        # 包名 client（features: "native" / "wasm"）
-├── client-core/                   # 包名 client-core（跨端动作 action、统一撤销重做 history、通知与深链决策 notification）
-└── ui/                            # 包名 ui（Leptos 受控组件 + 共享表单模型 forms::ItemFormDraft + 快捷键 shortcuts + Backend trait）
+├── client-core/                   # 包名 client-core（跨端动作 action、统一撤销重做 history、日历 calendar、同步 sync、首页视图模型 views、通知与深链决策 notification）
+└── ui/                            # 包名 ui（Leptos 受控组件 + 统一页面视图 HomeView/CollectionView/BottomDock + 共享表单模型 forms::ItemFormDraft + 快捷键 shortcuts + Backend trait）
     └── src/
         ├── lib.rs
         ├── backend.rs             # trait Backend / UiError
@@ -42,12 +42,16 @@ crates/
         ├── icons.rs               # 统一 Lucide SVG 图标组件
         ├── shortcuts.rs           # 跨端键盘快捷键解析器（IME 保护、文本编辑保留、长按防重）
         └── components/
+            ├── bottom_dock.rs     # <BottomDock/> / <ToastPill/>（双端统一底栏与轻提示）
             ├── button.rs
             ├── card.rs
             ├── checkbox.rs
+            ├── collection_view.rs # <CollectionView/>（双端统一完成/全部/回收站列表页）
             ├── conn_dot.rs
+            ├── home_view.rs       # <HomeView/>（双端统一首页：顶栏、快速添加、今明分组、入口卡片）
             ├── inline_calendar.rs
             ├── item_form.rs       # <ItemFormView/>（Web 与 Win 共用的完整新建/编辑表单）
+            ├── item_list.rs       # <ItemListView/>（双端统一列表与同日分隔线，支持 Web 左滑/桌面悬停删除插槽）
             ├── item_row.rs        # <ItemRow/>
             ├── login_card.rs      # <LoginCard/>（支持可选服务器地址、设备名、公共设备选项）
             ├── quick_add.rs       # <QuickAddBar/>

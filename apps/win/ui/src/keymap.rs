@@ -63,6 +63,7 @@ pub fn resolve_island_key(
                 can_type_to_input: true,
                 can_inline_edit: true,
                 can_open_new: false,
+                can_undo_redo: true,
             },
         },
         chord,

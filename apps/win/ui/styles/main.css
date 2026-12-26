@@ -1,4 +1,4 @@
-/* Windows 紧凑主窗口专属样式（通用表单/卡片/头部/列表已统一由 assets/styles/components.css + .ui-compact 提供） */
+/* Windows 主窗口专属样式（通用布局、卡片间距、列表分割线、底部栏与提示条均统一由 assets/styles/components.css 提供） */
 
 .win-main-root {
   width: 100%;
@@ -7,7 +7,6 @@
   overflow-x: hidden;
   background: var(--bg-canvas);
   color: var(--text-body);
-  font-size: 13px;
   user-select: text;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -17,139 +16,10 @@
   display: none;
 }
 
-.win-main-shell {
-  width: 100%;
-  max-width: 520px;
-  margin: 0 auto;
-  padding: 14px 16px 56px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-
-/* 桌面端悬停删除按钮包装 */
-.win-row-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.win-row-wrap > .clean-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.win-row-del {
-  flex: none;
-  opacity: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease, background var(--dur-fast) ease;
-}
-
-.win-row-wrap:hover .win-row-del,
-.win-row-del:focus-visible {
-  opacity: 1;
-}
-
-.win-row-del:hover {
-  color: var(--text-danger);
-  background: var(--bg-danger-soft);
-}
-
-/* 底部悬浮新建与撤销/重做栏 */
-.win-bottom-dock {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 300;
-  background: var(--bg-canvas);
-  border-top: 1px solid var(--border-divider);
-  padding: 7px 16px 9px;
-}
-
-.win-bottom-inner {
-  max-width: 488px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.win-new-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--accent);
-  font-family: var(--font-sans);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.win-new-btn:hover {
-  color: var(--accent-hover);
-}
-
-.win-plus-circle {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: #ffffff;
-}
-
-.win-undo-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.win-undo-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid var(--border-control);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.win-undo-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--accent);
-}
-
-.win-undo-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
 /* 桌面端设置页专属控件（分组标题、宽输入框、透明度滑块、快捷键录制器） */
 .win-sec-title {
-  margin: 3px 0 0 4px;
-  font-size: 11.5px;
+  margin: 4px 0 0 4px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -179,7 +49,7 @@
 
 .win-hotkey-box {
   min-width: 96px;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-control);
@@ -195,17 +65,4 @@
   border-color: var(--accent);
   background: var(--bg-accent-soft);
   color: var(--accent);
-}
-
-.win-toast-pill {
-  position: fixed;
-  right: 14px;
-  bottom: 44px;
-  z-index: 400;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--text-primary);
-  color: var(--bg-card);
-  font-size: 12px;
-  box-shadow: var(--shadow-popover);
 }

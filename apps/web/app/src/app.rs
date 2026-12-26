@@ -1,6 +1,5 @@
 use crate::auth::{StoredCredential, clear_credential, load_credential};
 use crate::backend::HttpBackend;
-use crate::components::FloatingUndoRedoBar;
 use crate::config::RuntimeConfig;
 use crate::pages::{
     all::AllPage, done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
@@ -14,9 +13,10 @@ use crate::theme::set_page_surface;
 use client_core::{HistoryAction, NavigationAction};
 use leptos::prelude::*;
 use protocol::{Item, ItemId};
+use std::time::Duration;
 use ui::{
-    Button, ConnState, FocusZone, Key, KeyChord, ShortcutCapabilities, ShortcutContext,
-    ShortcutOutcome, UiError, resolve_shortcut,
+    BottomDock, Button, ConnState, FocusZone, Key, KeyChord, QuickAddSubmit, ShortcutCapabilities,
+    ShortcutContext, ShortcutOutcome, ToastPill, UiError, resolve_shortcut,
 };
 use wasm_bindgen::JsCast;
 
@@ -98,6 +98,20 @@ fn AuthenticatedShell(
 
     let (return_route, set_return_route) = signal(WebRoute::List);
     let (deep_link_error, set_deep_link_error) = signal(Option::<(ItemId, String)>::None);
+    let (toast, set_toast) = signal(Option::<String>::None);
+    let (quick_add_busy, set_quick_add_busy) = signal(false);
+
+    let show_toast = Callback::new(move |msg: String| {
+        set_toast.set(Some(msg.clone()));
+        set_timeout(
+            move || {
+                if toast.get_untracked().as_deref() == Some(msg.as_str()) {
+                    set_toast.set(None);
+                }
+            },
+            Duration::from_millis(2200),
+        );
+    });
 
     Effect::new(move |_| {
         if let WebRoute::EditItem(id) = route.get() {
@@ -162,24 +176,54 @@ fn AuthenticatedShell(
     on_cleanup(|| set_page_surface(None));
 
     // Shell-scoped callbacks survive List <-> Done route transitions so pending completions commit cleanly.
+    let on_quick_add = Callback::new(move |sub: QuickAddSubmit| {
+        if quick_add_busy.get_untracked() {
+            return;
+        }
+        let input = match sub.into_new_item(Some(store.today.get_untracked())) {
+            Ok(it) => it,
+            Err(msg) => {
+                show_toast.run(msg.into());
+                return;
+            }
+        };
+        let svc = items_svc.get_value();
+        set_quick_add_busy.set(true);
+        wasm_bindgen_futures::spawn_local(async move {
+            match svc.create_item(input).await {
+                Ok(_) => show_toast.run("已添加".into()),
+                Err(err) => show_toast.run(err.to_string()),
+            }
+            set_quick_add_busy.set(false);
+        });
+    });
+
     let on_toggle_item = Callback::new(move |(id, done): (ItemId, bool)| {
         let svc = items_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = svc.toggle_complete(id, done).await;
+            if let Err(err) = svc.toggle_complete(id, done).await {
+                show_toast.run(err.to_string());
+            }
         });
     });
 
     let on_delete_item = Callback::new(move |id: ItemId| {
         let svc = items_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = svc.delete_item(id).await;
+            match svc.delete_item(id).await {
+                Ok(()) => show_toast.run("已移入回收站".into()),
+                Err(err) => show_toast.run(err.to_string()),
+            }
         });
     });
 
     let on_restore_item = Callback::new(move |id: ItemId| {
         let svc = items_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = svc.restore_item(id).await;
+            match svc.restore_item(id).await {
+                Ok(_) => show_toast.run("已恢复".into()),
+                Err(err) => show_toast.run(err.to_string()),
+            }
         });
     });
 
@@ -191,7 +235,11 @@ fn AuthenticatedShell(
         set_history_busy.set(true);
         let svc = items_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = svc.undo().await;
+            match svc.undo().await {
+                Ok(true) => show_toast.run("已撤回".into()),
+                Ok(false) => {}
+                Err(err) => show_toast.run(err.to_string()),
+            }
             set_history_busy.set(false);
         });
     });
@@ -202,12 +250,16 @@ fn AuthenticatedShell(
         set_history_busy.set(true);
         let svc = items_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = svc.redo().await;
+            match svc.redo().await {
+                Ok(true) => show_toast.run("已重做".into()),
+                Ok(false) => {}
+                Err(err) => show_toast.run(err.to_string()),
+            }
             set_history_busy.set(false);
         });
     });
 
-    let show_undo_redo = Signal::derive(move || {
+    let show_dock = Signal::derive(move || {
         matches!(
             route.get(),
             WebRoute::List | WebRoute::All | WebRoute::Done | WebRoute::Trash
@@ -221,6 +273,10 @@ fn AuthenticatedShell(
         };
         let cur_route = route.get_untracked();
         let is_subpage = !matches!(cur_route, WebRoute::List);
+        let can_undo_redo = matches!(
+            cur_route,
+            WebRoute::List | WebRoute::All | WebRoute::Done | WebRoute::Trash
+        );
         let zone = if is_web_text_input_target(&ev) {
             FocusZone::TextInput
         } else {
@@ -239,6 +295,7 @@ fn AuthenticatedShell(
                     can_type_to_input: false,
                     can_inline_edit: false,
                     can_open_new: matches!(cur_route, WebRoute::List),
+                    can_undo_redo,
                 },
             },
             chord,
@@ -271,15 +328,13 @@ fn AuthenticatedShell(
     };
 
     view! {
-        <div class="web-shell" tabindex="-1" on:keydown=on_keydown>
+        <div class="dtd-app-shell" tabindex="-1" on:keydown=on_keydown>
             {move || match route.get() {
                 WebRoute::List => view! {
                     <ListPage
                         app_name=app_name.clone()
-                        on_open_new=Callback::new(move |_| {
-                            set_return_route.set(WebRoute::List);
-                            navigate(WebRoute::NewItem);
-                        })
+                        quick_add_busy=quick_add_busy.into()
+                        on_quick_add=on_quick_add
                         on_open_edit=Callback::new(move |it: Item| {
                             set_return_route.set(WebRoute::List);
                             navigate(WebRoute::EditItem(it.id));
@@ -303,6 +358,7 @@ fn AuthenticatedShell(
                         })
                         on_toggle_item=on_toggle_item
                         on_delete_item=on_delete_item
+                        on_restore_item=on_restore_item
                     />
                 }
                 .into_any(),
@@ -315,6 +371,7 @@ fn AuthenticatedShell(
                         })
                         on_toggle_item=on_toggle_item
                         on_delete_item=on_delete_item
+                        on_restore_item=on_restore_item
                     />
                 }
                 .into_any(),
@@ -372,15 +429,21 @@ fn AuthenticatedShell(
                 }
                 .into_any(),
             }}
-            <Show when=move || show_undo_redo.get()>
-                <FloatingUndoRedoBar
+            <Show when=move || show_dock.get()>
+                <BottomDock
+                    show_new_button=Signal::derive(move || matches!(route.get(), WebRoute::List))
                     can_undo=Signal::derive(move || store.history.get().can_undo())
                     can_redo=Signal::derive(move || store.history.get().can_redo())
                     busy=history_busy
+                    on_open_new=Callback::new(move |_| {
+                        set_return_route.set(WebRoute::List);
+                        navigate(WebRoute::NewItem);
+                    })
                     on_undo=on_undo
                     on_redo=on_redo
                 />
             </Show>
+            <ToastPill message=toast />
         </div>
     }
 }

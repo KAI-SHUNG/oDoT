@@ -229,6 +229,25 @@
   font-size: 14px;
 }
 
+/* Shared app shell & vertical rhythm (Web and Windows Main Window use one identical iOS-16 layout) */
+.dtd-app-shell {
+  width: 100%;
+  max-width: 850px;
+  margin: calc(40px + env(safe-area-inset-top)) auto 0;
+  padding: 0 24px calc(96px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.dtd-main-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.dtd-flat-list {
+  padding: 4px 2px;
+}
+
 /* Shared home header, day card, collection entries, and subpage header */
 .dtd-home-header {
   display: flex;
@@ -291,6 +310,177 @@
 .dtd-clean-list {
   display: flex;
   flex-direction: column;
+}
+
+/* Unified item row divider for both Web (swipe rows) and Windows (hover-delete rows) */
+.dtd-clean-list > * {
+  border-bottom: 1px solid var(--border-row);
+}
+
+.dtd-clean-list > *:last-child {
+  border-bottom: none;
+}
+
+/* Desktop hover-delete row wrapper */
+.dtd-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.dtd-row-wrap > .clean-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.dtd-row-del {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  border: 0;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity var(--dur-fast) ease, color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.dtd-row-wrap:hover .dtd-row-del,
+.dtd-row-del:focus-visible {
+  opacity: 1;
+}
+
+.dtd-row-del:hover {
+  color: var(--text-danger);
+  background: var(--bg-danger-soft);
+}
+
+/* Unified bottom dock (New Reminder + Undo / Redo) */
+.dtd-bottom-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 400;
+  background: var(--bg-canvas);
+  padding: 8px 24px calc(18px + env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.dtd-bottom-inner {
+  max-width: 802px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dtd-bottom-spacer {
+  flex: 1;
+}
+
+.dtd-new-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 8px 4px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--dock-btn-size);
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.dtd-new-btn:hover {
+  color: var(--accent-hover);
+}
+
+.dtd-new-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dtd-plus-circle {
+  display: grid;
+  place-items: center;
+  width: var(--dock-plus-size);
+  height: var(--dock-plus-size);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.dtd-undo-group {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dtd-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dock-undo-size);
+  height: var(--dock-undo-size);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out),
+              opacity var(--dur-fast) var(--ease-out);
+}
+
+.dtd-undo-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.dtd-undo-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dtd-undo-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Unified feedback toast pill above bottom dock */
+.dtd-toast-pill {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 450;
+  max-width: calc(100vw - 28px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--bg-card);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  text-align: center;
 }
 
 .dtd-entry-stack {
@@ -606,8 +796,8 @@
 .ios-check {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--check-size);
+  height: var(--check-size);
   padding: 0;
   margin: 0;
   border-radius: 50%;
@@ -625,8 +815,8 @@
 }
 
 .ios-check-dot {
-  width: 12px;
-  height: 12px;
+  width: var(--check-dot-size);
+  height: var(--check-dot-size);
   border-radius: 50%;
   background: var(--accent);
   transform: scale(0);
@@ -641,8 +831,8 @@
 .dtd-event-calendar {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--check-size);
+  height: var(--check-size);
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -663,8 +853,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px 0 -8px -10px;
   padding-top: 1px;
   flex-shrink: 0;
 }
@@ -678,7 +869,7 @@
 }
 
 .clean-row-title {
-  font-size: 17px;
+  font-size: var(--row-title-size);
   font-weight: 500;
   line-height: 1.4;
   color: var(--text-primary);
@@ -701,7 +892,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--row-sub-size);
   line-height: 1.35;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -871,7 +1062,7 @@
 }
 
 .cal-month-label {
-  font-size: 17px;
+  font-size: var(--cal-month-size);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -888,7 +1079,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--accent);
-  font-size: 26px;
+  font-size: var(--cal-nav-size);
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -914,13 +1105,13 @@
 }
 
 .cal-cell-empty {
-  width: 42px;
-  height: 42px;
+  width: var(--cal-cell-size);
+  height: var(--cal-cell-size);
 }
 
 .cal-day {
-  width: 42px;
-  height: 42px;
+  width: var(--cal-cell-size);
+  height: var(--cal-cell-size);
   padding: 0;
   margin: 0;
   border: none;
@@ -928,7 +1119,7 @@
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 17px;
+  font-size: var(--cal-day-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   display: flex;
@@ -1004,7 +1195,7 @@
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 21px;
+  font-size: var(--wheel-font-size);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   display: flex;
@@ -1021,7 +1212,7 @@
 .ios-wheel-colon {
   position: relative;
   z-index: 1;
-  font-size: 21px;
+  font-size: var(--wheel-font-size);
   font-weight: 600;
   color: var(--text-primary);
   user-select: none;
@@ -1038,18 +1229,16 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--input-min-h);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-control);
-  background: var(--bg-input);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  min-height: 50px;
+  padding: 0 16px;
+  border-radius: var(--radius-card);
+  border: none;
+  background: var(--bg-card);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
 }
 
 .dtd-quick-add-row:focus-within {
-  background: var(--bg-card);
-  border-color: var(--accent);
-  outline: 2px solid var(--accent-ring);
+  box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
 .dtd-quick-add-icon {
@@ -1066,7 +1255,7 @@
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--quick-add-size);
   outline: none;
 }
 
@@ -1099,8 +1288,7 @@
   color: var(--text-muted);
 }
 
-/* Compact desktop density overrides (.ui-compact) & Windows floating overlay (.density-compact) */
-.ui-compact .clean-row,
+/* Windows floating Dynamic Island overlay (.density-compact) */
 .density-compact .clean-row {
   min-height: var(--row-min-h);
   padding: 5px 4px;
@@ -1109,143 +1297,59 @@
   border-radius: 8px;
 }
 
-.ui-compact .clean-row-lead,
 .density-compact .clean-row-lead {
   min-width: 20px;
   min-height: 20px;
+  margin: 0;
   padding-top: 0;
 }
 
-.ui-compact .ios-check,
 .density-compact .ios-check {
   width: 17px;
   height: 17px;
 }
 
-.ui-compact .ios-check-dot,
 .density-compact .ios-check-dot {
   width: 9px;
   height: 9px;
 }
 
-.ui-compact .dtd-event-calendar,
 .density-compact .dtd-event-calendar {
   width: 17px;
   height: 17px;
 }
 
-.ui-compact .clean-row-title,
 .density-compact .clean-row-title {
   font-size: 13.5px;
   line-height: 1.38;
 }
 
-.ui-compact .clean-row-sub,
 .density-compact .clean-row-sub {
   font-size: 11.5px;
   gap: 6px;
 }
 
-.ui-compact .dtd-conn-dot {
-  font-size: 11.5px;
-}
-
-.ui-compact .dtd-empty {
-  padding: 5px 2px 7px;
-  font-size: 12.5px;
-}
-
-.ui-compact .dtd-quick-add {
-  gap: 5px;
-}
-
-.ui-compact .dtd-quick-add-row {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-card);
-  background: var(--bg-card);
-}
-
-.ui-compact .dtd-quick-add-input {
-  font-size: 13.5px;
-}
-
-.ui-compact .dtd-quick-chip {
-  font-size: 11px;
-  padding: 1px 6px;
-}
-
-.ui-compact .dtd-inline-select,
-.ui-compact .dtd-inline-input {
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  text-align: left;
-  padding: 4px 8px;
-  min-height: 28px;
-}
-
-.ui-compact .dtd-inline-select:focus,
-.ui-compact .dtd-inline-input:focus {
-  border-color: var(--accent);
-}
-
-.ui-compact .dtd-slot-tab {
-  font-size: 12.5px;
-  padding: 3px 5px;
-}
-
-.ui-compact .dtd-btn {
-  font-size: 13px;
-  padding: 0 12px;
-}
-
-.ui-compact .dtd-login-title {
-  font-size: 17px;
-}
-
-.ui-compact .dtd-login-subtitle {
-  font-size: 12px;
-  margin-bottom: 12px;
-}
-
-.ui-compact .dtd-login-icon {
-  width: 36px;
-  height: 36px;
-  margin-bottom: 10px;
-}
-
-.ui-compact .dtd-field {
-  font-size: 12px;
-  margin-bottom: 10px;
-}
-
-.ui-compact .dtd-input {
-  font-size: 13px;
-  padding: 0 9px;
-}
-
-.ui-compact .cal-month-label {
-  font-size: 14px;
-}
-
-.ui-compact .cal-cell-empty,
-.ui-compact .cal-day {
-  width: 32px;
-  height: 32px;
-  font-size: 13px;
-}
-
-/* Mobile touch refinements */
+/* Unified iOS-16 narrow portrait rhythm (applies identically to iPhone Web & 390px Windows Main Window) */
 @media (max-width: 540px) {
+  .dtd-app-shell {
+    margin: calc(16px + env(safe-area-inset-top)) auto 0;
+    padding: 0 14px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .dtd-main-stack {
+    gap: 16px;
+  }
+
   .dtd-day-card {
     padding: 4px 14px;
   }
 
   .dtd-entry-card {
     padding: 16px;
+  }
+
+  .dtd-bottom-dock {
+    padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
   }
 }
 

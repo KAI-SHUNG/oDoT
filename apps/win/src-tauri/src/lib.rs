@@ -197,14 +197,16 @@ pub fn run() {
                 let _ = settings_handle.emit("settings://changed", updated);
             }));
 
-            create_app_windows(&handle, &initial_settings, !logged_in)?;
-
             for err in state.register_initial_hotkeys() {
                 tracing::warn!("initial global hotkey registration warning: {err}");
             }
 
             let sync_svc = state.sync_service();
+            // Register AppState BEFORE creating WebViews so early `store_snapshot` /
+            // `local_settings_get` IPC calls from `island` or `main` never hit "state not managed".
             app.manage(state);
+
+            create_app_windows(&handle, &initial_settings, !logged_in)?;
 
             // Handle interactive Windows Toast callbacks (Complete / Snooze 10m / Open item).
             let toast_handle = handle.clone();

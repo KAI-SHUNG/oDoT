@@ -51,7 +51,7 @@ pub fn MainSettingsView(
     let on_probe_feedback = Callback::new(move |msg: (bool, String)| set_feedback.set(Some(msg)));
 
     view! {
-        <main class="win-main-shell">
+        <main class="dtd-main-stack">
             <SubpageHeader title="设置" on_back=on_back>
                 <button
                     type="button"

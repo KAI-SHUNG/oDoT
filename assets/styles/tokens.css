@@ -38,7 +38,7 @@
   --shadow-card: none;
   --shadow-popover: 0 6px 22px #22304a16;
 
-  /* 尺寸与间距（Web 常规密度默认；桌面主窗口通过 .ui-compact 覆盖；灵动岛通过 .density-compact 覆盖） */
+  /* 尺寸与间距（Web 与 Windows 主窗口共用同一套 iOS 16 触控与卡片节奏；灵动岛通过 .density-compact 覆盖） */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -59,6 +59,14 @@
   --day-title-size: 1.125rem;
   --day-title-weight: 650;
   --day-title-color: var(--text-primary);
+  --row-title-size: 17px;
+  --row-sub-size: 14px;
+  --check-size: 22px;
+  --check-dot-size: 12px;
+  --quick-add-size: 16px;
+  --dock-btn-size: 16px;
+  --dock-plus-size: 24px;
+  --dock-undo-size: 40px;
   --entry-stack-gap: 16px;
   --entry-card-pad: 18px 26px;
   --entry-title-size: 16px;
@@ -79,6 +87,11 @@
   --form-inline-size: 16px;
   --form-danger-min-h: 48px;
   --form-danger-size: 15px;
+  --cal-cell-size: 42px;
+  --cal-month-size: 17px;
+  --cal-day-size: 17px;
+  --cal-nav-size: 26px;
+  --wheel-font-size: 21px;
   --trash-row-pad: 12px 4px;
   --login-wrap-min-h: 100dvh;
 
@@ -162,45 +175,19 @@
   }
 }
 
-/* 桌面端紧凑实底密度（用于 Windows 主窗口，保持实底卡片色并收紧字号/间距） */
-.ui-compact {
-  --radius-card: 11px;
-  --radius-control: 9px;
-  --row-min-h: 34px;
-  --control-min-h: 30px;
-  --input-min-h: 34px;
-  --space-4: 14px;
-  --home-header-min-h: 30px;
-  --home-title-size: 18px;
-  --home-title-tracking: 0.03em;
-  --day-card-pad: 4px 14px;
-  --day-section-pad: 8px 0;
-  --day-head-min-h: 22px;
-  --day-title-size: 12.5px;
-  --day-title-weight: 600;
-  --day-title-color: var(--text-muted);
-  --entry-stack-gap: 8px;
-  --entry-card-pad: 10px 14px;
-  --entry-title-size: 13.5px;
-  --entry-count-size: 12.5px;
-  --sub-header-min-h: 30px;
-  --sub-title-size: 14.5px;
-  --sub-action-size: 13px;
-  --form-card-border: 1px solid var(--border-card);
-  --form-pad-x: 14px;
-  --form-row-min-h: 40px;
-  --form-row-pad-y: 6px;
-  --form-icon-size: 24px;
-  --form-icon-radius: 6px;
-  --form-label-size: 13px;
-  --form-value-size: 12px;
-  --form-plain-pad: 11px 14px;
-  --form-plain-size: 13.5px;
-  --form-inline-size: 12.5px;
-  --form-danger-min-h: 36px;
-  --form-danger-size: 13px;
-  --trash-row-pad: 7px 2px;
-  --login-wrap-min-h: 100%;
+/* 完成 / 全部 / 回收站子页采用纯白/纯黑画布，Web 与 Windows 主窗口共享 */
+:root[data-surface="plain"] {
+  --bg-canvas: #ffffff;
+}
+
+:root[data-theme="dark"][data-surface="plain"] {
+  --bg-canvas: #010101;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-surface="plain"] {
+    --bg-canvas: #010101;
+  }
 }
 
 /* Windows 顶部灵动岛紧凑润毛玻璃覆盖

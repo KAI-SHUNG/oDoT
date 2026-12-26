@@ -1,6 +1,6 @@
 # 13 · oDoT 跨端行为、通知与独立运行改造方案
 
-**2026-12-26 · 代码审查与实施建议 · 批次 1–3 及批次 4（C3 / S2）已完成（`refactor` 分支），批次 4 其余项（R1–R3 / B3）与批次 5–6 待实施**
+**2026-12-26 · 代码审查与实施建议 · 批次 1–3 及批次 4（C3 / S2 / R3 双端 UI 统一）已完成（`refactor` 分支），批次 4 其余项（R1–R2 / B3）与批次 5–6 待实施**
 
 基线为 `c2635e7`（PWA Web Push 提交），包含 iOS PWA 通知、迁移 0003 和 Service Worker。行号按当前文件从 1 开始，范围含首尾。所有源码链接相对于本文件，若行号移动，以旁边的符号名和行为为准。标注“新增”的路径是建议落点，尚无行号。
 
@@ -277,9 +277,9 @@
 | [apps/web/app/src/app.rs:35-84](../apps/web/app/src/app.rs#L35-L84)、[86-137](../apps/web/app/src/app.rs#L86-L137)、[139-251](../apps/web/app/src/app.rs#L139-L251) | 将深链加载、页面导航、动作提交与忙状态拆开。异步动作保留在跨页存活的作用域内。切页不丢请求，错误可见 |
 | [apps/web/app/src/app.rs:270-278](../apps/web/app/src/app.rs#L270-L278)、[280-344](../apps/web/app/src/app.rs#L280-L344)、[346-374](../apps/web/app/src/app.rs#L346-L374)、[apps/web/app/src/services/auth.rs:50-55](../apps/web/app/src/services/auth.rs#L50-L55) | 会话过期与主动退出复用清理流程。先捕获远程操作需要的上下文，按 N4 处理订阅。凭据只清一次，每个会话复用一套服务 |
 | [crates/ui/src/backend.rs:23-36](../crates/ui/src/backend.rs#L23-L36)、[apps/web/app/src/services/items.rs:9-66](../apps/web/app/src/services/items.rs#L9-L66)、[apps/web/app/src/backend.rs:55-106](../apps/web/app/src/backend.rs#L55-L106)、[apps/win/ui/src/backend.rs:6-53](../apps/win/ui/src/backend.rs#L6-L53) | Web 重写七个方法转发给带 Clone 约束的 Backend。收敛成可动态分发的窄能力，Clone 放到持有者，逐步统一 UI 入口。保留平台实际不同的 HTTP 与 IPC 适配 |
-| [apps/web/app/src/pages/list.rs:28-68](../apps/web/app/src/pages/list.rs#L28-L68)、[84-143](../apps/web/app/src/pages/list.rs#L84-L143)、[apps/win/ui/src/views/main/home.rs:34-46](../apps/win/ui/src/views/main/home.rs#L34-L46)、[75-118](../apps/win/ui/src/views/main/home.rs#L75-L118)、[crates/protocol/src/views.rs:209-362](../crates/protocol/src/views.rs#L209-L362) | 已共享筛选，仍重复组装首页。`client-core/views.rs` 共用同一时刻的首页数据，只对显示列表排序。完成、全部和回收站计数不再分别克隆排序整表 |
-| [apps/web/app/src/components/item_list.rs:9-47](../apps/web/app/src/components/item_list.rs#L9-L47)、[apps/win/ui/src/components/main_item_list.rs:7-55](../apps/win/ui/src/components/main_item_list.rs#L7-L55)、[apps/web/app/src/pages/all.rs:9-40](../apps/web/app/src/pages/all.rs#L9-L40)、[apps/web/app/src/pages/done.rs:9-41](../apps/web/app/src/pages/done.rs#L9-L41)、[apps/win/ui/src/views/main/collection.rs:16-84](../apps/win/ui/src/views/main/collection.rs#L16-L84) | 提取相同的列表和集合呈现，保留 Web 左滑与 Windows 悬停删除。保留已结束日程、跨日事项与回收站的现有分组含义 |
-| [apps/web/app/src/components/nav_shell.rs:25-45](../apps/web/app/src/components/nav_shell.rs#L25-L45)、[apps/win/ui/src/views/main/home.rs:121-148](../apps/win/ui/src/views/main/home.rs#L121-L148) | 共享撤销按钮的可用状态、等待反馈和快捷键提示，保留浮动条与底栏布局差异 |
+| [apps/web/app/src/pages/list.rs](../apps/web/app/src/pages/list.rs)、[apps/win/ui/src/views/main/home.rs](../apps/win/ui/src/views/main/home.rs)、[crates/client-core/src/views.rs](../crates/client-core/src/views.rs) | **[DONE]** 已收口为 `client-core::compute_home_view_data` 单次单时刻计算 + `ui::HomeView` 唯一首页组件，两端共用 iOS-16 间距、卡片高度、`QuickAddBar` 与计数 |
+| [crates/ui/src/components/item_list.rs](../crates/ui/src/components/item_list.rs)、[crates/ui/src/components/collection_view.rs](../crates/ui/src/components/collection_view.rs) | **[DONE]** 已收口为 `ui::ItemListView` + `ui::CollectionView` 唯一列表与集合页实现，同日分隔线统一在 `.dtd-clean-list > *`，Web 仅通过 `wrap_row` 插槽注入左滑删除 |
+| [crates/ui/src/components/bottom_dock.rs](../crates/ui/src/components/bottom_dock.rs) | **[DONE]** 已收口为 `ui::BottomDock` + `ui::ToastPill`，两端在首页/完成/全部/回收站统一底部操作栏、撤销重做与反馈轻提示 |
 
 
 <a id="local"></a>

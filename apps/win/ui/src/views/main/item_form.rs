@@ -78,22 +78,20 @@ pub fn MainItemFormView(
     });
 
     view! {
-        <main class="win-main-shell">
-            <ItemFormView
-                item=item
-                default_date_enabled=true
-                today=today
-                tz=tz
-                week_start=week_start
-                submitting=submitting
-                error=error
-                delete_label="移入回收站"
-                on_cancel=on_close
-                on_create=on_create
-                on_update=on_update
-                on_delete=on_delete
-                on_validation_error=Callback::new(move |msg| set_error.set(Some(msg)))
-            />
-        </main>
+        <ItemFormView
+            item=item
+            default_date_enabled=true
+            today=today
+            tz=tz
+            week_start=week_start
+            submitting=submitting
+            error=error
+            delete_label="移入回收站"
+            on_cancel=on_close
+            on_create=on_create
+            on_update=on_update
+            on_delete=on_delete
+            on_validation_error=Callback::new(move |msg| set_error.set(Some(msg)))
+        />
     }
 }
