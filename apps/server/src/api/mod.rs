@@ -61,6 +61,10 @@ pub fn api_router() -> Router<AppState> {
             get(channels::list_channels).post(channels::create_channel),
         )
         .route(
+            "/channels/web-push/public-key",
+            get(channels::web_push_public_key),
+        )
+        .route(
             "/channels/{id}",
             patch(channels::patch_channel).delete(channels::delete_channel),
         )

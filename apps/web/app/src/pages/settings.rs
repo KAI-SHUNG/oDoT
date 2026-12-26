@@ -1,8 +1,13 @@
+use crate::components::{BarkChannelCard, ChannelListCard, WebPushCard};
+use crate::push::{
+    PushSupport, detect_device_name, inspect_push_support, request_permission_and_subscribe,
+    unsubscribe_browser_push,
+};
 use crate::services::WebServices;
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
-use protocol::{Channel, ChannelConfig, ChannelId};
-use ui::{Button, ButtonVariant, Card, SegmentedControl, SegmentedOption, SubpageHeader};
 use leptos::prelude::*;
+use protocol::{Channel, ChannelConfig, ChannelId};
+use ui::{Card, SegmentedControl, SegmentedOption, SubpageHeader};
 
 #[component]
 pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
@@ -12,6 +17,10 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
     let (channels, set_channels) = signal(Vec::<Channel>::new());
     let (loading_channels, set_loading_channels) = signal(true);
     let (status_msg, set_status_msg) = signal(Option::<String>::None);
+    let (push_support, set_push_support) = signal(Option::<PushSupport>::None);
+    let (vapid_key, set_vapid_key) = signal(Option::<String>::None);
+    let (push_name, set_push_name) = signal(detect_device_name());
+    let (push_busy, set_push_busy) = signal(false);
     let (bark_name, set_bark_name) = signal("我的 iPhone".to_string());
     let (bark_server, set_bark_server) = signal("https://api.day.app".to_string());
     let (bark_key, set_bark_key) = signal(String::new());
@@ -27,13 +36,104 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
         });
     };
 
-    Effect::new(move |_| reload_channels());
+    let refresh_push = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            set_push_support.set(Some(inspect_push_support().await));
+        });
+    };
+
+    Effect::new(move |_| {
+        reload_channels();
+        refresh_push();
+        let svc = channel_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(key) = svc.web_push_public_key().await {
+                set_vapid_key.set(Some(key));
+            }
+        });
+    });
+
+    let matched_web_push = Signal::derive(move || {
+        let Some(PushSupport::Ready {
+            endpoint: Some(ep),
+        }) = push_support.get()
+        else {
+            return None;
+        };
+        channels.get().into_iter().find(|ch| {
+            matches!(&ch.config, ChannelConfig::WebPush(wp) if wp.endpoint == ep)
+        })
+    });
+
+    let enable_web_push = Callback::new(move |_| {
+        if push_busy.get_untracked() {
+            return;
+        }
+        let svc = channel_svc.get_value();
+        let cached_key = vapid_key.get_untracked();
+        let name = push_name.get_untracked();
+        set_push_busy.set(true);
+        wasm_bindgen_futures::spawn_local(async move {
+            let key = match cached_key {
+                Some(k) => Ok(k),
+                None => svc.web_push_public_key().await.map_err(|e| e.to_string()),
+            };
+            match key {
+                Ok(pub_key) => {
+                    set_vapid_key.set(Some(pub_key.clone()));
+                    match request_permission_and_subscribe(&pub_key).await {
+                        Ok(sub) => {
+                            match svc
+                                .create_web_push_channel(name, sub.endpoint, sub.p256dh, sub.auth)
+                                .await
+                            {
+                                Ok(ch) => {
+                                    set_status_msg.set(Some(format!(
+                                        "已开启本机原生通知「{}」",
+                                        ch.name
+                                    )));
+                                    reload_channels();
+                                    refresh_push();
+                                }
+                                Err(err) => {
+                                    set_status_msg.set(Some(format!("保存订阅失败：{err}")));
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            set_status_msg.set(Some(err));
+                            refresh_push();
+                        }
+                    }
+                }
+                Err(err) => set_status_msg.set(Some(format!("获取推送公钥失败：{err}"))),
+            }
+            set_push_busy.set(false);
+        });
+    });
+
+    let disable_web_push = Callback::new(move |_| {
+        if push_busy.get_untracked() {
+            return;
+        }
+        let svc = channel_svc.get_value();
+        let matched_id = matched_web_push.get_untracked().map(|c| c.id);
+        set_push_busy.set(true);
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = unsubscribe_browser_push().await;
+            if let Some(cid) = matched_id {
+                let _ = svc.delete_channel(cid).await;
+            }
+            set_status_msg.set(Some("已关闭本机原生通知".to_string()));
+            reload_channels();
+            refresh_push();
+            set_push_busy.set(false);
+        });
+    });
 
     let add_bark = Callback::new(move |_| {
         let svc = channel_svc.get_value();
-        let name = bark_name.get();
-        let server = bark_server.get();
-        let key = bark_key.get();
+        let (name, server, key) = (bark_name.get(), bark_server.get(), bark_key.get());
         wasm_bindgen_futures::spawn_local(async move {
             match svc.create_bark_channel(name, &server, &key).await {
                 Ok(ch) => {
@@ -46,7 +146,7 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
         });
     });
 
-    let test_channel = move |id: ChannelId| {
+    let test_channel = Callback::new(move |id: ChannelId| {
         let svc = channel_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
             match svc.test_channel(id).await {
@@ -54,23 +154,27 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
                     set_status_msg.set(Some(format!("测试通知已发送（{}ms）", resp.latency_ms)));
                     reload_channels();
                 }
-                Err(err) => set_status_msg.set(Some(format!("测试发送失败：{err}"))),
+                Err(err) => {
+                    set_status_msg.set(Some(format!("测试发送失败：{err}")));
+                    reload_channels();
+                }
             }
         });
-    };
+    });
 
-    let delete_channel = move |id: ChannelId| {
+    let delete_channel = Callback::new(move |id: ChannelId| {
         let svc = channel_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
             match svc.delete_channel(id).await {
                 Ok(()) => {
                     set_status_msg.set(Some("已删除通知通道".to_string()));
                     reload_channels();
+                    refresh_push();
                 }
                 Err(err) => set_status_msg.set(Some(format!("删除失败：{err}"))),
             }
         });
-    };
+    });
 
     let theme_options = vec![
         SegmentedOption::new(ThemePreference::System, "跟随系统"),
@@ -95,96 +199,34 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
                 />
             </Card>
 
-            <Card>
-                <h3 class="settings-section-title">"已保存的通知通道"</h3>
-                <Show when=move || status_msg.get().is_some()>
-                    <p class="settings-hint">{move || status_msg.get().unwrap_or_default()}</p>
-                </Show>
-                {move || {
-                    if loading_channels.get() {
-                        return view! { <div class="settings-hint">"加载中…"</div> }.into_any();
-                    }
-                    let list = channels.get();
-                    if list.is_empty() {
-                        return view! { <div class="settings-hint">"尚未配置通知通道"</div> }.into_any();
-                    }
-                    view! {
-                        <div class="channel-list">
-                            {list
-                                .into_iter()
-                                .map(|ch| {
-                                    let cid = ch.id;
-                                    let detail = match &ch.config {
-                                        ChannelConfig::Bark(b) => {
-                                            format!("Bark · {} ({})", b.device_key, b.server)
-                                        }
-                                        ChannelConfig::Desktop(_) => "Windows 桌面通知".to_string(),
-                                        ChannelConfig::Webhook(w) => format!("Webhook · {}", w.url),
-                                    };
-                                    view! {
-                                        <div class="channel-row">
-                                            <div class="channel-info">
-                                                <div class="channel-name">{ch.name}</div>
-                                                <div class="channel-detail">{detail}</div>
-                                            </div>
-                                            <div class="channel-actions">
-                                                <Button on_click=Callback::new(move |_| test_channel(cid))>
-                                                    "测试"
-                                                </Button>
-                                                <Button
-                                                    variant=ButtonVariant::Danger
-                                                    on_click=Callback::new(move |_| delete_channel(cid))
-                                                >
-                                                    "删除"
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    }
-                                })
-                                .collect_view()}
-                        </div>
-                    }
-                    .into_any()
-                }}
-            </Card>
+            <WebPushCard
+                support=push_support.into()
+                matched_channel=matched_web_push
+                device_name=push_name.into()
+                on_device_name_change=Callback::new(move |v| set_push_name.set(v))
+                busy=push_busy.into()
+                on_enable=enable_web_push
+                on_disable=disable_web_push
+                on_test=test_channel
+            />
 
-            <Card>
-                <h3 class="settings-section-title">"添加 iOS Bark 通知通道"</h3>
-                <p class="settings-hint">
-                    "请填写 Bark 首页推送链接（curl）中 api.day.app/ 后面的那串短 Key（可直接粘贴整条 URL），不是设置底部的 64 位 APNs Device Token。"
-                </p>
-                <label class="dtd-field">
-                    <span>"通道名称"</span>
-                    <input
-                        class="dtd-input"
-                        type="text"
-                        prop:value=move || bark_name.get()
-                        on:input=move |ev| set_bark_name.set(event_target_value(&ev))
-                    />
-                </label>
-                <label class="dtd-field">
-                    <span>"Bark 服务器"</span>
-                    <input
-                        class="dtd-input"
-                        type="url"
-                        prop:value=move || bark_server.get()
-                        on:input=move |ev| set_bark_server.set(event_target_value(&ev))
-                    />
-                </label>
-                <label class="dtd-field">
-                    <span>"Bark Key（curl 中的那串）"</span>
-                    <input
-                        class="dtd-input"
-                        type="password"
-                        placeholder="如 AbCdEf123456… 或粘贴整条 Bark URL"
-                        prop:value=move || bark_key.get()
-                        on:input=move |ev| set_bark_key.set(event_target_value(&ev))
-                    />
-                </label>
-                <Button variant=ButtonVariant::Primary on_click=add_bark>
-                    "保存 Bark 通道"
-                </Button>
-            </Card>
+            <ChannelListCard
+                channels=channels.into()
+                loading=loading_channels.into()
+                status_msg=status_msg.into()
+                on_test=test_channel
+                on_delete=delete_channel
+            />
+
+            <BarkChannelCard
+                name=bark_name.into()
+                server=bark_server.into()
+                key=bark_key.into()
+                on_name=Callback::new(move |v| set_bark_name.set(v))
+                on_server=Callback::new(move |v| set_bark_server.set(v))
+                on_key=Callback::new(move |v| set_bark_key.set(v))
+                on_submit=add_bark
+            />
         </div>
     }
 }

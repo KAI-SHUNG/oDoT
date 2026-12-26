@@ -1,7 +1,7 @@
 use crate::services::ChannelGateway;
 use protocol::{
     BarkConfig, Channel, ChannelConfig, ChannelId, ChannelTestResponse, ChannelType, NewChannel,
-    NotificationLevel,
+    NotificationLevel, WebPushConfig,
 };
 use ui::UiError;
 use std::sync::Arc;
@@ -74,6 +74,69 @@ impl ChannelService {
     pub async fn delete_channel(&self, id: ChannelId) -> Result<(), UiError> {
         self.gateway.delete_channel(id).await
     }
+
+    pub async fn web_push_public_key(&self) -> Result<String, UiError> {
+        self.gateway.web_push_public_key().await
+    }
+
+    pub async fn create_web_push_channel(
+        &self,
+        name: String,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+    ) -> Result<Channel, UiError> {
+        let trimmed_name = name.trim();
+        let name = if trimmed_name.is_empty() {
+            "本机原生通知".to_string()
+        } else {
+            trimmed_name.to_string()
+        };
+        let input = NewChannel {
+            kind: ChannelType::WebPush,
+            name,
+            enabled: true,
+            config: ChannelConfig::WebPush(WebPushConfig {
+                endpoint,
+                p256dh,
+                auth,
+            }),
+        };
+        self.gateway.create_channel(&input).await
+    }
+}
+
+pub fn endpoint_host(endpoint: &str) -> &str {
+    let rest = endpoint
+        .strip_prefix("https://")
+        .or_else(|| endpoint.strip_prefix("http://"))
+        .unwrap_or(endpoint);
+    rest.split(['/', '?', '#']).next().unwrap_or(endpoint)
+}
+
+pub fn is_ios_user_agent(user_agent: &str, max_touch_points: i32) -> bool {
+    user_agent.contains("iPhone")
+        || user_agent.contains("iPad")
+        || user_agent.contains("iPod")
+        || (user_agent.contains("Macintosh") && max_touch_points > 1)
+}
+
+pub fn default_push_device_name(user_agent: &str, max_touch_points: i32) -> &'static str {
+    if user_agent.contains("iPhone") {
+        "我的 iPhone"
+    } else if user_agent.contains("iPad")
+        || (user_agent.contains("Macintosh") && max_touch_points > 1)
+    {
+        "我的 iPad"
+    } else if user_agent.contains("Android") {
+        "Android 手机"
+    } else if user_agent.contains("Macintosh") {
+        "Mac 浏览器"
+    } else if user_agent.contains("Windows") {
+        "Windows 浏览器"
+    } else {
+        "本机浏览器"
+    }
 }
 
 #[cfg(test)]
@@ -94,5 +157,27 @@ mod tests {
             normalize_bark_input("https://api.day.app", "http://bark.local:8080/KeyXYZ"),
             ("http://bark.local:8080".to_string(), "KeyXYZ".to_string())
         );
+    }
+
+    #[test]
+    fn extracts_endpoint_host_and_device_names() {
+        assert_eq!(
+            endpoint_host("https://web.push.apple.com/Q123456/abc"),
+            "web.push.apple.com"
+        );
+        assert_eq!(
+            default_push_device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", 5),
+            "我的 iPhone"
+        );
+        assert_eq!(
+            default_push_device_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 5),
+            "我的 iPad"
+        );
+        assert_eq!(
+            default_push_device_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 0),
+            "Mac 浏览器"
+        );
+        assert!(is_ios_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X)", 5));
+        assert!(!is_ios_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X)", 0));
     }
 }

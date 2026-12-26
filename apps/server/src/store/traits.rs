@@ -223,6 +223,7 @@ pub trait ChannelRepo: Send + Sync {
         now: Timestamp,
     ) -> Result<StoredChannel, AppError>;
     async fn delete_channel(&self, id: ChannelId) -> Result<(), AppError>;
+    async fn disable_channel(&self, id: ChannelId, now: Timestamp) -> Result<(), AppError>;
     async fn disable_desktop_channels_for_session(
         &self,
         session_id: SessionId,

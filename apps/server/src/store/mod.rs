@@ -58,6 +58,7 @@ impl SqliteStore {
     pub async fn migrate(&self) -> Result<(), AppError> {
         const INIT_SQL: &str = include_str!("../../migrations/0001_init.sql");
         const FTS_SQL: &str = include_str!("../../migrations/0002_fts.sql");
+        const WEB_PUSH_SQL: &str = include_str!("../../migrations/0003_web_push.sql");
         sqlx::raw_sql(INIT_SQL)
             .execute(&self.pool)
             .await
@@ -66,6 +67,36 @@ impl SqliteStore {
             .execute(&self.pool)
             .await
             .map_err(|e| AppError::Internal(format!("migration 0002 failed: {e}")))?;
+
+        let channels_ddl: Option<String> = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'channels'",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if let Some(ddl) = channels_ddl
+            && !ddl.contains("web_push")
+        {
+            let mut conn = self.pool.acquire().await?;
+            sqlx::query("PRAGMA foreign_keys = OFF")
+                .execute(&mut *conn)
+                .await?;
+            let migrate_res: Result<(), sqlx::Error> = async {
+                sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+                if let Err(e) = sqlx::raw_sql(WEB_PUSH_SQL).execute(&mut *conn).await {
+                    let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                    return Err(e);
+                }
+                sqlx::query("COMMIT").execute(&mut *conn).await?;
+                Ok(())
+            }
+            .await;
+            let _ = sqlx::query("PRAGMA foreign_keys = ON")
+                .execute(&mut *conn)
+                .await;
+            migrate_res
+                .map_err(|e| AppError::Internal(format!("migration 0003 failed: {e}")))?;
+        }
         Ok(())
     }
 

@@ -2894,9 +2894,11 @@ name = "web-app"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "client",
  "console_error_panic_hook",
  "gloo-net",
+ "js-sys",
  "leptos",
  "protocol",
  "serde",

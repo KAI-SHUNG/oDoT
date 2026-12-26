@@ -130,6 +130,26 @@
         }
       }
     },
+    "/api/v1/channels/web-push/public-key": {
+      "get": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "web_push_public_key",
+        "responses": {
+          "200": {
+            "description": "Server VAPID public key for Web Push",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebPushPublicKeyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{id}": {
       "delete": {
         "tags": [
@@ -1058,6 +1078,9 @@
             "$ref": "#/components/schemas/WebhookConfig"
           },
           {
+            "$ref": "#/components/schemas/WebPushConfig"
+          },
+          {
             "$ref": "#/components/schemas/DesktopConfig"
           }
         ]
@@ -1088,7 +1111,8 @@
         "enum": [
           "bark",
           "desktop",
-          "webhook"
+          "webhook",
+          "web_push"
         ]
       },
       "CivilDate": {
@@ -2611,6 +2635,36 @@
           "done",
           "trash"
         ]
+      },
+      "WebPushConfig": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "p256dh": {
+            "type": "string"
+          }
+        }
+      },
+      "WebPushPublicKeyResponse": {
+        "type": "object",
+        "required": [
+          "public_key"
+        ],
+        "properties": {
+          "public_key": {
+            "type": "string"
+          }
+        }
       },
       "WebhookConfig": {
         "type": "object",

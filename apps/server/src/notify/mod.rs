@@ -1,6 +1,7 @@
 pub mod bark;
 pub mod desktop;
 pub mod dispatcher;
+pub mod web_push;
 pub mod webhook;
 
 use async_trait::async_trait;
@@ -29,6 +30,7 @@ pub enum SendOutcome {
 pub enum NotifyError {
     Transient(String),
     Permanent(String),
+    SubscriptionExpired(String),
 }
 
 #[async_trait]

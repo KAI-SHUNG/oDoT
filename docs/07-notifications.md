@@ -23,11 +23,13 @@ flowchart LR
 
   subgraph Channels["多端通道"]
     WORKER --> BARK["BarkNotifier<br/>HTTP POST /push"]
+    WORKER --> WEBPUSH["WebPushNotifier<br/>RFC 8291/8292 VAPID"]
     WORKER --> DESK["DesktopNotifier<br/>EventHub → SSE"]
     WORKER --> HOOK["WebhookNotifier<br/>HMAC POST（预留）"]
   end
 
   BARK --> IOS["iPhone 1 / iPhone 2<br/>Bark App"]
+  WEBPUSH --> IOSPWA["iPhone PWA / 浏览器<br/>iOS 原生系统通知"]
   DESK --> WIN1["Windows 公司电脑<br/>WinRT Toast"]
   DESK --> WIN2["Windows 家用电脑<br/>WinRT Toast"]
 ```
@@ -149,6 +151,16 @@ Content-Type: application/json; charset=utf-8
 | HTTP 200 且 JSON `code == 200` | `Sent` | 标记 `sent` |
 | HTTP 400 / `code == 400`（如 device_key 无效） | `Permanent` | 标记 `failed`，不再重试；在设置页通道旁标红提示 |
 | HTTP 429 / 5xx / 连接或读写超时（10s） | `Transient` | 按退避策略重试 |
+
+## 4.5 iOS / 浏览器 PWA 原生通知通道（`WebPushNotifier`）
+
+适用于 **iOS 16.4+ 添加到主屏幕（PWA）** 以及桌面/Android 现代浏览器，直接走苹果 `web.push.apple.com` 等系统推送网关弹出原生通知，无需安装第三方 App，且与 Bark 通道并行共存。
+
+- **VAPID 密钥零配置管理**：服务端首次启动时自动生成 P-256 密钥对并持久化到 `<data_dir>/vapid.key`（Unix 权限 `0600`，也可通过 `ODOT_VAPID_PRIVATE_KEY` 覆盖）；前端通过 `GET /api/v1/channels/web-push/public-key` 获取 65 字节未压缩公钥用于 `pushManager.subscribe`。
+- **配置结构**：`{ "endpoint": "https://web.push.apple.com/...", "p256dh": "...", "auth": "..." }`；`p256dh` 与 `auth` 入库前使用 `SecretBox`（XChaCha20-Poly1305）加密，API 返回脱敏。同一 `endpoint` 重复订阅自动幂等更新原通道。
+- **加密与投递**：严格遵循 RFC 8291 / RFC 8188（`Content-Encoding: aes128gcm`）与 RFC 8292（`Authorization: vapid t=<ES256 JWT>, k=<pub>`），附带 `TTL`（默认 86400s）与 `Urgency`（`passive → low`、`active → normal`、`time_sensitive/critical → high`）。
+- **过期自动清理**：上游推送服务返回 HTTP `404` 或 `410 Gone` 时视为订阅失效，标记本次投递失败并自动禁用该通道（`enabled = 0`），引导用户在设置页重新开启。
+- **点击深链**：`sw.js` 收到 `push` 后必须展示可见通知（满足 iOS Safari 规范），点击通知后聚焦已有窗口或打开 `/item/{id}`。
 
 ## 5. Windows 桌面通道（`DesktopNotifier`）
 

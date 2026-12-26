@@ -84,7 +84,8 @@
 | 通知 | POST | `/notifications/{id}/ack` | 客户端回执（已展示/已点击/已完成） | ✔ |
 | 通知 | POST | `/notifications/{id}/snooze` | 稍后提醒 | ✔ |
 | 通道 | GET | `/channels` | 列出通知通道 | ✔ |
-| 通道 | POST | `/channels` | 新建通道（bark / desktop / webhook） | ✔ |
+| 通道 | GET | `/channels/web-push/public-key` | 获取服务端 Web Push VAPID 公钥 | ✔ |
+| 通道 | POST | `/channels` | 新建通道（bark / web_push / desktop / webhook） | ✔ |
 | 通道 | PATCH | `/channels/{id}` | 修改通道配置或启停 | ✔ |
 | 通道 | DELETE | `/channels/{id}` | 删除通道 | ✔ |
 | 通道 | POST | `/channels/{id}/test` | 发送测试通知 | ✔ |
@@ -102,7 +103,7 @@
   "server_version": "1.0.0",
   "api_version": 1,
   "min_client_version": { "web": "1.0.0", "win": "1.0.0" },
-  "features": ["bark", "desktop", "quickadd", "sse"],
+  "features": ["bark", "web_push", "desktop", "quickadd", "sse"],
   "server_time": "2026-12-12T23:31:07+08:00"
 }
 ```
@@ -386,7 +387,8 @@ data: {"id":"…","item_id":"…","title":"牙医","body":"14:00–15:00 · 1 �
 }
 ```
 
-- `device_key` 与加密密钥在响应中脱敏（只显示首尾 4 位）；修改时不传则保持原值。
+- `device_key`、加密密钥与 Web Push 的 `p256dh`/`auth` 在响应中脱敏（只显示首尾 4 位）；修改时不传则保持原值。
+- `type: "web_push"`：`{ "endpoint": "https://web.push.apple.com/...", "p256dh": "...", "auth": "..." }`，同一 `endpoint` 重复注册时幂等更新原通道；上游返回 `404/410` 时自动置为禁用。
 - `type: "desktop"` 的通道由 Windows 客户端登录后自动创建并绑定 `session_id`；会话吊销时通道自动禁用。
 - `type: "webhook"`（预留）：`{ "url": "...", "secret": "..." }`，HMAC 签名 POST。
 

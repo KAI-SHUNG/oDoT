@@ -4,9 +4,9 @@ use crate::error::AppError;
 use crate::events::EventHub;
 use crate::notify::{
     DeliveryContext, Notifier, NotifyError, SendOutcome, bark::BarkNotifier,
-    desktop::DesktopNotifier, webhook::WebhookNotifier,
+    desktop::DesktopNotifier, web_push::WebPushNotifier, webhook::WebhookNotifier,
 };
-use crate::security::SecretBox;
+use crate::security::{SecretBox, VapidKeyPair};
 use crate::service::channels::decrypt_stored_channel;
 use crate::store::traits::{ChannelRepo, ItemRepo, NotificationRepo, SettingsRepo};
 use protocol::{
@@ -36,6 +36,7 @@ impl Dispatcher {
         clock: Arc<dyn Clock>,
         hub: Arc<EventHub>,
         secret_box: SecretBox,
+        vapid: VapidKeyPair,
         config: NotifyConfig,
     ) -> Self {
         let mut notifiers: HashMap<ChannelType, Arc<dyn Notifier>> = HashMap::new();
@@ -47,6 +48,10 @@ impl Dispatcher {
         notifiers.insert(
             ChannelType::Webhook,
             Arc::new(WebhookNotifier::new(config.webhook.timeout_secs)),
+        );
+        notifiers.insert(
+            ChannelType::WebPush,
+            Arc::new(WebPushNotifier::new(vapid, config.web_push.clone())),
         );
 
         Self {
@@ -248,6 +253,20 @@ impl Dispatcher {
                             .update_delivery(&d.delivery_id, "queued", d.attempts, next, None, now)
                             .await;
                     }
+                }
+                Err(NotifyError::SubscriptionExpired(msg)) => {
+                    let _ = self
+                        .notifications
+                        .update_delivery(
+                            &d.delivery_id,
+                            "failed",
+                            d.attempts + 1,
+                            None,
+                            Some(&msg),
+                            now,
+                        )
+                        .await;
+                    let _ = self.channels.disable_channel(d.channel_id, now).await;
                 }
                 Err(NotifyError::Permanent(msg)) => {
                     let _ = self

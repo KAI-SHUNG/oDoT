@@ -7,7 +7,7 @@ use server::{
     AppState, build_app,
     clock::MockClock,
     config::Config,
-    security::{SecretBox, hash_password},
+    security::{SecretBox, VapidKeyPair, hash_password},
     store::SqliteStore,
 };
 use std::sync::Arc;
@@ -31,7 +31,13 @@ async fn setup_test_env() -> TestEnv {
 
     let start_ts: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
     let clock = Arc::new(MockClock::new(start_ts));
-    let state = AppState::new(cfg, store, clock.clone(), SecretBox::generate());
+    let state = AppState::new(
+        cfg,
+        store,
+        clock.clone(),
+        SecretBox::generate(),
+        VapidKeyPair::generate(),
+    );
     let app = build_app(state.clone());
 
     TestEnv {
@@ -1067,4 +1073,196 @@ async fn desktop_delivery_exceeding_offline_ttl_expires_even_when_client_online(
     let notifs: Vec<Notification> = serde_json::from_value(vn).unwrap();
     assert_eq!(notifs.len(), 1);
     assert_eq!(notifs[0].deliveries[0].state, DeliveryState::Expired);
+}
+
+#[tokio::test]
+async fn web_push_channel_lifecycle_delivery_and_410_auto_disable() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // 1. Fetch VAPID public key
+    let (sk, vk) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/channels/web-push/public-key",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sk, StatusCode::OK);
+    let key_resp: WebPushPublicKeyResponse = serde_json::from_value(vk).unwrap();
+    assert!(!key_resp.public_key.is_empty());
+
+    // 2. Start a mock Web Push endpoint (simulating web.push.apple.com)
+    let mock_server = MockServer::start().await;
+    let endpoint = format!("{}/push/sub-1", mock_server.uri());
+    // Valid uncompressed P-256 public key (from RFC 8291 Appendix A) + 16-byte auth secret
+    let p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    let auth = "BTBZMqHH6r4Tts7J_aSIgg";
+
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "web_push",
+            "name": "我的 iPhone",
+            "enabled": true,
+            "config": {
+                "endpoint": endpoint,
+                "p256dh": p256dh,
+                "auth": auth
+            }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let ch: Channel = serde_json::from_value(vc).unwrap();
+    match &ch.config {
+        ChannelConfig::WebPush(wp) => {
+            assert_eq!(wp.endpoint, endpoint);
+            assert!(wp.p256dh.contains('…'));
+            assert!(wp.auth.contains('…'));
+        }
+        _ => panic!("expected web_push"),
+    }
+
+    // 3. Re-submitting same endpoint updates existing channel idempotently
+    let (sc2, vc2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "web_push",
+            "name": "iPhone 16 Pro",
+            "enabled": true,
+            "config": {
+                "endpoint": endpoint,
+                "p256dh": p256dh,
+                "auth": auth
+            }
+        })),
+    )
+    .await;
+    assert_eq!(sc2, StatusCode::CREATED);
+    let ch2: Channel = serde_json::from_value(vc2).unwrap();
+    assert_eq!(ch2.id, ch.id);
+    assert_eq!(ch2.name, "iPhone 16 Pro");
+
+    // 4. Test notification sends RFC 8291 aes128gcm + RFC 8292 vapid headers
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/push/sub-1"))
+        .and(matchers::header("content-encoding", "aes128gcm"))
+        .and(matchers::header_exists("ttl"))
+        .and(matchers::header_exists("urgency"))
+        .and(matchers::header_exists("authorization"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (st, vt) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/channels/{}/test", ch.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "test response: {vt}");
+    assert_eq!(vt["ok"], true);
+
+    // 5. HTTP 410 Gone auto-disables expired subscription channel
+    mock_server.reset().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/push/sub-1"))
+        .respond_with(ResponseTemplate::new(410))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (st_gone, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/channels/{}/test", ch.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st_gone, StatusCode::BAD_GATEWAY);
+
+    let (sl, vl) = json_req(&env.app, Method::GET, "/api/v1/channels", Some(&token), &[], None).await;
+    assert_eq!(sl, StatusCode::OK);
+    let list: Vec<Channel> = serde_json::from_value(vl).unwrap();
+    assert_eq!(list.len(), 1);
+    assert!(!list[0].enabled, "expired 410 web_push channel must be auto-disabled");
+}
+
+#[tokio::test]
+async fn legacy_channels_table_migrates_to_support_web_push_without_losing_deliveries() {
+    let store = SqliteStore::connect_memory().await.unwrap();
+    // Simulate a legacy v1 database whose channels table only allows bark/desktop/webhook
+    sqlx::raw_sql(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY);
+         CREATE TABLE channels (
+           id TEXT PRIMARY KEY,
+           type TEXT NOT NULL CHECK (type IN ('bark','desktop','webhook')),
+           name TEXT NOT NULL,
+           enabled INTEGER NOT NULL DEFAULT 1,
+           config TEXT NOT NULL,
+           session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+           created_at INTEGER NOT NULL,
+           updated_at INTEGER NOT NULL
+         );
+         CREATE TABLE notifications (
+           id TEXT PRIMARY KEY,
+           item_id TEXT,
+           reminder_id TEXT UNIQUE,
+           title TEXT NOT NULL,
+           body TEXT NOT NULL,
+           level TEXT NOT NULL,
+           fire_at INTEGER NOT NULL,
+           created_at INTEGER NOT NULL
+         );
+         CREATE TABLE deliveries (
+           id TEXT PRIMARY KEY,
+           notification_id TEXT NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+           channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+           state TEXT NOT NULL,
+           attempts INTEGER NOT NULL DEFAULT 0,
+           next_attempt_at INTEGER,
+           last_error TEXT,
+           updated_at INTEGER NOT NULL
+         );
+         INSERT INTO channels VALUES ('ch-old', 'bark', 'Old iPhone', 1, '{}', NULL, 1000, 1000);
+         INSERT INTO notifications VALUES ('n-1', NULL, 'r-1', 'T', 'B', 'active', 1000, 1000);
+         INSERT INTO deliveries VALUES ('d-1', 'n-1', 'ch-old', 'sent', 1, NULL, NULL, 1000);",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+
+    // Run migrate() -> must upgrade channels CHECK constraint while keeping existing rows
+    store.migrate().await.unwrap();
+
+    let deliv_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM deliveries WHERE id = 'd-1'")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(deliv_count, 1, "existing deliveries row must survive migration");
+
+    // Inserting a web_push channel must now succeed
+    sqlx::query(
+        "INSERT INTO channels VALUES ('ch-wp', 'web_push', 'New iPhone', 1, '{}', NULL, 2000, 2000)",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
 }

@@ -9,6 +9,7 @@ use axum::{
 };
 use protocol::{
     Channel, ChannelConfig, ChannelId, ChannelTestResponse, NewChannel, PatchChannel,
+    WebPushPublicKeyResponse,
 };
 
 fn redact_channel_config(cfg: ChannelConfig) -> ChannelConfig {
@@ -25,6 +26,11 @@ fn redact_channel_config(cfg: ChannelConfig) -> ChannelConfig {
                 *sec = redact_secret(sec);
             }
             ChannelConfig::Webhook(w)
+        }
+        ChannelConfig::WebPush(mut wp) => {
+            wp.p256dh = redact_secret(&wp.p256dh);
+            wp.auth = redact_secret(&wp.auth);
+            ChannelConfig::WebPush(wp)
         }
         ChannelConfig::Desktop(d) => ChannelConfig::Desktop(d),
     }
@@ -117,4 +123,20 @@ pub async fn test_channel(
 ) -> Result<Json<ChannelTestResponse>, AppError> {
     auth.require_non_api()?;
     Ok(Json(state.channels.test_channel(id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/channels/web-push/public-key",
+    responses(
+        (status = 200, description = "Server VAPID public key for Web Push", body = WebPushPublicKeyResponse)
+    )
+)]
+pub async fn web_push_public_key(
+    State(state): State<AppState>,
+    _auth: AuthSession,
+) -> Result<Json<WebPushPublicKeyResponse>, AppError> {
+    Ok(Json(WebPushPublicKeyResponse {
+        public_key: state.channels.web_push_public_key(),
+    }))
 }

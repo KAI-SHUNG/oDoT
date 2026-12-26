@@ -139,6 +139,15 @@ impl ChannelRepo for SqliteStore {
         Ok(())
     }
 
+    async fn disable_channel(&self, id: ChannelId, now: Timestamp) -> Result<(), AppError> {
+        sqlx::query("UPDATE channels SET enabled = 0, updated_at = ? WHERE id = ?")
+            .bind(now.as_millisecond())
+            .bind(id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn disable_desktop_channels_for_session(
         &self,
         session_id: SessionId,

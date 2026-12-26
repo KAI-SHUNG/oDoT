@@ -45,6 +45,7 @@ pub async fn meta(State(state): State<AppState>) -> Json<MetaResponse> {
         },
         features: vec![
             "bark".to_string(),
+            "web_push".to_string(),
             "desktop".to_string(),
             "quickadd".to_string(),
             "sse".to_string(),

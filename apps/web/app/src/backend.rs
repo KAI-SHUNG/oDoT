@@ -140,6 +140,14 @@ impl ChannelGateway for HttpBackend {
     async fn delete_channel(&self, id: ChannelId) -> Result<(), UiError> {
         self.client.delete_channel(id).await.map_err(map_err)
     }
+
+    async fn web_push_public_key(&self) -> Result<String, UiError> {
+        self.client
+            .web_push_public_key()
+            .await
+            .map(|r| r.public_key)
+            .map_err(map_err)
+    }
 }
 
 #[async_trait(?Send)]

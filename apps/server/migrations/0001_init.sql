@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE TABLE IF NOT EXISTS channels (
   id          TEXT PRIMARY KEY,
-  type        TEXT NOT NULL CHECK (type IN ('bark','desktop','webhook')),
+  type        TEXT NOT NULL CHECK (type IN ('bark','desktop','webhook','web_push')),
   name        TEXT NOT NULL,
   enabled     INTEGER NOT NULL DEFAULT 1,
   config      TEXT NOT NULL,

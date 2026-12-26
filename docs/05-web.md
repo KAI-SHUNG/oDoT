@@ -181,7 +181,7 @@ flowchart TD
 | 日期时间选择 | 使用原生 `type="date"` / `type="time"`，调用 iOS 原生滚轮 |
 | 触控 | 点击目标 ≥ 44×44；仿 iOS 提醒事项点击左侧圆形复选框完成、两段式左滑删除（一段露按钮点击，二段续滑直删）；底部固定“⊕ 新提醒事项”按钮；`touch-action: manipulation` 去除双击缩放延迟 |
 | 离线 | SW 缓存应用壳与图标；离线时显示快照只读并提示，避免主屏幕打开白屏 |
-| 通知 | iOS 端通知走 Bark，网页不申请 Web Push 权限，保持简单 |
+| 通知 | 支持 PWA Web Push（iOS 16.4+ 添加到主屏幕后直出系统原生通知，零第三方 App）并与 Bark 共存；`sw.js` 接收 `push` 弹窗并在点击时跳转 `/item/:id` |
 
 ## 6. odot-web-host
 

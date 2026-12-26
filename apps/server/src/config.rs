@@ -133,6 +133,8 @@ pub struct NotifyConfig {
     pub bark: BarkNotifyConfig,
     #[serde(default)]
     pub webhook: WebhookNotifyConfig,
+    #[serde(default)]
+    pub web_push: WebPushNotifyConfig,
 }
 
 impl Default for NotifyConfig {
@@ -144,6 +146,7 @@ impl Default for NotifyConfig {
             desktop_offline_ttl_hours: 12,
             bark: BarkNotifyConfig::default(),
             webhook: WebhookNotifyConfig::default(),
+            web_push: WebPushNotifyConfig::default(),
         }
     }
 }
@@ -171,6 +174,23 @@ pub struct WebhookNotifyConfig {
 impl Default for WebhookNotifyConfig {
     fn default() -> Self {
         Self { timeout_secs: 10 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebPushNotifyConfig {
+    pub timeout_secs: u64,
+    pub subject: String,
+    pub ttl_secs: u32,
+}
+
+impl Default for WebPushNotifyConfig {
+    fn default() -> Self {
+        Self {
+            timeout_secs: 10,
+            subject: "mailto:notifications@odot.app".to_string(),
+            ttl_secs: 86_400,
+        }
     }
 }
 
@@ -205,6 +225,10 @@ impl Config {
 
     pub fn secret_key_path(&self) -> PathBuf {
         self.storage.data_dir.join("secret.key")
+    }
+
+    pub fn vapid_key_path(&self) -> PathBuf {
+        self.storage.data_dir.join("vapid.key")
     }
 
     pub fn redacted_summary(&self) -> serde_json::Value {

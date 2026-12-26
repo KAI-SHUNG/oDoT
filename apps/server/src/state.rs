@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::events::{EventHub, TicketStore};
 use crate::notify::dispatcher::Dispatcher;
 use crate::scheduler::Scheduler;
-use crate::security::{LoginRateLimiter, SecretBox, SessionRateLimiter};
+use crate::security::{LoginRateLimiter, SecretBox, SessionRateLimiter, VapidKeyPair};
 use crate::service::{AuthService, ChannelService, ItemService, ReminderService, SettingsService};
 use crate::store::SqliteStore;
 use crate::store::traits::{
@@ -32,6 +32,7 @@ impl AppState {
         store: SqliteStore,
         clock: Arc<dyn Clock>,
         secret_box: SecretBox,
+        vapid: VapidKeyPair,
     ) -> Self {
         let store = Arc::new(store);
         Self::from_repos(
@@ -44,6 +45,7 @@ impl AppState {
             store,
             clock,
             secret_box,
+            vapid,
         )
     }
 
@@ -58,6 +60,7 @@ impl AppState {
         idempotency_repo: Arc<dyn IdempotencyRepo>,
         clock: Arc<dyn Clock>,
         secret_box: SecretBox,
+        vapid: VapidKeyPair,
     ) -> Self {
         let hub = Arc::new(EventHub::new(256));
         let tickets = Arc::new(TicketStore::new(60));
@@ -68,6 +71,7 @@ impl AppState {
             config.auth.login_window_secs,
         ));
         let session_limiter = Arc::new(SessionRateLimiter::new(600, 60));
+        let vapid_public_key = vapid.public_key_base64url().to_string();
 
         let dispatcher = Arc::new(Dispatcher::new(
             notification_repo.clone(),
@@ -77,6 +81,7 @@ impl AppState {
             clock.clone(),
             hub.clone(),
             secret_box.clone(),
+            vapid,
             config.notify.clone(),
         ));
 
@@ -121,6 +126,7 @@ impl AppState {
             clock.clone(),
             secret_box,
             dispatcher,
+            vapid_public_key,
         ));
 
         let settings = Arc::new(SettingsService::new(

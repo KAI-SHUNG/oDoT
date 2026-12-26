@@ -33,6 +33,11 @@ desktop_offline_ttl_hours = 12
 default_server = "https://api.day.app"
 timeout_secs = 10
 
+[notify.web_push]
+timeout_secs = 10
+subject = "mailto:notifications@odot.app"
+ttl_secs = 86400
+
 [log]
 level = "info"
 format = "text"

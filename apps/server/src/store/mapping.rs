@@ -134,6 +134,7 @@ pub fn ch_type_str(t: ChannelType) -> &'static str {
         ChannelType::Bark => "bark",
         ChannelType::Desktop => "desktop",
         ChannelType::Webhook => "webhook",
+        ChannelType::WebPush => "web_push",
     }
 }
 
@@ -141,6 +142,7 @@ pub fn str_ch_type(s: &str) -> ChannelType {
     match s {
         "bark" => ChannelType::Bark,
         "desktop" => ChannelType::Desktop,
+        "web_push" => ChannelType::WebPush,
         _ => ChannelType::Webhook,
     }
 }

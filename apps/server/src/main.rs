@@ -5,7 +5,7 @@ use server::{
     cli::{Cli, Commands},
     clock::SystemClock,
     config::Config,
-    security::{SecretBox, hash_password},
+    security::{SecretBox, VapidKeyPair, hash_password},
     state::AppState,
     store::SqliteStore,
 };
@@ -107,9 +107,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 store.migrate().await?;
             }
             let secret_box = SecretBox::load_or_create(&cfg.secret_key_path())?;
+            let vapid = VapidKeyPair::load_or_create(&cfg.vapid_key_path())?;
             let clock = Arc::new(SystemClock);
             let addr: SocketAddr = format!("{}:{}", cfg.server.bind, cfg.server.port).parse()?;
-            let state = AppState::new(cfg, store, clock, secret_box);
+            let state = AppState::new(cfg, store, clock, secret_box, vapid);
 
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let sched = state.scheduler.clone();

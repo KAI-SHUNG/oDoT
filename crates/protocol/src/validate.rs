@@ -240,6 +240,29 @@ pub fn validate_channel(input: &NewChannel) -> Result<(), ValidationError> {
                 ));
             }
         }
+        (ChannelType::WebPush, ChannelConfig::WebPush(cfg)) => {
+            if !(cfg.endpoint.starts_with("https://") || cfg.endpoint.starts_with("http://")) {
+                return Err(ValidationError::new(
+                    "config.endpoint",
+                    "invalid_url",
+                    "Web Push 端点地址必须以 http:// 或 https:// 开头",
+                ));
+            }
+            if cfg.p256dh.trim().is_empty() {
+                return Err(ValidationError::new(
+                    "config.p256dh",
+                    "required",
+                    "Web Push p256dh 密钥不能为空",
+                ));
+            }
+            if cfg.auth.trim().is_empty() {
+                return Err(ValidationError::new(
+                    "config.auth",
+                    "required",
+                    "Web Push auth 密钥不能为空",
+                ));
+            }
+        }
         _ => {
             return Err(ValidationError::new(
                 "config",
@@ -350,5 +373,41 @@ mod tests {
             }),
         };
         assert!(validate_channel(&valid).is_ok());
+    }
+
+    #[test]
+    fn web_push_channel_validation_and_serde_roundtrip() {
+        use crate::WebPushConfig;
+
+        let valid = NewChannel {
+            kind: ChannelType::WebPush,
+            name: "我的 iPhone".into(),
+            enabled: true,
+            config: ChannelConfig::WebPush(WebPushConfig {
+                endpoint: "https://web.push.apple.com/Q123456".into(),
+                p256dh: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFg".into(),
+                auth: "8eDyX_uCN0XRhSbY5GUzHg".into(),
+            }),
+        };
+        assert!(validate_channel(&valid).is_ok());
+
+        let json = serde_json::to_string(&valid).unwrap();
+        let parsed: NewChannel = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, valid);
+
+        let missing_auth = NewChannel {
+            kind: ChannelType::WebPush,
+            name: "我的 iPhone".into(),
+            enabled: true,
+            config: ChannelConfig::WebPush(WebPushConfig {
+                endpoint: "https://web.push.apple.com/Q123456".into(),
+                p256dh: "key".into(),
+                auth: "   ".into(),
+            }),
+        };
+        assert_eq!(
+            validate_channel(&missing_auth).unwrap_err().field,
+            "config.auth"
+        );
     }
 }

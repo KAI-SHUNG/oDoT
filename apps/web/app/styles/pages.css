@@ -23,6 +23,19 @@
   color: var(--text-muted);
 }
 
+.settings-status-ok {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.settings-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
 .channel-list {
   display: flex;
   flex-direction: column;

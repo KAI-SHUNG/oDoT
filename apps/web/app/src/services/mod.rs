@@ -36,6 +36,7 @@ pub trait ChannelGateway: Send + Sync {
     async fn create_channel(&self, input: &NewChannel) -> Result<Channel, UiError>;
     async fn test_channel(&self, id: ChannelId) -> Result<ChannelTestResponse, UiError>;
     async fn delete_channel(&self, id: ChannelId) -> Result<(), UiError>;
+    async fn web_push_public_key(&self) -> Result<String, UiError>;
 }
 
 #[async_trait(?Send)]

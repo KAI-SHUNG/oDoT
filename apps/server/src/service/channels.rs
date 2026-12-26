@@ -29,6 +29,10 @@ pub fn encrypt_channel_config(
                 *sec = sb.encrypt(sec, aad).map_err(AppError::Internal)?;
             }
         }
+        ChannelConfig::WebPush(wp) => {
+            wp.p256dh = sb.encrypt(&wp.p256dh, aad).map_err(AppError::Internal)?;
+            wp.auth = sb.encrypt(&wp.auth, aad).map_err(AppError::Internal)?;
+        }
         ChannelConfig::Desktop(_) => {}
     }
     serde_json::to_string(&cloned).map_err(|e| AppError::Internal(e.to_string()))
@@ -48,6 +52,10 @@ pub fn decrypt_stored_channel(
             serde_json::from_str(&stored.encrypted_config_json).unwrap_or_default(),
         ),
         ChannelType::Webhook => ChannelConfig::Webhook(
+            serde_json::from_str(&stored.encrypted_config_json)
+                .map_err(|e| AppError::Internal(e.to_string()))?,
+        ),
+        ChannelType::WebPush => ChannelConfig::WebPush(
             serde_json::from_str(&stored.encrypted_config_json)
                 .map_err(|e| AppError::Internal(e.to_string()))?,
         ),
@@ -71,6 +79,14 @@ pub fn decrypt_stored_channel(
                     .map_err(AppError::Internal)?;
             }
         }
+        ChannelConfig::WebPush(wp) => {
+            wp.p256dh = sb
+                .decrypt(&wp.p256dh, aad.as_bytes())
+                .map_err(AppError::Internal)?;
+            wp.auth = sb
+                .decrypt(&wp.auth, aad.as_bytes())
+                .map_err(AppError::Internal)?;
+        }
         ChannelConfig::Desktop(_) => {}
     }
 
@@ -91,6 +107,7 @@ pub struct ChannelService {
     clock: Arc<dyn Clock>,
     secret_box: SecretBox,
     dispatcher: Arc<Dispatcher>,
+    vapid_public_key: String,
 }
 
 impl ChannelService {
@@ -99,13 +116,19 @@ impl ChannelService {
         clock: Arc<dyn Clock>,
         secret_box: SecretBox,
         dispatcher: Arc<Dispatcher>,
+        vapid_public_key: String,
     ) -> Self {
         Self {
             channels,
             clock,
             secret_box,
             dispatcher,
+            vapid_public_key,
         }
+    }
+
+    pub fn web_push_public_key(&self) -> String {
+        self.vapid_public_key.clone()
     }
 
     pub async fn list_channels(&self) -> Result<Vec<Channel>, AppError> {
@@ -126,6 +149,28 @@ impl ChannelService {
         session_id: SessionId,
     ) -> Result<Channel, AppError> {
         validate_channel(&input)?;
+
+        // Idempotent upsert for Web Push subscriptions sharing the same browser endpoint.
+        if input.kind == ChannelType::WebPush
+            && let ChannelConfig::WebPush(ref incoming_wp) = input.config
+        {
+            let existing_all = self.list_channels().await?;
+            if let Some(existing) = existing_all.into_iter().find(|ch| {
+                matches!(&ch.config, ChannelConfig::WebPush(wp) if wp.endpoint == incoming_wp.endpoint)
+            }) {
+                let now = self.clock.now();
+                let enc_cfg = encrypt_channel_config(
+                    &input.config,
+                    existing.id.to_string().as_bytes(),
+                    &self.secret_box,
+                )?;
+                let stored = self
+                    .channels
+                    .update_channel(existing.id, &input.name, input.enabled, &enc_cfg, now)
+                    .await?;
+                return decrypt_stored_channel(stored, &self.secret_box);
+            }
+        }
 
         let bound_session = if input.kind == ChannelType::Desktop {
             if let Some(existing) = self
@@ -199,6 +244,10 @@ impl ChannelService {
                 ok: true,
                 latency_ms,
             }),
+            Err(NotifyError::SubscriptionExpired(msg)) => {
+                let _ = self.channels.disable_channel(id, self.clock.now()).await;
+                Err(AppError::UpstreamFailed(msg))
+            }
             Err(NotifyError::Permanent(msg) | NotifyError::Transient(msg)) => {
                 Err(AppError::UpstreamFailed(msg))
             }
@@ -236,6 +285,15 @@ fn merge_channel_config(
                 Some(_) => {}
             }
             Ok(ChannelConfig::Webhook(inc))
+        }
+        (ChannelType::WebPush, ChannelConfig::WebPush(cur), ChannelConfig::WebPush(mut inc)) => {
+            if is_redacted_or_empty(&inc.p256dh) {
+                inc.p256dh = cur.p256dh;
+            }
+            if is_redacted_or_empty(&inc.auth) {
+                inc.auth = cur.auth;
+            }
+            Ok(ChannelConfig::WebPush(inc))
         }
         (ChannelType::Desktop, ChannelConfig::Desktop(_), ChannelConfig::Desktop(inc)) => {
             Ok(ChannelConfig::Desktop(inc))
