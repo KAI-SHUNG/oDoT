@@ -127,7 +127,7 @@ pub fn month_grid_cells(year: i16, month: i8) -> Vec<Option<CivilDate>> {
     month_grid_cells_with_week_start(year, month, 7)
 }
 
-/// Inline iOS-style monthly calendar picker with 今天/明天 labels, quick jumps, and configurable week start.
+/// Inline iOS-style circular monthly calendar picker with configurable week start.
 #[component]
 pub fn InlineCalendar(
     #[prop(into)] selected: Signal<CivilDate>,
@@ -146,77 +146,37 @@ pub fn InlineCalendar(
         set_cal_month.set(d.month());
     });
 
-    let select_and_focus = move |d: CivilDate| {
-        set_cal_year.set(d.year());
-        set_cal_month.set(d.month());
-        on_select.run(d);
-    };
-
     view! {
         <div class="inline-calendar">
             <div class="cal-header">
                 <span class="cal-month-label">
                     {move || format!("{}年{}月", cal_year.get(), cal_month.get())}
                 </span>
-                <div class="cal-header-actions">
-                    <div class="cal-quick-row">
-                        <button
-                            type="button"
-                            class=move || {
-                                if selected.get() == today.get() {
-                                    "cal-quick-btn is-active"
-                                } else {
-                                    "cal-quick-btn"
-                                }
-                            }
-                            on:click=move |_| select_and_focus(today.get_untracked())
-                        >
-                            "今天"
-                        </button>
-                        <button
-                            type="button"
-                            class=move || {
-                                if today.get().tomorrow().ok() == Some(selected.get()) {
-                                    "cal-quick-btn is-active"
-                                } else {
-                                    "cal-quick-btn"
-                                }
-                            }
-                            on:click=move |_| {
-                                if let Ok(tmr) = today.get_untracked().tomorrow() {
-                                    select_and_focus(tmr);
-                                }
-                            }
-                        >
-                            "明天"
-                        </button>
-                    </div>
-                    <div class="cal-nav">
-                        <button
-                            type="button"
-                            class="cal-nav-btn"
-                            aria-label="上个月"
-                            on:click=move |_| {
-                                let (y, m) = shift_month(cal_year.get(), cal_month.get(), -1);
-                                set_cal_year.set(y);
-                                set_cal_month.set(m);
-                            }
-                        >
-                            "‹"
-                        </button>
-                        <button
-                            type="button"
-                            class="cal-nav-btn"
-                            aria-label="下个月"
-                            on:click=move |_| {
-                                let (y, m) = shift_month(cal_year.get(), cal_month.get(), 1);
-                                set_cal_year.set(y);
-                                set_cal_month.set(m);
-                            }
-                        >
-                            "›"
-                        </button>
-                    </div>
+                <div class="cal-nav">
+                    <button
+                        type="button"
+                        class="cal-nav-btn"
+                        aria-label="上个月"
+                        on:click=move |_| {
+                            let (y, m) = shift_month(cal_year.get(), cal_month.get(), -1);
+                            set_cal_year.set(y);
+                            set_cal_month.set(m);
+                        }
+                    >
+                        "‹"
+                    </button>
+                    <button
+                        type="button"
+                        class="cal-nav-btn"
+                        aria-label="下个月"
+                        on:click=move |_| {
+                            let (y, m) = shift_month(cal_year.get(), cal_month.get(), 1);
+                            set_cal_year.set(y);
+                            set_cal_month.set(m);
+                        }
+                    >
+                        "›"
+                    </button>
                 </div>
             </div>
 
@@ -254,10 +214,7 @@ pub fn InlineCalendar(
                                     aria-current=aria_current
                                     on:click=move |_| on_select.run(d)
                                 >
-                                    <span class="cal-day-num">{d.day().to_string()}</span>
-                                    {info.relative_day.map(|rel| view! {
-                                        <span class="cal-day-tag">{rel.label()}</span>
-                                    })}
+                                    {d.day().to_string()}
                                 </button>
                             }
                             .into_any()
