@@ -192,37 +192,6 @@ pub fn default_main_window_rect(monitor: &MonitorInfo, settings: &MainWindowSett
     }
 }
 
-/// Smooth quartic ease-out curve (`0.0..=1.0 -> 0.0..=1.0`), fast initial response with silky settle.
-pub fn ease_out_quart(t: f64) -> f64 {
-    let clamped = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - clamped).powi(4)
-}
-
-/// Interpolate two physical rectangles around their horizontal center so the Dynamic Island
-/// expands and collapses symmetrically without horizontal drift.
-pub fn lerp_rect(from: Rect, to: Rect, t: f64) -> Rect {
-    let f = t.clamp(0.0, 1.0);
-    let from_cx = from.x as f64 + (from.width as f64) * 0.5;
-    let to_cx = to.x as f64 + (to.width as f64) * 0.5;
-    let cx = from_cx + (to_cx - from_cx) * f;
-
-    let width = ((from.width as f64) + ((to.width as f64) - (from.width as f64)) * f)
-        .round()
-        .max(1.0) as u32;
-    let height = ((from.height as f64) + ((to.height as f64) - (from.height as f64)) * f)
-        .round()
-        .max(1.0) as u32;
-    let x = (cx - (width as f64) * 0.5).round() as i32;
-    let y = ((from.y as f64) + ((to.y as f64) - (from.y as f64)) * f).round() as i32;
-
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,30 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn ease_and_lerp_rect_interpolate_symmetrically() {
-        let pill = Rect {
-            x: 826,
-            y: 4,
-            width: 268,
-            height: 30,
-        };
-        let exp = Rect {
-            x: 768,
-            y: 4,
-            width: 384,
-            height: 220,
-        };
-        assert_eq!(lerp_rect(pill, exp, 0.0), pill);
-        assert_eq!(lerp_rect(pill, exp, 1.0), exp);
-        let mid = lerp_rect(pill, exp, 0.5);
-        assert_eq!(mid.width, 326);
-        assert_eq!(mid.height, 125);
-        // Center stays locked at 960px throughout the morph.
-        assert_eq!(mid.x + (mid.width as i32) / 2, 960);
-        assert!((ease_out_quart(0.0) - 0.0).abs() < 1e-9);
-        assert!((ease_out_quart(1.0) - 1.0).abs() < 1e-9);
-        assert!(ease_out_quart(0.5) > 0.9);
-
+    fn default_main_window_docks_to_bottom_right() {
         let m = mon("MAIN", true, 0, 0, 1920, 1032, 1.0);
         let main_r = default_main_window_rect(&m, &MainWindowSettings::default());
         assert_eq!(main_r.width, 367);

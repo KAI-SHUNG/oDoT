@@ -1,4 +1,4 @@
-//! Isolated Win32 helpers for native Windows 11 DWM rounded Transient Acrylic backdrop,
+//! Isolated Win32 helpers for the transparent Dynamic Island surface,
 //! foreground focus capture/restore, cursor lookup, `WS_EX_NOACTIVATE`, and fullscreen detection.
 //!
 //! IMPORTANT: Never mutate `GWL_STYLE`, call `SetWindowRgn`, call `SWP_FRAMECHANGED`, or call
@@ -9,9 +9,9 @@
 mod imp {
     use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{
-        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
-        DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
+        DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmSetWindowAttribute,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -60,31 +60,6 @@ mod imp {
         let ok = unsafe { GetCursorPos(&mut pt) };
         if ok != 0 {
             Some((pt.x, pt.y))
-        } else {
-            None
-        }
-    }
-
-    /// Read current physical window rectangle (`x, y, width, height`) for smooth mid-flight animation.
-    pub fn get_window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
-        if hwnd == 0 {
-            return None;
-        }
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        // SAFETY: valid stack `RECT` pointer for window owned by this process.
-        let ok = unsafe { GetWindowRect(hwnd as HWND, &mut rect) };
-        if ok != 0 && rect.right > rect.left && rect.bottom > rect.top {
-            Some((
-                rect.left,
-                rect.top,
-                (rect.right - rect.left) as u32,
-                (rect.bottom - rect.top) as u32,
-            ))
         } else {
             None
         }
@@ -191,27 +166,18 @@ mod imp {
         status == 0 && data == 0
     }
 
-    /// Apply Win11 DWM attributes (`DWMWCP_ROUND`, `DWMWA_BORDER_COLOR = NONE`,
-    /// `DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMSBT_TRANSIENTWINDOW`) without mutating `GWL_STYLE`
-    /// or extending the non-client frame, preserving Tauri's pure borderless window cleanly.
-    pub fn apply_win11_backdrop(hwnd: isize, kind: crate::settings::BackdropKind, dark_mode: bool) {
+    /// Configure Win11 DWM attributes for the pure-transparent CSS glass canvas (`DWMWCP_DONOTROUND`,
+    /// `DWMWA_BORDER_COLOR = NONE`, `DWMSBT_NONE`, `DWMWA_USE_IMMERSIVE_DARK_MODE`) without mutating
+    /// `GWL_STYLE` or extending the non-client frame.
+    pub fn apply_win11_transparent_surface(hwnd: isize, dark_mode: bool) {
         if hwnd == 0 {
             return;
         }
         let ptr = hwnd as HWND;
         let dark_val: i32 = if dark_mode { 1 } else { 0 };
-        let corner_pref: i32 = match kind {
-            crate::settings::BackdropKind::None => DWMWCP_DONOTROUND,
-            crate::settings::BackdropKind::Acrylic | crate::settings::BackdropKind::Mica => {
-                DWMWCP_ROUND
-            }
-        };
+        let corner_pref: i32 = DWMWCP_DONOTROUND;
         let border_color: u32 = DWMWA_COLOR_NONE;
-        let backdrop_val: i32 = match kind {
-            crate::settings::BackdropKind::Acrylic => DWMSBT_TRANSIENTWINDOW,
-            crate::settings::BackdropKind::Mica => DWMSBT_MAINWINDOW,
-            crate::settings::BackdropKind::None => DWMSBT_NONE,
-        };
+        let backdrop_val: i32 = DWMSBT_NONE;
 
         // SAFETY: standard Win11 DWM attribute calls on a window owned by this process.
         unsafe {
@@ -343,9 +309,6 @@ mod imp {
     pub fn cursor_pos() -> Option<(i32, i32)> {
         None
     }
-    pub fn get_window_rect(_hwnd: isize) -> Option<(i32, i32, u32, u32)> {
-        None
-    }
     pub fn set_window_rect_atomic(_hwnd: isize, _x: i32, _y: i32, _width: u32, _height: u32) {}
     pub fn set_window_no_activate(_hwnd: isize, _no_activate: bool) {}
     pub fn set_window_click_through(_hwnd: isize, _click_through: bool) {}
@@ -354,14 +317,14 @@ mod imp {
     pub fn is_system_dark_mode() -> bool {
         false
     }
-    pub fn apply_win11_backdrop(_hwnd: isize, _kind: crate::settings::BackdropKind, _dark: bool) {}
+    pub fn apply_win11_transparent_surface(_hwnd: isize, _dark: bool) {}
     pub fn foreground_is_fullscreen(_exclude_hwnd: Option<isize>) -> bool {
         false
     }
 }
 
 pub use imp::{
-    apply_win11_backdrop, capture_foreground_window, cursor_pos, foreground_is_fullscreen,
-    get_window_rect, is_system_dark_mode, open_external_url, restore_foreground_window,
+    apply_win11_transparent_surface, capture_foreground_window, cursor_pos,
+    foreground_is_fullscreen, is_system_dark_mode, open_external_url, restore_foreground_window,
     set_window_click_through, set_window_no_activate, set_window_opacity, set_window_rect_atomic,
 };

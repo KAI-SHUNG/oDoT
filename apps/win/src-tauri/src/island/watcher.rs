@@ -1,6 +1,5 @@
 use crate::island::state_machine::{IslandInput, IslandState};
 use crate::island::{ISLAND_WINDOW_LABEL, collapsed_pill_hit_rect, win32};
-use crate::settings::BackdropKind;
 use crate::state::AppState;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
@@ -35,10 +34,8 @@ pub async fn run_fullscreen_watcher<R: Runtime>(
             let cfg = state.settings().island;
             let cur_state = state.island().current_state();
 
-            let want_click_through = if cfg.backdrop == BackdropKind::None
-                && cur_state == IslandState::Collapsed
-                && !state.island().is_dragging()
-            {
+            let want_click_through =
+                if cur_state == IslandState::Collapsed && !state.island().is_dragging() {
                 let cursor = win32::cursor_pos();
                 let pill = collapsed_pill_hit_rect(&app, &cfg);
                 let over_pill = matches!(

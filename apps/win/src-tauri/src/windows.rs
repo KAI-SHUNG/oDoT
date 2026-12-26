@@ -1,9 +1,9 @@
 use crate::island::geometry::{
-    collapsed_host_rect, collapsed_pill_rect, default_main_window_rect, select_monitor,
+    collapsed_host_rect, default_main_window_rect, select_monitor,
 };
 use crate::island::state_machine::IslandInput;
 use crate::island::{CSS_SHADOW_PAD_LOGICAL, ISLAND_WINDOW_LABEL};
-use crate::settings::{BackdropKind, LocalSettings};
+use crate::settings::LocalSettings;
 use crate::state::AppState;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewUrl,
@@ -28,11 +28,7 @@ fn create_island_window<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
 ) -> tauri::Result<()> {
-    let initial_width = if settings.island.backdrop == BackdropKind::None {
-        (settings.island.expanded_width + CSS_SHADOW_PAD_LOGICAL * 2) as f64
-    } else {
-        settings.island.collapsed_width as f64
-    };
+    let initial_width = (settings.island.expanded_width + CSS_SHADOW_PAD_LOGICAL * 2) as f64;
     let win = WebviewWindowBuilder::new(app, ISLAND_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("")
         .transparent(true)
@@ -51,11 +47,7 @@ fn create_island_window<R: Runtime>(
 
     let monitors = crate::island::collect_monitors(app);
     if let Some(mon) = select_monitor(&monitors, &settings.island.monitor, None) {
-        let rect = if settings.island.backdrop == BackdropKind::None {
-            collapsed_host_rect(mon, &settings.island, CSS_SHADOW_PAD_LOGICAL)
-        } else {
-            collapsed_pill_rect(mon, &settings.island)
-        };
+        let rect = collapsed_host_rect(mon, &settings.island, CSS_SHADOW_PAD_LOGICAL);
         let _ = win.set_size(PhysicalSize::new(rect.width, rect.height));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
     }
@@ -89,13 +81,11 @@ fn create_island_window<R: Runtime>(
     // Win11 DWM backdrop and `WS_EX_NOACTIVATE` so `tao`'s initial `show()` style diff does not
     // overwrite them.
     let _ = win.show();
-    crate::island::effects::apply_island_backdrop(&win, settings.island.backdrop, settings.theme);
+    crate::island::effects::apply_island_surface(&win, settings.theme);
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
         crate::island::win32::set_window_no_activate(hwnd.0 as isize, true);
-        if settings.island.backdrop == BackdropKind::None {
-            crate::island::win32::set_window_click_through(hwnd.0 as isize, true);
-        }
+        crate::island::win32::set_window_click_through(hwnd.0 as isize, true);
     }
     Ok(())
 }

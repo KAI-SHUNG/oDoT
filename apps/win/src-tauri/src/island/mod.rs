@@ -5,27 +5,23 @@ pub mod watcher;
 pub mod win32;
 
 use crate::island::geometry::{
-    MonitorInfo, Rect, collapsed_host_rect, collapsed_pill_rect, ease_out_quart,
-    expanded_host_rect, lerp_rect, select_monitor,
+    MonitorInfo, Rect, collapsed_host_rect, collapsed_pill_rect, expanded_host_rect,
+    select_monitor,
 };
 use crate::island::state_machine::{IslandConfig, IslandEffect, IslandInput, IslandState, step};
-use crate::settings::{BackdropKind, IslandSettings, LocalSettings};
+use crate::settings::{IslandSettings, LocalSettings};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
 
 pub const ISLAND_WINDOW_LABEL: &str = "island";
 pub const CSS_SHADOW_PAD_LOGICAL: u32 = 24;
 const DEFAULT_EXPANDED_HEIGHT_LOGICAL: u32 = 220;
-const EXPAND_ANIM_MS: u64 = 200;
-const COLLAPSE_ANIM_MS: u64 = 230;
 const CSS_COLLAPSE_SETTLE_MS: u64 = 260;
-const RESIZE_ANIM_MS: u64 = 150;
-const ANIM_TICK_MS: u64 = 8;
 
 /// Coordinates pure `state_machine` transitions + `geometry` calculations and applies resulting
-/// side effects on the main UI thread (smooth atomic HWND morph, focus capture/restore, DWM).
+/// side effects on the main UI thread (transparent host sizing, CSS spring morph, focus restore).
 pub struct IslandController {
     state: Arc<Mutex<IslandState>>,
     prev_foreground_hwnd: Arc<Mutex<Option<isize>>>,
@@ -147,7 +143,7 @@ impl IslandController {
         }
     }
 
-    /// Smoothly glide the expanded native window height to tightly match measured content height.
+    /// Resize the transparent expanded host height to tightly match measured content height.
     pub fn sync_expanded_height<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -162,18 +158,8 @@ impl IslandController {
                 if let Some(target) =
                     compute_rect(&app_clone, &settings_clone, true, Some(content_height_logical))
                 {
-                    if settings_clone.backdrop == BackdropKind::None {
-                        anim_gen.fetch_add(1, Ordering::SeqCst);
-                        apply_window_rect(&app_clone, target);
-                    } else {
-                        animate_window_rect(
-                            app_clone,
-                            anim_gen,
-                            target,
-                            Duration::from_millis(RESIZE_ANIM_MS),
-                            None,
-                        );
-                    }
+                    anim_gen.fetch_add(1, Ordering::SeqCst);
+                    apply_window_rect(&app_clone, target);
                 }
             });
         }
@@ -181,11 +167,10 @@ impl IslandController {
 
     pub fn sync_visual_effects<R: Runtime>(&self, app: &AppHandle<R>, settings: &LocalSettings) {
         let app_clone = app.clone();
-        let backdrop = settings.island.backdrop;
         let theme = settings.theme;
         let _ = app.run_on_main_thread(move || {
             if let Some(win) = app_clone.get_webview_window(ISLAND_WINDOW_LABEL) {
-                effects::apply_island_backdrop(&win, backdrop, theme);
+                effects::apply_island_surface(&win, theme);
             }
         });
     }
@@ -241,26 +226,14 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                 if let Some(target) =
                     compute_rect(app, settings, true, Some(DEFAULT_EXPANDED_HEIGHT_LOGICAL))
                 {
-                    if settings.backdrop == BackdropKind::None {
-                        // Transparent HWND resizes invisibly once; CSS drives the 120fps spring morph.
-                        anim_gen.fetch_add(1, Ordering::SeqCst);
-                        apply_window_rect(app, target);
-                    } else {
-                        animate_window_rect(
-                            app.clone(),
-                            anim_gen.clone(),
-                            target,
-                            Duration::from_millis(EXPAND_ANIM_MS),
-                            None,
-                        );
-                    }
+                    // Transparent HWND resizes invisibly once; CSS drives the 120fps spring morph.
+                    anim_gen.fetch_add(1, Ordering::SeqCst);
+                    apply_window_rect(app, target);
                 }
                 if let Some(hwnd) = own_hwnd {
                     win32::restore_foreground_window(hwnd);
                 }
                 let _ = win.set_focus();
-                // Arm blur detection immediately after focus request so clicking the pill
-                // (when the window may already hold focus) still collapses cleanly on click-outside.
                 let mut st = state_arc.lock().unwrap();
                 if matches!(*st, IslandState::Expanded { .. }) {
                     *st = IslandState::Expanded { focus_armed: true };
@@ -314,23 +287,13 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                             );
                         }
                     });
-                if settings.backdrop == BackdropKind::None {
-                    // Let CSS finish the GPU collapse morph before shrinking the transparent HWND.
-                    schedule_after_delay(
-                        app.clone(),
-                        anim_gen.clone(),
-                        Duration::from_millis(CSS_COLLAPSE_SETTLE_MS),
-                        finish_collapse,
-                    );
-                } else if let Some(target) = compute_rect(app, settings, false, None) {
-                    animate_window_rect(
-                        app.clone(),
-                        anim_gen.clone(),
-                        target,
-                        Duration::from_millis(COLLAPSE_ANIM_MS),
-                        Some(finish_collapse),
-                    );
-                }
+                // Let CSS finish the GPU collapse morph before shrinking the transparent HWND.
+                schedule_after_delay(
+                    app.clone(),
+                    anim_gen.clone(),
+                    Duration::from_millis(CSS_COLLAPSE_SETTLE_MS),
+                    finish_collapse,
+                );
             }
             IslandEffect::ShrinkHostToPill => {
                 anim_gen.fetch_add(1, Ordering::SeqCst);
@@ -369,101 +332,6 @@ fn schedule_after_delay<R: Runtime>(
                 return;
             }
             on_done(&app_final);
-        });
-    });
-}
-
-fn current_window_rect<R: Runtime>(app: &AppHandle<R>) -> Option<Rect> {
-    if let Some(hwnd) = island_hwnd(app) {
-        if let Some((x, y, width, height)) = win32::get_window_rect(hwnd) {
-            return Some(Rect {
-                x,
-                y,
-                width,
-                height,
-            });
-        }
-    }
-    let win = app.get_webview_window(ISLAND_WINDOW_LABEL)?;
-    let pos = win.outer_position().ok()?;
-    let size = win.outer_size().ok()?;
-    Some(Rect {
-        x: pos.x,
-        y: pos.y,
-        width: size.width,
-        height: size.height,
-    })
-}
-
-fn animate_window_rect<R: Runtime>(
-    app: AppHandle<R>,
-    anim_gen: Arc<AtomicU64>,
-    target: Rect,
-    duration: Duration,
-    on_done: Option<Box<dyn FnOnce(&AppHandle<R>) + Send + 'static>>,
-) {
-    let token = anim_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let Some(start) = current_window_rect(&app) else {
-        apply_window_rect(&app, target);
-        if let Some(cb) = on_done {
-            cb(&app);
-        }
-        return;
-    };
-    if start == target || duration.is_zero() {
-        apply_window_rect(&app, target);
-        if let Some(cb) = on_done {
-            cb(&app);
-        }
-        return;
-    }
-
-    std::thread::spawn(move || {
-        let begin = Instant::now();
-        let total = duration.as_secs_f64();
-        let tick = Duration::from_millis(ANIM_TICK_MS);
-        let mut last = start;
-
-        loop {
-            if anim_gen.load(Ordering::SeqCst) != token {
-                return;
-            }
-            let elapsed = begin.elapsed().as_secs_f64();
-            let raw_t = (elapsed / total).clamp(0.0, 1.0);
-            let eased = ease_out_quart(raw_t);
-            let frame = if raw_t >= 1.0 {
-                target
-            } else {
-                lerp_rect(start, target, eased)
-            };
-
-            if frame != last {
-                last = frame;
-                let app_step = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    apply_window_rect(&app_step, frame);
-                });
-            }
-
-            if raw_t >= 1.0 {
-                break;
-            }
-            std::thread::sleep(tick);
-        }
-
-        if anim_gen.load(Ordering::SeqCst) != token {
-            return;
-        }
-        let app_final = app.clone();
-        let gen_final = anim_gen.clone();
-        let _ = app.run_on_main_thread(move || {
-            if gen_final.load(Ordering::SeqCst) != token {
-                return;
-            }
-            apply_window_rect(&app_final, target);
-            if let Some(cb) = on_done {
-                cb(&app_final);
-            }
         });
     });
 }
@@ -512,22 +380,16 @@ fn compute_rect<R: Runtime>(
     let monitor = select_monitor(&monitors, &settings.monitor, cursor)?;
     let scale = monitor.scale_factor.max(0.5);
     if expanded {
-        let pad = if settings.backdrop == BackdropKind::None {
-            CSS_SHADOW_PAD_LOGICAL
-        } else {
-            0
-        };
-        let mut rect = expanded_host_rect(monitor, settings, pad);
+        let mut rect = expanded_host_rect(monitor, settings, CSS_SHADOW_PAD_LOGICAL);
         if let Some(h_log) = height_logical {
-            let desired_phys = (((h_log + pad) as f64) * scale).round().max(100.0) as u32;
+            let desired_phys =
+                (((h_log + CSS_SHADOW_PAD_LOGICAL) as f64) * scale).round().max(100.0) as u32;
             rect.height = desired_phys.min(rect.height);
         }
         Some(rect)
-    } else if settings.backdrop == BackdropKind::None {
+    } else {
         // Keep identical x & width as expanded host to eliminate 1-frame left/right twitch.
         Some(collapsed_host_rect(monitor, settings, CSS_SHADOW_PAD_LOGICAL))
-    } else {
-        Some(collapsed_pill_rect(monitor, settings))
     }
 }
 
