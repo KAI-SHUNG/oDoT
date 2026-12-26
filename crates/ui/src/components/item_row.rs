@@ -1,5 +1,5 @@
 use crate::components::TodoCheck;
-use crate::format::format_schedule;
+use crate::format::{ScheduleFormatContext, format_schedule_in};
 use crate::icons::{IconBell, IconEventCalendar};
 use protocol::{CivilDate, Item, ItemId, ItemKind, ItemStatus, Timestamp, TzName, is_overdue};
 use leptos::prelude::*;
@@ -17,6 +17,7 @@ pub fn ItemRow(
     on_toggle: Callback<(ItemId, bool)>,
     on_select: Callback<Item>,
     #[prop(default = false)] force_done: bool,
+    #[prop(default = ScheduleFormatContext::Standalone)] schedule_ctx: ScheduleFormatContext,
 ) -> impl IntoView {
     let id = item.id;
     let status_done = item.status == ItemStatus::Done;
@@ -27,7 +28,7 @@ pub fn ItemRow(
     let schedule_label = item
         .schedule
         .as_ref()
-        .map(|s| format_schedule(s, today, &tz));
+        .map(|s| format_schedule_in(s, today, &tz, schedule_ctx));
     let tags = item.tags.clone();
     let title = item.title.clone();
     let has_sub = schedule_label.is_some() || has_reminders || !tags.is_empty();

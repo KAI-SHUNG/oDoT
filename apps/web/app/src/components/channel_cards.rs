@@ -31,7 +31,13 @@ pub fn ChannelListCard(
                             .into_iter()
                             .map(|ch| {
                                 let cid = ch.id;
-                                let suffix = if ch.enabled { "" } else { "（已失效）" };
+                                let suffix = if ch.enabled {
+                                    ""
+                                } else if ch.last_delivery.as_ref().is_some_and(|d| !d.ok) {
+                                    "（已失效）"
+                                } else {
+                                    "（已停用）"
+                                };
                                 let detail = match &ch.config {
                                     ChannelConfig::Bark(b) => {
                                         format!("Bark · {} ({}){suffix}", b.device_key, b.server)

@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use protocol::{Item, ItemId, Timestamp};
 use ui::{
     Card, ConnDot, EntryCard, IconButton,
+    format::ScheduleFormatContext,
     icons::{IconLogout, IconSettings},
 };
 
@@ -100,6 +101,7 @@ pub fn ListPage(
                                 today=today
                                 now=now
                                 tz=tz
+                                schedule_ctx=ScheduleFormatContext::GroupedDay(today)
                                 on_toggle_item=on_toggle_item
                                 on_open_edit=on_open_edit
                                 on_delete_item=on_delete_item
@@ -120,6 +122,10 @@ pub fn ListPage(
                         let today = store.today.get();
                         let tz = store.tz.get();
                         let now = Timestamp::now();
+                        let tmr_ctx = today.tomorrow().ok().map_or(
+                            ScheduleFormatContext::Standalone,
+                            ScheduleFormatContext::GroupedDay,
+                        );
 
                         view! {
                             <ItemList
@@ -127,6 +133,7 @@ pub fn ListPage(
                                 today=today
                                 now=now
                                 tz=tz
+                                schedule_ctx=tmr_ctx
                                 on_toggle_item=on_toggle_item
                                 on_open_edit=on_open_edit
                                 on_delete_item=on_delete_item

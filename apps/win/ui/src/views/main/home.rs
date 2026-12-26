@@ -7,6 +7,7 @@ use protocol::{
 };
 use ui::{
     Card, ConnDot, ConnState, EntryCard, IconButton, QuickAddBar, QuickAddSubmit,
+    format::ScheduleFormatContext,
     icons::{IconLogout, IconPlus, IconRedo, IconSettings, IconUndo},
 };
 
@@ -78,16 +79,20 @@ pub fn MainHomeView(
                         <h2 class="dtd-day-title">"今天"</h2>
                         <ConnDot state=conn_state />
                     </div>
-                    {move || view! {
-                        <MainItemList
-                            items=today_items.get()
-                            today=today.get()
-                            now=Timestamp::now()
-                            tz=tz.get()
-                            on_toggle_item=on_toggle_item
-                            on_open_edit=on_open_edit
-                            on_delete_item=on_delete_item
-                        />
+                    {move || {
+                        let td = today.get();
+                        view! {
+                            <MainItemList
+                                items=today_items.get()
+                                today=td
+                                now=Timestamp::now()
+                                tz=tz.get()
+                                schedule_ctx=ScheduleFormatContext::GroupedDay(td)
+                                on_toggle_item=on_toggle_item
+                                on_open_edit=on_open_edit
+                                on_delete_item=on_delete_item
+                            />
+                        }
                     }}
                 </section>
 
@@ -97,16 +102,24 @@ pub fn MainHomeView(
                     <div class="dtd-day-head">
                         <h2 class="dtd-day-title">"明天"</h2>
                     </div>
-                    {move || view! {
-                        <MainItemList
-                            items=tomorrow_items.get()
-                            today=today.get()
-                            now=Timestamp::now()
-                            tz=tz.get()
-                            on_toggle_item=on_toggle_item
-                            on_open_edit=on_open_edit
-                            on_delete_item=on_delete_item
-                        />
+                    {move || {
+                        let td = today.get();
+                        let tmr_ctx = td
+                            .tomorrow()
+                            .ok()
+                            .map_or(ScheduleFormatContext::Standalone, ScheduleFormatContext::GroupedDay);
+                        view! {
+                            <MainItemList
+                                items=tomorrow_items.get()
+                                today=td
+                                now=Timestamp::now()
+                                tz=tz.get()
+                                schedule_ctx=tmr_ctx
+                                on_toggle_item=on_toggle_item
+                                on_open_edit=on_open_edit
+                                on_delete_item=on_delete_item
+                            />
+                        }
                     }}
                 </section>
             </Card>

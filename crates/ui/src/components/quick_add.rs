@@ -1,13 +1,41 @@
 use crate::icons::IconPlus;
-use protocol::{CivilDate, TzName};
-use quickadd::{MatchedSpan, QuickParseResult, SpanKind};
 use leptos::prelude::*;
+use protocol::{CivilDate, ItemKind, NewItem, Schedule, TzName};
+use quickadd::{MatchedSpan, QuickParseResult, SpanKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickAddSubmit {
     pub raw_text: String,
     /// `Some` when natural-language parsing is active; `None` if user pressed `Esc` to bypass.
     pub parsed: Option<QuickParseResult>,
+}
+
+impl QuickAddSubmit {
+    /// Convert a quick-add submission into a `NewItem`, preserving raw text verbatim when
+    /// `parsed` is `None` (e.g. after pressing `Esc` to cancel parsing).
+    pub fn into_new_item(self, default_date: Option<CivilDate>) -> Result<NewItem, &'static str> {
+        let trimmed = self.raw_text.trim();
+        if trimmed.is_empty() {
+            return Err("待办内容不能为空");
+        }
+        let mut item = match self.parsed {
+            Some(p) => p.into_new_item(),
+            None => NewItem {
+                kind: ItemKind::Todo,
+                title: trimmed.to_string(),
+                ..Default::default()
+            },
+        };
+        if item.title.trim().is_empty() {
+            return Err("待办标题不能为空");
+        }
+        if let Some(date) = default_date
+            && item.schedule.is_none()
+        {
+            item.schedule = Some(Schedule::Date { date });
+        }
+        Ok(item)
+    }
 }
 
 /// Pure helper returning a short label prefix + text for a parsed quick-add span chip.
@@ -54,7 +82,7 @@ pub fn QuickAddBar(
         let result = if bypass_parse.get() {
             None
         } else {
-            Some(quickadd::parse(&raw, today.get(), &tz.get()))
+            parsed.get_untracked()
         };
         set_text.set(String::new());
         set_bypass_parse.set(false);
@@ -164,5 +192,34 @@ mod tests {
             text: "#工作".into(),
         };
         assert_eq!(format_span_chip(&tag), ("tag", "#工作".to_string()));
+    }
+
+    #[test]
+    fn quick_add_submit_respects_cancelled_parse_and_default_date() {
+        let today = CivilDate::new(2026, 12, 12).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+
+        // Esc cancelled parsing (parsed = None) keeps literal text without extracting "明天"
+        let raw_sub = QuickAddSubmit {
+            raw_text: "明天 买牛奶".into(),
+            parsed: None,
+        };
+        let item = raw_sub.into_new_item(None).unwrap();
+        assert_eq!(item.title, "明天 买牛奶");
+        assert_eq!(item.schedule, None);
+
+        // Active parsing extracts schedule & title cleanly
+        let parsed_sub = QuickAddSubmit {
+            raw_text: "明天 买牛奶".into(),
+            parsed: Some(quickadd::parse("明天 买牛奶", today, &tz)),
+        };
+        let parsed_item = parsed_sub.into_new_item(Some(today)).unwrap();
+        assert_eq!(parsed_item.title, "买牛奶");
+        assert_eq!(
+            parsed_item.schedule,
+            Some(Schedule::Date {
+                date: CivilDate::new(2026, 12, 13).unwrap()
+            })
+        );
     }
 }

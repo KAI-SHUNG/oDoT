@@ -11,6 +11,7 @@ pub fn ItemFormView(
     #[prop(default = true)] default_date_enabled: bool,
     #[prop(into)] today: Signal<CivilDate>,
     #[prop(into)] tz: Signal<TzName>,
+    #[prop(optional, into)] week_start: Option<Signal<u8>>,
     #[prop(into)] submitting: Signal<bool>,
     #[prop(into)] error: Signal<Option<String>>,
     #[prop(default = "删除此事项")] delete_label: &'static str,
@@ -120,7 +121,12 @@ pub fn ItemFormView(
                     ></textarea>
                 </section>
 
-                <ScheduleCard draft=draft set_draft=set_draft today=today />
+                <ScheduleCard
+                    draft=draft
+                    set_draft=set_draft
+                    today=today
+                    week_start=Signal::derive(move || week_start.map_or(1, |s| s.get()))
+                />
 
                 <section class="dtd-form-card">
                     <div class="dtd-form-row">

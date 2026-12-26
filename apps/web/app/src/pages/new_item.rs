@@ -66,6 +66,7 @@ pub fn ItemFormPage(item: Option<Item>, on_close: Callback<()>) -> impl IntoView
             default_date_enabled=default_date_enabled
             today=Signal::derive(move || store.today.get())
             tz=Signal::derive(move || store.tz.get())
+            week_start=Signal::derive(move || store.settings.get().map_or(1, |s| s.week_start))
             submitting=submitting
             error=error
             delete_label="删除此事项"

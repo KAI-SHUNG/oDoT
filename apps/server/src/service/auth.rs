@@ -251,6 +251,14 @@ mod tests {
         async fn update_channel(&self, _id: ChannelId, _n: &str, _e: bool, _c: &str, _now: Timestamp) -> Result<StoredChannel, AppError> { unreachable!() }
         async fn delete_channel(&self, _id: ChannelId) -> Result<(), AppError> { Ok(()) }
         async fn disable_channel(&self, _id: ChannelId, _now: Timestamp) -> Result<(), AppError> { Ok(()) }
+        async fn disable_channel_if_config_matches(
+            &self,
+            _id: ChannelId,
+            _cfg: &str,
+            _now: Timestamp,
+        ) -> Result<bool, AppError> {
+            Ok(true)
+        }
         async fn disable_desktop_channels_for_session(&self, session_id: SessionId, _now: Timestamp) -> Result<(), AppError> {
             self.disabled_for_sessions.lock().unwrap().push(session_id);
             Ok(())

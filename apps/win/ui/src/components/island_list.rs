@@ -1,13 +1,14 @@
 use crate::bridge;
 use crate::keymap::FocusZone;
 use protocol::{CivilDate, Item, ItemId, ItemKind, Timestamp, TzName, is_overdue};
-use ui::format::format_schedule;
+use ui::format::{ScheduleFormatContext, format_schedule_in};
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn IslandItemSection(
     title: &'static str,
+    #[prop(into)] grouped_day: Signal<Option<CivilDate>>,
     items: Signal<Vec<Item>>,
     base_idx: Signal<usize>,
     today: ReadSignal<CivilDate>,
@@ -31,6 +32,9 @@ pub fn IslandItemSection(
             }
             let td = today.get();
             let zone = tz.get();
+            let sched_ctx = grouped_day
+                .get()
+                .map_or(ScheduleFormatContext::Standalone, ScheduleFormatContext::GroupedDay);
             let base = base_idx.get();
             let now = Timestamp::now();
             list.into_iter()
@@ -43,7 +47,7 @@ pub fn IslandItemSection(
                     let time_label = item
                         .schedule
                         .as_ref()
-                        .map(|s| format_schedule(s, td, &zone))
+                        .map(|s| format_schedule_in(s, td, &zone, sched_ctx))
                         .unwrap_or_default();
                     let title_str = item.title.clone();
                     let done_title = item.title.clone();

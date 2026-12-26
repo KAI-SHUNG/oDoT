@@ -211,7 +211,9 @@ pub fn IslandView() -> impl IntoView {
 
                     <div class="island-list">
                         <IslandItemSection
-                            title="今天" items=today_items base_idx=today_base today=today tz=tz
+                            title="今天"
+                            grouped_day=Signal::derive(move || Some(today.get()))
+                            items=today_items base_idx=today_base today=today tz=tz
                             focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                             edit_text=edit_text set_focus_zone=set_focus_zone
                             set_selected_idx=set_selected_idx set_edit_text=set_edit_text
@@ -219,7 +221,9 @@ pub fn IslandView() -> impl IntoView {
                         />
                         <div class="island-divider"></div>
                         <IslandItemSection
-                            title="明天" items=tomorrow_items base_idx=tomorrow_base today=today tz=tz
+                            title="明天"
+                            grouped_day=Signal::derive(move || today.get().tomorrow().ok())
+                            items=tomorrow_items base_idx=tomorrow_base today=today tz=tz
                             focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                             edit_text=edit_text set_focus_zone=set_focus_zone
                             set_selected_idx=set_selected_idx set_edit_text=set_edit_text

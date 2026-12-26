@@ -105,7 +105,6 @@ impl SyncService {
 
         self.set_conn(ConnStatus::Syncing);
         let mut since = self.store.lock().unwrap().rev();
-        let mut any_changes = Vec::new();
 
         loop {
             match self.api.sync(since, Some(200)).await {
@@ -117,13 +116,12 @@ impl SyncService {
                         store.apply_sync(resp.changes, next_rev)
                     };
                     if !delta.upserted.is_empty() {
-                        any_changes.extend(delta.upserted.clone());
                         self.events.emit_delta(&delta);
                     }
-                    since = next_rev;
-                    if !has_more {
+                    if !has_more || next_rev <= since {
                         break;
                     }
+                    since = next_rev;
                 }
                 Err(CoreError::Unauthorized) => {
                     self.handle_auth_expired();

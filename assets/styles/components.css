@@ -897,6 +897,43 @@
   user-select: none;
 }
 
+.cal-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cal-quick-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cal-quick-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-row);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cal-quick-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cal-quick-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .cal-weekdays {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -914,29 +951,43 @@
 }
 
 .cal-cell-empty {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
 }
 
 .cal-day {
-  width: 42px;
-  height: 42px;
-  padding: 0;
+  width: 44px;
+  height: 44px;
+  padding: 2px 0;
   margin: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: 12px;
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 20px;
-  line-height: 1;
+  font-size: 17px;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
   appearance: none;
   -webkit-appearance: none;
   user-select: none;
+}
+
+.cal-day-num {
+  line-height: 1;
+}
+
+.cal-day-tag {
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
 .cal-day.is-today {
@@ -944,10 +995,23 @@
   font-weight: 600;
 }
 
+.cal-day.is-today .cal-day-tag {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cal-day.is-tomorrow .cal-day-tag {
+  color: var(--text-secondary);
+}
+
 .cal-day.is-selected {
   background: var(--accent);
   color: #ffffff;
   font-weight: 600;
+}
+
+.cal-day.is-selected .cal-day-tag {
+  color: rgba(255, 255, 255, 0.92);
 }
 
 /* IosTimeWheel */
@@ -1231,11 +1295,23 @@
   font-size: 14px;
 }
 
+.ui-compact .cal-quick-btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
 .ui-compact .cal-cell-empty,
 .ui-compact .cal-day {
-  width: 32px;
-  height: 32px;
-  font-size: 14px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  font-size: 13px;
+  gap: 1px;
+}
+
+.ui-compact .cal-day-tag {
+  font-size: 8.5px;
 }
 
 /* Mobile touch refinements */

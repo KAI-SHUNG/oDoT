@@ -1,5 +1,5 @@
 use protocol::{CivilDate, Item, ItemId, Timestamp, TzName};
-use ui::{ItemRow, icons::IconClose};
+use ui::{ItemRow, format::ScheduleFormatContext, icons::IconClose};
 use leptos::prelude::*;
 
 /// Desktop item list wrapping shared `ui::ItemRow` with hover delete icon button.
@@ -13,6 +13,7 @@ pub fn MainItemList(
     on_open_edit: Callback<Item>,
     on_delete_item: Callback<ItemId>,
     #[prop(default = false)] force_done: bool,
+    #[prop(default = ScheduleFormatContext::Standalone)] schedule_ctx: ScheduleFormatContext,
 ) -> impl IntoView {
     if items.is_empty() {
         return view! { <div class="dtd-empty">"无"</div> }.into_any();
@@ -33,6 +34,7 @@ pub fn MainItemList(
                                 on_toggle=on_toggle_item
                                 on_select=on_open_edit
                                 force_done=force_done
+                                schedule_ctx=schedule_ctx
                             />
                             <button
                                 type="button"

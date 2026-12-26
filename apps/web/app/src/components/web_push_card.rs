@@ -84,10 +84,13 @@ pub fn WebPushCard(
                                 }
                                 .into_any()
                             } else {
+                                let hint = if ch.last_delivery.as_ref().is_some_and(|d| !d.ok) {
+                                    "本机推送订阅已失效（可能系统重置了权限），请点击下方重新开启。"
+                                } else {
+                                    "本机推送通道当前已停用，请点击下方重新开启。"
+                                };
                                 view! {
-                                    <p class="settings-hint">
-                                        "本机推送订阅已失效（可能系统重置了权限），请点击下方重新开启。"
-                                    </p>
+                                    <p class="settings-hint">{hint}</p>
                                     <Button
                                         variant=ButtonVariant::Primary
                                         disabled=busy

@@ -185,20 +185,6 @@ pub fn parse(input: &str, now_date: CivilDate, tz: &TzName) -> QuickParseResult 
             continue;
         }
 
-        // 6. Standalone date
-        if matched_date.is_none()
-            && let Some(date) = date_zh::parse_date(text, now_date)
-        {
-            matched_date = Some(date);
-            spans.push(MatchedSpan {
-                start: tok.start,
-                end: tok.end,
-                kind: SpanKind::Date,
-                text: text.to_string(),
-            });
-            continue;
-        }
-
         title_parts.push(text);
     }
 

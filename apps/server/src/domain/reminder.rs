@@ -2,6 +2,33 @@ use protocol::{
     DefaultReminders, ItemKind, Schedule, Settings, Timestamp, Trigger, build_timestamp,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleReminderEffect {
+    /// Item became inactive (`Done` or soft-deleted): cancel pending reminders and expire queued deliveries.
+    Deactivate,
+    /// Item became active (`Open` and not deleted): restore cancelled future reminders (`fire_at > now`).
+    ReactivateFuture,
+    /// Active/inactive status did not change.
+    NoChange,
+}
+
+/// Pure rule deciding reminder side-effects for any `(status, deleted)` lifecycle transition.
+/// An item is active iff `is_open && !is_deleted`.
+pub fn lifecycle_reminder_effect(
+    was_open: bool,
+    was_deleted: bool,
+    is_open: bool,
+    is_deleted: bool,
+) -> LifecycleReminderEffect {
+    let was_active = was_open && !was_deleted;
+    let is_active = is_open && !is_deleted;
+    match (was_active, is_active) {
+        (true, false) => LifecycleReminderEffect::Deactivate,
+        (false, true) => LifecycleReminderEffect::ReactivateFuture,
+        (true, true) | (false, false) => LifecycleReminderEffect::NoChange,
+    }
+}
+
 /// Compute absolute `fire_at` for a reminder trigger given the item's schedule and global settings.
 pub fn compute_fire_at(
     schedule: Option<&Schedule>,
@@ -80,5 +107,38 @@ mod tests {
         };
         let fire2 = compute_fire_at(Some(&tr), &Trigger::Before { minutes: 60 }, &s).unwrap();
         assert_eq!(fire2, "2026-12-20T13:00:00+08:00".parse().unwrap());
+    }
+
+    #[test]
+    fn lifecycle_reminder_effect_covers_complete_reopen_delete_restore() {
+        // Complete or delete an active item -> deactivate
+        assert_eq!(
+            lifecycle_reminder_effect(true, false, false, false),
+            LifecycleReminderEffect::Deactivate
+        );
+        assert_eq!(
+            lifecycle_reminder_effect(true, false, true, true),
+            LifecycleReminderEffect::Deactivate
+        );
+
+        // Reopen (via /reopen or PATCH status=open) or restore an open item -> reactivate future
+        assert_eq!(
+            lifecycle_reminder_effect(false, false, true, false),
+            LifecycleReminderEffect::ReactivateFuture
+        );
+        assert_eq!(
+            lifecycle_reminder_effect(true, true, true, false),
+            LifecycleReminderEffect::ReactivateFuture
+        );
+
+        // Restoring a completed item or reopening a deleted item stays inactive -> no change
+        assert_eq!(
+            lifecycle_reminder_effect(false, true, false, false),
+            LifecycleReminderEffect::NoChange
+        );
+        assert_eq!(
+            lifecycle_reminder_effect(false, true, true, true),
+            LifecycleReminderEffect::NoChange
+        );
     }
 }

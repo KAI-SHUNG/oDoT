@@ -4,11 +4,11 @@ use crate::error::AppError;
 use crate::events::EventHub;
 use crate::store::idempotency::{IdempotencyHit, hash_request_body};
 use crate::store::traits::{
-    IdempotencyRepo, ItemQueryFilter, ItemRepo, NewItemRecord, PreparedBatchOp, PreparedReminder,
-    ReminderMutation, SettingsRepo, UpdateItemRecord,
+    IdempotencyRepo, ItemQueryFilter, ItemRepo, NewItemRecord, PreparedReminder, ReminderMutation,
+    SettingsRepo, UpdateItemRecord,
 };
 use protocol::{
-    BatchOp, BatchRequest, BatchResponse, CivilDate, Item, ItemId, ItemKind, ItemStatus,
+    BatchRequest, BatchResponse, CivilDate, Item, ItemId, ItemKind, ItemStatus,
     ListItemsResponse, MoveTarget, NewItem, NewReminder, PatchItem, QuickCreateResponse,
     QuickParsedSummary, ReminderId, ReminderState, Schedule, SessionId, Settings, SortKey,
     SseEvent, SyncResponse, Timestamp, View, filter_view, sort_items, validate_new_item,
@@ -310,22 +310,12 @@ impl ItemService {
         let now = self.clock.now();
         let settings = self.settings.get_settings(now).await?;
 
-        let mut prepared = Vec::with_capacity(req.ops.len());
-        for op in req.ops {
-            match op {
-                BatchOp::Complete { id } => prepared.push(PreparedBatchOp::Complete { id }),
-                BatchOp::Reopen { id } => prepared.push(PreparedBatchOp::Reopen { id }),
-                BatchOp::Delete { id } => prepared.push(PreparedBatchOp::Delete { id }),
-                BatchOp::Restore { id } => prepared.push(PreparedBatchOp::Restore { id }),
-                BatchOp::Patch { id, patch } => {
-                    let current = self.items.get_item(id).await?;
-                    let update = prepare_update_record(&current, patch, &settings, now)?;
-                    prepared.push(PreparedBatchOp::Update { id, update });
-                }
-            }
-        }
-
-        let (items, rev) = self.items.apply_batch(&prepared, now).await?;
+        let (items, rev) = self
+            .items
+            .apply_batch(&req.ops, now, &|current, patch| {
+                prepare_update_record(current, patch.clone(), &settings, now)
+            })
+            .await?;
         let changed_ids: Vec<ItemId> = items.iter().map(|i| i.id).collect();
         if !changed_ids.is_empty() {
             self.publish_change(rev, changed_ids, Some(session_id), true);
@@ -446,12 +436,18 @@ fn prepare_update_record(
             ReminderMutation::DeleteBeforeTriggers
         } else {
             let mut updates = Vec::new();
+            let reactivating =
+                current.status == ItemStatus::Done && new_status == ItemStatus::Open;
             for r in &current.reminders {
-                if r.state == ReminderState::Pending
+                let should_recalc = r.state == ReminderState::Pending
+                    || (reactivating && r.state == ReminderState::Cancelled);
+                if should_recalc
                     && let Some(fire_at) =
                         compute_fire_at(new_schedule.as_ref(), &r.trigger, settings)
                 {
-                    let state = if fire_at <= now {
+                    let state = if r.state == ReminderState::Cancelled {
+                        ReminderState::Cancelled
+                    } else if fire_at <= now {
                         ReminderState::Missed
                     } else {
                         ReminderState::Pending

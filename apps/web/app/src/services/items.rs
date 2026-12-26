@@ -163,11 +163,13 @@ impl ItemService {
         };
 
         let res = match &action {
-            HistoryAction::Delete { id } => {
-                self.backend.delete_item(*id).await?;
-                self.store.mark_item_deleted(*id, Timestamp::now());
-                Ok(())
-            }
+            HistoryAction::Delete { id } => match self.backend.delete_item(*id).await {
+                Ok(()) => {
+                    self.store.mark_item_deleted(*id, Timestamp::now());
+                    Ok(())
+                }
+                Err(err) => Err(err),
+            },
             HistoryAction::ToggleComplete { id, done } => {
                 self.apply_toggle_complete(*id, *done).await.map(|_| ())
             }
@@ -204,7 +206,7 @@ impl ItemService {
             }
             Err(err) => {
                 if let Some(prev) = previous {
-                    self.store.upsert_item(prev);
+                    self.store.restore_item_local(prev);
                 }
                 Err(err)
             }
@@ -219,5 +221,123 @@ impl ItemService {
         let updated = self.backend.patch_item(id, patch, version).await?;
         self.store.upsert_item(updated);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use leptos::prelude::Owner;
+    use protocol::{ItemKind, ItemStatus, Priority, SortKey};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll, Waker};
+
+    fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+        let mut fut = std::pin::pin!(fut);
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(val) => val,
+            Poll::Pending => panic!("mock future should resolve immediately"),
+        }
+    }
+
+    fn sample_item(id: ItemId) -> Item {
+        let now: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
+        Item {
+            id,
+            kind: ItemKind::Todo,
+            title: "测试待办".into(),
+            notes: String::new(),
+            status: ItemStatus::Open,
+            schedule: None,
+            reminders: vec![],
+            priority: Priority::NONE,
+            tags: vec![],
+            sort_key: SortKey::from("V"),
+            completed_at: None,
+            deleted_at: None,
+            created_at: now,
+            updated_at: now,
+            version: 1,
+            rev: 1,
+        }
+    }
+
+    struct FailOnceDeleteBackend {
+        item: Item,
+        delete_calls: AtomicUsize,
+        fail_on_call: usize,
+    }
+
+    #[async_trait(?Send)]
+    impl ItemBackendPort for FailOnceDeleteBackend {
+        async fn get_item(&self, _id: ItemId) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn create_item(&self, _input: NewItem) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn patch_item(
+            &self,
+            _id: ItemId,
+            _patch: PatchItem,
+            _version: u32,
+        ) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn complete_item(&self, _id: ItemId) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn reopen_item(&self, _id: ItemId) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+        async fn delete_item(&self, _id: ItemId) -> Result<(), UiError> {
+            let n = self.delete_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if n == self.fail_on_call {
+                Err(UiError::Network("temporary network error".into()))
+            } else {
+                Ok(())
+            }
+        }
+        async fn restore_item(&self, _id: ItemId) -> Result<Item, UiError> {
+            Ok(self.item.clone())
+        }
+    }
+
+    #[test]
+    fn redo_delete_failure_preserves_history_and_succeeds_on_retry() {
+        let owner = Owner::new();
+        owner.with(|| {
+            let id = ItemId::new();
+            let item = sample_item(id);
+            let backend = Arc::new(FailOnceDeleteBackend {
+                item: item.clone(),
+                delete_calls: AtomicUsize::new(0),
+                fail_on_call: 2, // 1st delete succeeds, 2nd (first redo) fails, 3rd (retry redo) succeeds
+            });
+            let store = AppStore::new();
+            store.upsert_item(item);
+            let svc = ItemService::new(backend.clone(), store);
+
+            // Initial delete -> undo -> now redo stack holds Delete { id }
+            block_on(svc.delete_item(id)).unwrap();
+            assert!(block_on(svc.undo()).unwrap());
+            assert!(store.history.get_untracked().can_redo());
+
+            // First redo fails -> must keep Delete on redo stack and NOT mark deleted locally
+            assert!(block_on(svc.redo()).is_err());
+            assert!(
+                store.history.get_untracked().can_redo(),
+                "failed redo must roll back action onto redo stack"
+            );
+            assert!(store.items.get_untracked().get(&id).unwrap().deleted_at.is_none());
+
+            // Second redo succeeds -> moves back to undo stack and marks deleted
+            assert!(block_on(svc.redo()).unwrap());
+            assert!(!store.history.get_untracked().can_redo());
+            assert!(store.history.get_untracked().can_undo());
+            assert!(store.items.get_untracked().get(&id).unwrap().deleted_at.is_some());
+        });
     }
 }

@@ -25,6 +25,7 @@ pub fn ScheduleCard(
     draft: ReadSignal<ItemFormDraft>,
     set_draft: WriteSignal<ItemFormDraft>,
     #[prop(into)] today: Signal<CivilDate>,
+    #[prop(optional, into)] week_start: Option<Signal<u8>>,
 ) -> impl IntoView {
     let (time_slot, set_time_slot) = signal(TimeSlot::Start);
     let (drawer, set_drawer) = signal(Option::<ActiveDrawer>::None);
@@ -106,6 +107,7 @@ pub fn ScheduleCard(
                     <InlineCalendar
                         selected=Signal::derive(move || draft.get().selected_date)
                         today=today
+                        week_start=Signal::derive(move || week_start.map_or(1, |s| s.get()))
                         on_select=Callback::new(move |date| set_draft.update(|d| d.select_date(date)))
                     />
                 </div>

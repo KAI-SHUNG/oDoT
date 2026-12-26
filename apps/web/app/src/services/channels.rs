@@ -106,6 +106,37 @@ impl ChannelService {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DisablePushOutcome {
+    Disabled,
+    LocalUnsubscribedServerPending,
+    ServerDeletedLocalPending,
+    Failed,
+}
+
+/// Combine browser unsubscribe and server channel deletion results into an honest status message.
+pub fn evaluate_disable_push(
+    local: Result<(), String>,
+    server: Option<Result<(), String>>,
+) -> (DisablePushOutcome, String) {
+    let server = server.unwrap_or(Ok(()));
+    match (local, server) {
+        (Ok(()), Ok(())) => (DisablePushOutcome::Disabled, "已关闭本机原生通知".to_string()),
+        (Ok(()), Err(srv_err)) => (
+            DisablePushOutcome::LocalUnsubscribedServerPending,
+            format!("本机已退订，但服务端通道待清理（{srv_err}），请在下方列表重试删除"),
+        ),
+        (Err(loc_err), Ok(())) => (
+            DisablePushOutcome::ServerDeletedLocalPending,
+            format!("服务端已停用，但本机仍保留订阅（{loc_err}），请重试关闭"),
+        ),
+        (Err(loc_err), Err(srv_err)) => (
+            DisablePushOutcome::Failed,
+            format!("关闭本机通知失败：本机（{loc_err}）；服务端（{srv_err}）"),
+        ),
+    }
+}
+
 pub fn endpoint_host(endpoint: &str) -> &str {
     let rest = endpoint
         .strip_prefix("https://")
@@ -179,5 +210,27 @@ mod tests {
         );
         assert!(is_ios_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X)", 5));
         assert!(!is_ios_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X)", 0));
+    }
+
+    #[test]
+    fn evaluate_disable_push_reports_partial_and_full_failures() {
+        let (o1, m1) = evaluate_disable_push(Ok(()), Some(Ok(())));
+        assert_eq!(o1, DisablePushOutcome::Disabled);
+        assert!(m1.contains("已关闭"));
+
+        let (o2, m2) = evaluate_disable_push(Ok(()), Some(Err("timeout".into())));
+        assert_eq!(o2, DisablePushOutcome::LocalUnsubscribedServerPending);
+        assert!(m2.contains("本机已退订"));
+        assert!(m2.contains("待清理"));
+
+        let (o3, m3) = evaluate_disable_push(Err("denied".into()), Some(Ok(())));
+        assert_eq!(o3, DisablePushOutcome::ServerDeletedLocalPending);
+        assert!(m3.contains("服务端已停用"));
+        assert!(m3.contains("仍保留订阅"));
+
+        let (o4, m4) = evaluate_disable_push(Err("err1".into()), Some(Err("err2".into())));
+        assert_eq!(o4, DisablePushOutcome::Failed);
+        assert!(m4.contains("err1"));
+        assert!(m4.contains("err2"));
     }
 }

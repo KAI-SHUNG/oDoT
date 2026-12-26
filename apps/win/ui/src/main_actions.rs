@@ -21,14 +21,25 @@ pub fn build_main_actions(
     show_toast: Callback<String>,
 ) -> MainActions {
     let backend = TauriBackend;
-    let on_quick_add = Callback::new(move |sub: QuickAddSubmit| {
-        spawn_local(async move {
-            match bridge::item_quick(sub.raw_text, false).await {
-                Ok(_) => show_toast.run("已添加".into()),
-                Err(e) => show_toast.run(e.to_string()),
-            }
-        });
-    });
+    let on_quick_add = {
+        let backend = backend.clone();
+        Callback::new(move |sub: QuickAddSubmit| {
+            let backend = backend.clone();
+            let input = match sub.into_new_item(None) {
+                Ok(it) => it,
+                Err(msg) => {
+                    show_toast.run(msg.into());
+                    return;
+                }
+            };
+            spawn_local(async move {
+                match backend.create_item(input).await {
+                    Ok(_) => show_toast.run("已添加".into()),
+                    Err(e) => show_toast.run(e.to_string()),
+                }
+            });
+        })
+    };
     let on_toggle_item = {
         let backend = backend.clone();
         Callback::new(move |(id, done): (ItemId, bool)| {

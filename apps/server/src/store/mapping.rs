@@ -183,6 +183,16 @@ pub fn str_level(s: &str) -> NotificationLevel {
     }
 }
 
+pub fn deliv_state_str(s: DeliveryState) -> &'static str {
+    match s {
+        DeliveryState::Queued => "queued",
+        DeliveryState::Sent => "sent",
+        DeliveryState::Acked => "acked",
+        DeliveryState::Failed => "failed",
+        DeliveryState::Expired => "expired",
+    }
+}
+
 pub fn str_deliv_state(s: &str) -> DeliveryState {
     match s {
         "sent" => DeliveryState::Sent,

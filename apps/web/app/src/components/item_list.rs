@@ -1,6 +1,6 @@
 use crate::components::SwipeToDeleteRow;
 use protocol::{CivilDate, Item, ItemId, Timestamp, TzName};
-use ui::ItemRow;
+use ui::{ItemRow, format::ScheduleFormatContext};
 use leptos::prelude::*;
 
 /// Domain-backed list used by the home day sections, All page, and Done page.
@@ -15,6 +15,7 @@ pub fn ItemList(
     on_open_edit: Callback<Item>,
     on_delete_item: Callback<ItemId>,
     #[prop(default = false)] force_done: bool,
+    #[prop(default = ScheduleFormatContext::Standalone)] schedule_ctx: ScheduleFormatContext,
 ) -> impl IntoView {
     if items.is_empty() {
         return view! { <div class="dtd-empty">"无"</div> }.into_any();
@@ -37,6 +38,7 @@ pub fn ItemList(
                                 on_toggle=on_toggle_item
                                 on_select=on_open_edit
                                 force_done=force_done
+                                schedule_ctx=schedule_ctx
                             />
                         </SwipeToDeleteRow>
                     }

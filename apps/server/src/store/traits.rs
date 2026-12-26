@@ -2,10 +2,10 @@ use crate::error::AppError;
 use crate::store::idempotency::IdempotencyHit;
 use async_trait::async_trait;
 use protocol::{
-    AckRequest, ChannelId, ChannelType, CivilDate, Item, ItemId, ItemKind, ItemStatus,
-    LastDelivery, MoveTarget, Notification, NotificationId, NotificationLevel, Priority,
-    ReminderId, ReminderState, Schedule, SessionId, SessionInfo, SessionKind, Settings, Timestamp,
-    Trigger, TzName,
+    AckRequest, BatchOp, ChannelId, ChannelType, CivilDate, DeliveryState, Item, ItemId, ItemKind,
+    ItemStatus, LastDelivery, MoveTarget, Notification, NotificationId, NotificationLevel,
+    PatchItem, Priority, ReminderId, ReminderState, Schedule, SessionId, SessionInfo, SessionKind,
+    Settings, Timestamp, Trigger, TzName,
 };
 
 #[derive(Debug, Clone)]
@@ -63,14 +63,8 @@ pub struct ItemQueryFilter {
     pub date_to: Option<CivilDate>,
 }
 
-#[derive(Debug, Clone)]
-pub enum PreparedBatchOp {
-    Complete { id: ItemId },
-    Reopen { id: ItemId },
-    Delete { id: ItemId },
-    Restore { id: ItemId },
-    Update { id: ItemId, update: UpdateItemRecord },
-}
+pub type BatchPatchPreparer<'a> =
+    &'a (dyn Fn(&Item, &PatchItem) -> Result<UpdateItemRecord, AppError> + Send + Sync);
 
 #[async_trait]
 pub trait ItemRepo: Send + Sync {
@@ -103,8 +97,9 @@ pub trait ItemRepo: Send + Sync {
     ) -> Result<Item, AppError>;
     async fn apply_batch(
         &self,
-        ops: &[PreparedBatchOp],
+        ops: &[BatchOp],
         now: Timestamp,
+        prepare_patch: BatchPatchPreparer<'_>,
     ) -> Result<(Vec<Item>, u64), AppError>;
     async fn sync_changes(
         &self,
@@ -224,6 +219,12 @@ pub trait ChannelRepo: Send + Sync {
     ) -> Result<StoredChannel, AppError>;
     async fn delete_channel(&self, id: ChannelId) -> Result<(), AppError>;
     async fn disable_channel(&self, id: ChannelId, now: Timestamp) -> Result<(), AppError>;
+    async fn disable_channel_if_config_matches(
+        &self,
+        id: ChannelId,
+        expected_encrypted_config: &str,
+        now: Timestamp,
+    ) -> Result<bool, AppError>;
     async fn disable_desktop_channels_for_session(
         &self,
         session_id: SessionId,
@@ -266,6 +267,14 @@ pub struct DueDelivery {
     pub attempts: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryTransition {
+    pub state: DeliveryState,
+    pub attempts: u32,
+    pub next_attempt_at: Option<Timestamp>,
+    pub last_error: Option<String>,
+}
+
 #[async_trait]
 pub trait NotificationRepo: Send + Sync {
     async fn list_due_pending_reminders(
@@ -301,15 +310,15 @@ pub trait NotificationRepo: Send + Sync {
         now: Timestamp,
         limit: u32,
     ) -> Result<Vec<DueDelivery>, AppError>;
-    async fn update_delivery(
+    /// Conditionally update a queued delivery only if it is still `queued` with `expected_attempts`.
+    /// Returns `Ok(true)` if updated, `Ok(false)` if another transition (e.g. `acked` or `expired`) won.
+    async fn compare_and_update_delivery(
         &self,
         delivery_id: &str,
-        state: &str,
-        attempts: u32,
-        next_attempt_at: Option<Timestamp>,
-        last_error: Option<&str>,
+        expected_attempts: u32,
+        transition: &DeliveryTransition,
         now: Timestamp,
-    ) -> Result<(), AppError>;
+    ) -> Result<bool, AppError>;
     async fn list_notifications(&self, limit: u32) -> Result<Vec<Notification>, AppError>;
     async fn ack_notification(
         &self,

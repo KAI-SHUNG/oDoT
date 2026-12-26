@@ -148,6 +148,23 @@ impl ChannelRepo for SqliteStore {
         Ok(())
     }
 
+    async fn disable_channel_if_config_matches(
+        &self,
+        id: ChannelId,
+        expected_encrypted_config: &str,
+        now: Timestamp,
+    ) -> Result<bool, AppError> {
+        let res = sqlx::query(
+            "UPDATE channels SET enabled = 0, updated_at = ? WHERE id = ? AND config = ?",
+        )
+        .bind(now.as_millisecond())
+        .bind(id.to_string())
+        .bind(expected_encrypted_config)
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
     async fn disable_desktop_channels_for_session(
         &self,
         session_id: SessionId,

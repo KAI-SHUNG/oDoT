@@ -28,11 +28,18 @@ pub fn dispatch_island_intent(intent: IslandIntent, flat: &[&Item], ctx: &Island
             if text.trim().is_empty() {
                 return;
             }
-            ctx.set_draft.set(String::new());
+            let draft_sig = ctx.draft;
+            let set_draft = ctx.set_draft;
+            set_draft.set(String::new());
             spawn_local(async move {
-                match bridge::item_quick(text, true).await {
+                match bridge::item_quick(text.clone(), true).await {
                     Ok(_) => on_toast.run("已添加 · 回车继续，Esc 收起".into()),
-                    Err(err) => on_toast.run(err.to_string()),
+                    Err(err) => {
+                        if draft_sig.get_untracked().is_empty() {
+                            set_draft.set(text);
+                        }
+                        on_toast.run(err.to_string());
+                    }
                 }
             });
         }

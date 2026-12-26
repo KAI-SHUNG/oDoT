@@ -1,15 +1,17 @@
+use crate::domain::reminder::{LifecycleReminderEffect, lifecycle_reminder_effect};
 use crate::error::AppError;
 use crate::store::SqliteStore;
 use crate::store::mapping::{
     expand_schedule, kind_str, rem_state_str, row_to_item, row_to_reminder, status_str,
 };
 use crate::store::traits::{
-    ItemQueryFilter, ItemRepo, NewItemRecord, PreparedBatchOp, PreparedReminder, ReminderMutation,
-    UpdateItemRecord,
+    BatchPatchPreparer, ItemQueryFilter, ItemRepo, NewItemRecord, PreparedReminder,
+    ReminderMutation, UpdateItemRecord,
 };
 use async_trait::async_trait;
 use protocol::{
-    Item, ItemId, MoveTarget, Reminder, ReminderId, ReminderState, Timestamp, Trigger, key_between,
+    BatchOp, Item, ItemId, ItemStatus, MoveTarget, Reminder, ReminderId, ReminderState, Timestamp,
+    Trigger, key_between,
 };
 use sqlx::{QueryBuilder, Row, Sqlite, Transaction};
 use std::collections::HashMap;
@@ -93,6 +95,37 @@ async fn expire_queued_deliveries_for_item_tx(
     .bind(item_id)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+async fn apply_lifecycle_reminder_effect_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    item_id: &str,
+    effect: LifecycleReminderEffect,
+    now: Timestamp,
+) -> Result<(), AppError> {
+    match effect {
+        LifecycleReminderEffect::Deactivate => {
+            sqlx::query(
+                "UPDATE reminders SET state = 'cancelled' WHERE item_id = ? AND state = 'pending'",
+            )
+            .bind(item_id)
+            .execute(&mut **tx)
+            .await?;
+            expire_queued_deliveries_for_item_tx(tx, item_id, now).await?;
+        }
+        LifecycleReminderEffect::ReactivateFuture => {
+            sqlx::query(
+                "UPDATE reminders SET state = 'pending' \
+                 WHERE item_id = ? AND state = 'cancelled' AND fire_at > ?",
+            )
+            .bind(item_id)
+            .bind(now.as_millisecond())
+            .execute(&mut **tx)
+            .await?;
+        }
+        LifecycleReminderEffect::NoChange => {}
+    }
     Ok(())
 }
 
@@ -197,14 +230,22 @@ async fn update_item_tx(
         }
     }
 
-    if update.status == protocol::ItemStatus::Done {
-        sqlx::query(
-            "UPDATE reminders SET state = 'cancelled' WHERE item_id = ? AND state = 'pending'",
+    let was_open = current.status == ItemStatus::Open;
+    let was_deleted = current.deleted_at.is_some();
+    let is_open = update.status == ItemStatus::Open;
+    let is_deleted = was_deleted;
+    let effect = lifecycle_reminder_effect(was_open, was_deleted, is_open, is_deleted);
+    apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, update.now).await?;
+    // If reminders were explicitly replaced while the item is inactive (done or deleted),
+    // ensure they do not remain pending.
+    if (!is_open || is_deleted) && matches!(update.reminders, ReminderMutation::Replace(_)) {
+        apply_lifecycle_reminder_effect_tx(
+            tx,
+            &id_str,
+            LifecycleReminderEffect::Deactivate,
+            update.now,
         )
-        .bind(&id_str)
-        .execute(&mut **tx)
         .await?;
-        expire_queued_deliveries_for_item_tx(tx, &id_str, update.now).await?;
     }
 
     get_item_tx(tx, id).await
@@ -233,13 +274,13 @@ async fn soft_delete_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(
-        "UPDATE reminders SET state = 'cancelled' WHERE item_id = ? AND state = 'pending'",
-    )
-    .bind(&id_str)
-    .execute(&mut **tx)
-    .await?;
-    expire_queued_deliveries_for_item_tx(tx, &id_str, now).await?;
+    let effect = lifecycle_reminder_effect(
+        current.status == ItemStatus::Open,
+        current.deleted_at.is_some(),
+        current.status == ItemStatus::Open,
+        true,
+    );
+    apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     Ok(rev)
 }
 
@@ -248,7 +289,7 @@ async fn complete_item_tx(
     id: ItemId,
     now: Timestamp,
 ) -> Result<Item, AppError> {
-    let _ = get_item_tx(tx, id).await?;
+    let current = get_item_tx(tx, id).await?;
     let rev = SqliteStore::next_rev_tx(tx).await?;
     let id_str = id.to_string();
     sqlx::query(
@@ -260,13 +301,13 @@ async fn complete_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(
-        "UPDATE reminders SET state = 'cancelled' WHERE item_id = ? AND state = 'pending'",
-    )
-    .bind(&id_str)
-    .execute(&mut **tx)
-    .await?;
-    expire_queued_deliveries_for_item_tx(tx, &id_str, now).await?;
+    let effect = lifecycle_reminder_effect(
+        current.status == ItemStatus::Open,
+        current.deleted_at.is_some(),
+        false,
+        current.deleted_at.is_some(),
+    );
+    apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     get_item_tx(tx, id).await
 }
 
@@ -275,7 +316,7 @@ async fn reopen_item_tx(
     id: ItemId,
     now: Timestamp,
 ) -> Result<Item, AppError> {
-    let _ = get_item_tx(tx, id).await?;
+    let current = get_item_tx(tx, id).await?;
     let rev = SqliteStore::next_rev_tx(tx).await?;
     let id_str = id.to_string();
     sqlx::query(
@@ -286,13 +327,13 @@ async fn reopen_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(
-        "UPDATE reminders SET state = 'pending' WHERE item_id = ? AND state = 'cancelled' AND fire_at > ?",
-    )
-    .bind(&id_str)
-    .bind(now.as_millisecond())
-    .execute(&mut **tx)
-    .await?;
+    let effect = lifecycle_reminder_effect(
+        current.status == ItemStatus::Open,
+        current.deleted_at.is_some(),
+        true,
+        current.deleted_at.is_some(),
+    );
+    apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     get_item_tx(tx, id).await
 }
 
@@ -312,20 +353,18 @@ async fn restore_item_tx(
     .bind(&id_str)
     .execute(&mut **tx)
     .await?;
-    if current.status == protocol::ItemStatus::Open {
-        sqlx::query(
-            "UPDATE reminders SET state = 'pending' WHERE item_id = ? AND state = 'cancelled' AND fire_at > ?",
-        )
-        .bind(&id_str)
-        .bind(now.as_millisecond())
-        .execute(&mut **tx)
-        .await?;
-    }
+    let effect = lifecycle_reminder_effect(
+        current.status == ItemStatus::Open,
+        current.deleted_at.is_some(),
+        current.status == ItemStatus::Open,
+        false,
+    );
+    apply_lifecycle_reminder_effect_tx(tx, &id_str, effect, now).await?;
     get_item_tx(tx, id).await
 }
 
-async fn hydrate_item_rows(
-    pool: &sqlx::SqlitePool,
+async fn hydrate_item_rows_tx(
+    tx: &mut Transaction<'_, Sqlite>,
     rows: Vec<sqlx::sqlite::SqliteRow>,
 ) -> Result<Vec<Item>, AppError> {
     if rows.is_empty() {
@@ -341,7 +380,7 @@ async fn hydrate_item_rows(
         sep.push_bind(id);
     }
     tag_qb.push(") ORDER BY tag");
-    let tag_rows = tag_qb.build().fetch_all(pool).await?;
+    let tag_rows = tag_qb.build().fetch_all(&mut **tx).await?;
     let mut tags_map: HashMap<String, Vec<String>> = HashMap::new();
     for r in tag_rows {
         tags_map
@@ -359,7 +398,7 @@ async fn hydrate_item_rows(
         sep.push_bind(id);
     }
     rem_qb.push(") ORDER BY created_at ASC");
-    let rem_rows = rem_qb.build().fetch_all(pool).await?;
+    let rem_rows = rem_qb.build().fetch_all(&mut **tx).await?;
     let mut rem_map: HashMap<String, Vec<Reminder>> = HashMap::new();
     for r in &rem_rows {
         let item_id: String = r.get("item_id");
@@ -376,6 +415,19 @@ async fn hydrate_item_rows(
         let rems = rem_map.remove(&id_str).unwrap_or_default();
         out.push(row_to_item(row, tags, rems)?);
     }
+    Ok(out)
+}
+
+async fn hydrate_item_rows(
+    pool: &sqlx::SqlitePool,
+    rows: Vec<sqlx::sqlite::SqliteRow>,
+) -> Result<Vec<Item>, AppError> {
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut tx = pool.begin().await?;
+    let out = hydrate_item_rows_tx(&mut tx, rows).await?;
+    tx.commit().await?;
     Ok(out)
 }
 
@@ -601,29 +653,32 @@ impl ItemRepo for SqliteStore {
 
     async fn apply_batch(
         &self,
-        ops: &[PreparedBatchOp],
+        ops: &[BatchOp],
         now: Timestamp,
+        prepare_patch: BatchPatchPreparer<'_>,
     ) -> Result<(Vec<Item>, u64), AppError> {
         let mut tx = self.pool.begin().await?;
         let mut items = Vec::with_capacity(ops.len());
 
         for op in ops {
             match op {
-                PreparedBatchOp::Complete { id } => {
+                BatchOp::Complete { id } => {
                     items.push(complete_item_tx(&mut tx, *id, now).await?);
                 }
-                PreparedBatchOp::Reopen { id } => {
+                BatchOp::Reopen { id } => {
                     items.push(reopen_item_tx(&mut tx, *id, now).await?);
                 }
-                PreparedBatchOp::Delete { id } => {
+                BatchOp::Delete { id } => {
                     let _ = soft_delete_item_tx(&mut tx, *id, None, now).await?;
                     items.push(get_item_tx(&mut tx, *id).await?);
                 }
-                PreparedBatchOp::Restore { id } => {
+                BatchOp::Restore { id } => {
                     items.push(restore_item_tx(&mut tx, *id, now).await?);
                 }
-                PreparedBatchOp::Update { id, update } => {
-                    items.push(update_item_tx(&mut tx, *id, update, None).await?);
+                BatchOp::Patch { id, patch } => {
+                    let latest = get_item_tx(&mut tx, *id).await?;
+                    let update = prepare_patch(&latest, patch)?;
+                    items.push(update_item_tx(&mut tx, *id, &update, Some(latest.version)).await?);
                 }
             }
         }
@@ -644,27 +699,52 @@ impl ItemRepo for SqliteStore {
         since: u64,
         limit: u32,
     ) -> Result<(Vec<Item>, u64, bool), AppError> {
-        let min_rev = self.min_available_rev().await?;
+        // Read min_available_rev, snapshot upper bound, items, tags, and reminders in a single
+        // consistent SQLite snapshot transaction so concurrent writes cannot advance `next_rev`
+        // past items omitted from this page.
+        let mut tx = self.pool.begin().await?;
+
+        let min_rev_str: String =
+            sqlx::query_scalar("SELECT value FROM kv WHERE key = 'min_available_rev'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let min_rev = min_rev_str
+            .parse::<i64>()
+            .map_err(|e| AppError::Internal(format!("invalid min_available_rev: {e}")))?
+            .max(0) as u64;
         if since > 0 && since < min_rev {
             return Err(AppError::ResyncRequired);
         }
 
+        let snapshot_rev_str: String =
+            sqlx::query_scalar("SELECT value FROM kv WHERE key = 'current_rev'")
+                .fetch_one(&mut *tx)
+                .await?;
+        let snapshot_rev = snapshot_rev_str
+            .parse::<i64>()
+            .map_err(|e| AppError::Internal(format!("invalid current_rev: {e}")))?
+            .max(0) as u64;
+
         let limit = limit.clamp(1, 500) as i64;
-        let rows = sqlx::query("SELECT * FROM items WHERE rev > ? ORDER BY rev ASC LIMIT ?")
-            .bind(since as i64)
-            .bind(limit + 1)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT * FROM items WHERE rev > ? AND rev <= ? ORDER BY rev ASC LIMIT ?",
+        )
+        .bind(since as i64)
+        .bind(snapshot_rev as i64)
+        .bind(limit + 1)
+        .fetch_all(&mut *tx)
+        .await?;
 
         let has_more = rows.len() as i64 > limit;
         let take_rows = rows.into_iter().take(limit as usize).collect();
-        let items = hydrate_item_rows(&self.pool, take_rows).await?;
-        let max_rev = items.iter().map(|i| i.rev).max().unwrap_or(since);
+        let items = hydrate_item_rows_tx(&mut tx, take_rows).await?;
+        tx.commit().await?;
 
+        let max_rev = items.iter().map(|i| i.rev).max().unwrap_or(since);
         let next_rev = if has_more {
             max_rev
         } else {
-            self.current_rev().await?.max(max_rev)
+            snapshot_rev.max(max_rev)
         };
         Ok((items, next_rev, has_more))
     }

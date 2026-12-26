@@ -1,5 +1,17 @@
-use protocol::{CivilDate, Schedule, Timestamp, Trigger, TzName};
 use jiff::tz::TimeZone;
+use protocol::{CivilDate, Schedule, Timestamp, Trigger, TzName};
+
+/// Display context controlling whether redundant relative date prefixes are omitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScheduleFormatContext {
+    /// Standalone / ungrouped lists (All, Done, Trash, search): always show relative date
+    /// prefix for today/tomorrow times (e.g. "今天 09:00", "明天 09:00").
+    #[default]
+    Standalone,
+    /// Already grouped under a specific day header (Today / Tomorrow section, Island):
+    /// omit redundant date prefix when item starts on that grouped day.
+    GroupedDay(CivilDate),
+}
 
 /// Format a `CivilDate` relative to `today` (e.g. `今天`, `明天`, `昨天`, `12月18日`).
 pub fn format_relative_date(date: CivilDate, today: CivilDate) -> String {
@@ -26,12 +38,27 @@ pub fn format_hm(ts: Timestamp, tz: &TzName) -> String {
     format!("{:02}:{:02}", zoned.hour(), zoned.minute())
 }
 
-/// Format an item's `Schedule` for list display.
-pub fn format_schedule(schedule: &Schedule, today: CivilDate, default_tz: &TzName) -> String {
+fn is_near_relative_day(date: CivilDate, today: CivilDate) -> bool {
+    date == today || today.tomorrow().ok() == Some(date) || today.yesterday().ok() == Some(date)
+}
+
+/// Format an item's `Schedule` for list display under an explicit [`ScheduleFormatContext`].
+pub fn format_schedule_in(
+    schedule: &Schedule,
+    today: CivilDate,
+    default_tz: &TzName,
+    ctx: ScheduleFormatContext,
+) -> String {
     match schedule {
         Schedule::Date { date } => format_relative_date(*date, today),
         Schedule::DateRange { start, end } => {
-            if start.year() == end.year() && start.month() == end.month() {
+            if is_near_relative_day(*start, today) || is_near_relative_day(*end, today) {
+                format!(
+                    "{}–{}",
+                    format_relative_date(*start, today),
+                    format_relative_date(*end, today)
+                )
+            } else if start.year() == end.year() && start.month() == end.month() {
                 format!("{}月{}日–{}日", start.month(), start.day(), end.day())
             } else {
                 format!(
@@ -45,7 +72,7 @@ pub fn format_schedule(schedule: &Schedule, today: CivilDate, default_tz: &TzNam
             let zone = tz.as_ref().unwrap_or(default_tz);
             let date = at.to_civil_date(zone);
             let hm = format_hm(*at, zone);
-            if date == today {
+            if matches!(ctx, ScheduleFormatContext::GroupedDay(g) if g == date) {
                 hm
             } else {
                 format!("{} {}", format_relative_date(date, today), hm)
@@ -54,18 +81,33 @@ pub fn format_schedule(schedule: &Schedule, today: CivilDate, default_tz: &TzNam
         Schedule::TimeRange { start, end, tz } => {
             let zone = tz.as_ref().unwrap_or(default_tz);
             let start_date = start.to_civil_date(zone);
+            let end_date = end.to_civil_date(zone);
             let s_hm = format_hm(*start, zone);
             let e_hm = format_hm(*end, zone);
-            if start_date == today {
-                format!("{s_hm}–{e_hm}")
+            let omit_start_date =
+                matches!(ctx, ScheduleFormatContext::GroupedDay(g) if g == start_date);
+            if start_date == end_date {
+                if omit_start_date {
+                    format!("{s_hm}–{e_hm}")
+                } else {
+                    format!("{} {s_hm}–{e_hm}", format_relative_date(start_date, today))
+                }
+            } else if omit_start_date {
+                format!("{s_hm}–{} {e_hm}", format_relative_date(end_date, today))
             } else {
                 format!(
-                    "{} {s_hm}–{e_hm}",
-                    format_relative_date(start_date, today)
+                    "{} {s_hm}–{} {e_hm}",
+                    format_relative_date(start_date, today),
+                    format_relative_date(end_date, today)
                 )
             }
         }
     }
+}
+
+/// Format an item's `Schedule` for standalone / ungrouped list display.
+pub fn format_schedule(schedule: &Schedule, today: CivilDate, default_tz: &TzName) -> String {
+    format_schedule_in(schedule, today, default_tz, ScheduleFormatContext::Standalone)
 }
 
 /// Format a reminder `Trigger` into concise Chinese copy.
@@ -92,15 +134,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_dates_and_ranges() {
+    fn formats_dates_and_ranges_across_contexts() {
         let today = CivilDate::new(2026, 12, 12).unwrap();
+        let tomorrow = CivilDate::new(2026, 12, 13).unwrap();
         let tz = TzName::new("Asia/Shanghai").unwrap();
 
         assert_eq!(format_relative_date(today, today), "今天");
-        assert_eq!(
-            format_relative_date(CivilDate::new(2026, 12, 13).unwrap(), today),
-            "明天"
-        );
+        assert_eq!(format_relative_date(tomorrow, today), "明天");
         assert_eq!(
             format_relative_date(CivilDate::new(2026, 12, 11).unwrap(), today),
             "昨天"
@@ -110,12 +150,85 @@ mod tests {
             "12月18日"
         );
 
+        let dt_today = Schedule::Datetime {
+            at: "2026-12-12T09:00:00+08:00".parse().unwrap(),
+            tz: None,
+        };
+        assert_eq!(format_schedule(&dt_today, today, &tz), "今天 09:00");
+        assert_eq!(
+            format_schedule_in(
+                &dt_today,
+                today,
+                &tz,
+                ScheduleFormatContext::GroupedDay(today)
+            ),
+            "09:00"
+        );
+
+        let dt_tmr = Schedule::Datetime {
+            at: "2026-12-13T09:00:00+08:00".parse().unwrap(),
+            tz: None,
+        };
+        assert_eq!(format_schedule(&dt_tmr, today, &tz), "明天 09:00");
+        assert_eq!(
+            format_schedule_in(
+                &dt_tmr,
+                today,
+                &tz,
+                ScheduleFormatContext::GroupedDay(tomorrow)
+            ),
+            "09:00"
+        );
+
         let range = Schedule::TimeRange {
             start: "2026-12-12T14:00:00+08:00".parse().unwrap(),
             end: "2026-12-12T15:00:00+08:00".parse().unwrap(),
             tz: None,
         };
-        assert_eq!(format_schedule(&range, today, &tz), "14:00–15:00");
+        assert_eq!(format_schedule(&range, today, &tz), "今天 14:00–15:00");
+        assert_eq!(
+            format_schedule_in(
+                &range,
+                today,
+                &tz,
+                ScheduleFormatContext::GroupedDay(today)
+            ),
+            "14:00–15:00"
+        );
+
+        // Cross-day time range explicitly shows the end day
+        let cross_day = Schedule::TimeRange {
+            start: "2026-12-12T22:00:00+08:00".parse().unwrap(),
+            end: "2026-12-13T02:00:00+08:00".parse().unwrap(),
+            tz: None,
+        };
+        assert_eq!(
+            format_schedule(&cross_day, today, &tz),
+            "今天 22:00–明天 02:00"
+        );
+        assert_eq!(
+            format_schedule_in(
+                &cross_day,
+                today,
+                &tz,
+                ScheduleFormatContext::GroupedDay(today)
+            ),
+            "22:00–明天 02:00"
+        );
+
+        // Date range touching today/tomorrow keeps relative label instead of pure digits
+        let dr_today = Schedule::DateRange {
+            start: today,
+            end: CivilDate::new(2026, 12, 15).unwrap(),
+        };
+        assert_eq!(format_schedule(&dr_today, today, &tz), "今天–12月15日");
+
+        let dr_future = Schedule::DateRange {
+            start: CivilDate::new(2026, 12, 20).unwrap(),
+            end: CivilDate::new(2026, 12, 22).unwrap(),
+        };
+        assert_eq!(format_schedule(&dr_future, today, &tz), "12月20日–22日");
+
         assert_eq!(
             format_trigger(&Trigger::Before { minutes: 15 }, today, &tz),
             "提前 15 分钟"

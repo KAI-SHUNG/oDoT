@@ -120,7 +120,7 @@ mod tests {
     use super::*;
     use crate::clock::MockClock;
     use crate::store::traits::{
-        ItemQueryFilter, NewItemRecord, PreparedBatchOp, UpdateItemRecord,
+        ItemQueryFilter, NewItemRecord, UpdateItemRecord,
     };
     use async_trait::async_trait;
     use protocol::{
@@ -163,7 +163,14 @@ mod tests {
         async fn reopen_item(&self, _id: ItemId, _now: Timestamp) -> Result<Item, AppError> { unreachable!() }
         async fn restore_item(&self, _id: ItemId, _now: Timestamp) -> Result<Item, AppError> { unreachable!() }
         async fn move_item(&self, _id: ItemId, _t: MoveTarget, _now: Timestamp) -> Result<Item, AppError> { unreachable!() }
-        async fn apply_batch(&self, _ops: &[PreparedBatchOp], _now: Timestamp) -> Result<(Vec<Item>, u64), AppError> { unreachable!() }
+        async fn apply_batch(
+            &self,
+            _ops: &[protocol::BatchOp],
+            _now: Timestamp,
+            _prepare_patch: crate::store::traits::BatchPatchPreparer<'_>,
+        ) -> Result<(Vec<Item>, u64), AppError> {
+            unreachable!()
+        }
         async fn sync_changes(&self, _s: u64, _l: u32) -> Result<(Vec<Item>, u64, bool), AppError> { unreachable!() }
         async fn update_reminder_fire_times(
             &self,

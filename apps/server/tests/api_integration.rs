@@ -1266,3 +1266,259 @@ async fn legacy_channels_table_migrates_to_support_web_push_without_losing_deliv
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn patch_status_open_restores_future_reminders_and_completed_deleted_restore_stays_inactive() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // Create item with a future reminder at 12:00 (clock starts at 10:00)
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "交周报",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T12:00:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let item: Item = serde_json::from_value(vc).unwrap();
+    assert_eq!(item.reminders[0].state, ReminderState::Pending);
+
+    // Complete -> reminder becomes Cancelled
+    let (sd, vd) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/complete", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sd, StatusCode::OK);
+    let done_item: Item = serde_json::from_value(vd).unwrap();
+    assert_eq!(done_item.reminders[0].state, ReminderState::Cancelled);
+
+    // Reopen via PATCH status = "open" -> future reminder must be restored to Pending
+    let (sp, vp) = json_req(
+        &env.app,
+        Method::PATCH,
+        &format!("/api/v1/items/{}", item.id),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "status": "open" })),
+    )
+    .await;
+    assert_eq!(sp, StatusCode::OK);
+    let patched_open: Item = serde_json::from_value(vp).unwrap();
+    assert_eq!(patched_open.status, ItemStatus::Open);
+    assert_eq!(
+        patched_open.reminders[0].state,
+        ReminderState::Pending,
+        "PATCH status=open must reactivate future cancelled reminders just like /reopen"
+    );
+
+    // Complete -> soft delete -> restore: item is still Done, so reminder must stay Cancelled
+    let (sd2, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/complete", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sd2, StatusCode::OK);
+    let (sdel, _) = json_req(
+        &env.app,
+        Method::DELETE,
+        &format!("/api/v1/items/{}", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sdel, StatusCode::NO_CONTENT);
+    let (sres, vres) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/restore", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sres, StatusCode::OK);
+    let restored: Item = serde_json::from_value(vres).unwrap();
+    assert_eq!(restored.status, ItemStatus::Done);
+    assert_eq!(
+        restored.reminders[0].state,
+        ReminderState::Cancelled,
+        "restoring a completed item must not reactivate its reminders"
+    );
+}
+
+#[tokio::test]
+async fn batch_sequential_patches_preserve_earlier_fields_and_rollback_atomically() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "原标题",
+            "notes": "原备注"
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let item: Item = serde_json::from_value(vc).unwrap();
+
+    // Two sequential PATCHes on the same item + complete + rename must compose cleanly in-tx
+    let (sb, vb) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items/batch",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "ops": [
+                { "op": "patch", "id": item.id, "patch": { "title": "新标题" } },
+                { "op": "patch", "id": item.id, "patch": { "notes": "新备注" } },
+                { "op": "complete", "id": item.id },
+                { "op": "patch", "id": item.id, "patch": { "title": "完成后改名" } }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(sb, StatusCode::OK, "batch response: {vb}");
+
+    let (sg, vg) = json_req(
+        &env.app,
+        Method::GET,
+        &format!("/api/v1/items/{}", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sg, StatusCode::OK);
+    let latest: Item = serde_json::from_value(vg).unwrap();
+    assert_eq!(latest.title, "完成后改名");
+    assert_eq!(latest.notes, "新备注");
+    assert_eq!(latest.status, ItemStatus::Done);
+
+    // Failed second op rolls back first op atomically
+    let (sfail, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items/batch",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "ops": [
+                { "op": "patch", "id": item.id, "patch": { "notes": "不应落库" } },
+                { "op": "patch", "id": item.id, "patch": { "title": "   " } }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(sfail, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (_, vg2) = json_req(
+        &env.app,
+        Method::GET,
+        &format!("/api/v1/items/{}", item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    let after_fail: Item = serde_json::from_value(vg2).unwrap();
+    assert_eq!(after_fail.notes, "新备注");
+}
+
+#[tokio::test]
+async fn conditional_delivery_writeback_cannot_overwrite_acked_state() {
+    use server::store::traits::{DeliveryTransition, NotificationRepo};
+
+    let store = SqliteStore::connect_memory().await.unwrap();
+    store.migrate().await.unwrap();
+
+    let now: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
+    let ch_id = ChannelId::new();
+    let notif_id = NotificationId::new();
+    sqlx::query("INSERT INTO channels VALUES (?, 'desktop', 'PC', 1, '{}', NULL, ?, ?)")
+        .bind(ch_id.to_string())
+        .bind(now.as_millisecond())
+        .bind(now.as_millisecond())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO notifications VALUES (?, NULL, 'rem-1', 'T', 'B', 'active', ?, ?)")
+        .bind(notif_id.to_string())
+        .bind(now.as_millisecond())
+        .bind(now.as_millisecond())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO deliveries VALUES ('deliv-1', ?, ?, 'queued', 1, ?, NULL, ?)")
+        .bind(notif_id.to_string())
+        .bind(ch_id.to_string())
+        .bind(now.as_millisecond())
+        .bind(now.as_millisecond())
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+    // Client ACKs the notification concurrently before a stale retry writeback runs
+    store
+        .ack_notification(
+            notif_id,
+            &AckRequest {
+                channel_id: ch_id,
+                action: AckAction::Shown,
+            },
+            now,
+        )
+        .await
+        .unwrap();
+
+    // Stale conditional writeback must return false and preserve `acked`
+    let applied = store
+        .compare_and_update_delivery(
+            "deliv-1",
+            1,
+            &DeliveryTransition {
+                state: DeliveryState::Queued,
+                attempts: 2,
+                next_attempt_at: Some(now),
+                last_error: None,
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    assert!(!applied, "conditional writeback must not overwrite acked delivery");
+
+    let state: String = sqlx::query_scalar("SELECT state FROM deliveries WHERE id = 'deliv-1'")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "acked");
+}

@@ -103,8 +103,17 @@ impl MemoryStore {
     pub fn apply_sync(&mut self, changes: Vec<Item>, next_rev: u64) -> StoreDelta {
         let mut upserted = Vec::with_capacity(changes.len());
         for item in changes {
-            upserted.push(item.clone());
-            self.items.insert(item.id, item);
+            let should_write = match self.items.get(&item.id) {
+                Some(existing) => {
+                    item.rev > existing.rev
+                        || (item.rev == existing.rev && item.version >= existing.version)
+                }
+                None => true,
+            };
+            if should_write {
+                upserted.push(item.clone());
+                self.items.insert(item.id, item);
+            }
         }
         if next_rev > self.rev {
             self.rev = next_rev;
@@ -115,10 +124,9 @@ impl MemoryStore {
         }
     }
 
+    /// Upsert a single confirmed item response WITHOUT advancing the global sync cursor (`rev`),
+    /// preventing intermediate server changes from other devices from being skipped.
     pub fn upsert_item(&mut self, item: Item) -> StoreDelta {
-        if item.rev > self.rev {
-            self.rev = item.rev;
-        }
         self.items.insert(item.id, item.clone());
         StoreDelta {
             upserted: vec![item],
@@ -221,5 +229,39 @@ mod tests {
         assert_eq!(store.rev(), 0);
         assert_eq!(store.conn(), ConnStatus::LoggedOut);
         assert!(store.all_items().is_empty());
+    }
+
+    #[test]
+    fn upsert_item_does_not_skip_unsynced_revs_and_sync_preserves_newer_item() {
+        let mut store = MemoryStore::default();
+        let mut item_b = make_item("B v1", 100, None);
+        store.apply_sync(vec![item_b.clone()], 100);
+        assert_eq!(store.rev(), 100);
+
+        // Local write produces B at rev 102 while another device created A at rev 101
+        let mut item_b_v2 = item_b.clone();
+        item_b_v2.title = "B v2".into();
+        item_b_v2.version = 2;
+        item_b_v2.rev = 102;
+        store.upsert_item(item_b_v2);
+        assert_eq!(store.rev(), 100, "upsert_item must not advance sync cursor");
+
+        // Incremental sync from 100 returns A@101 and stale B@100
+        let item_a = make_item("A peer", 101, None);
+        item_b.title = "B stale".into();
+        let delta = store.apply_sync(vec![item_a.clone(), item_b], 102);
+        assert_eq!(delta.rev, 102);
+        assert_eq!(store.rev(), 102);
+        assert_eq!(store.get(item_a.id).unwrap().title, "A peer");
+        assert_eq!(store.get(item_b_v2_id(&store, item_a.id)).unwrap().title, "B v2");
+    }
+
+    fn item_b_v2_id(store: &MemoryStore, other: ItemId) -> ItemId {
+        store
+            .all_items()
+            .into_iter()
+            .find(|i| i.id != other)
+            .unwrap()
+            .id
     }
 }

@@ -222,14 +222,20 @@ fn extract_subscription(sub: &JsValue) -> Result<BrowserPushSubscription, String
     })
 }
 
-async fn unsubscribe_js_sub(sub: &JsValue) {
-    if let Ok(unsub_fn) = Reflect::get(sub, &JsValue::from_str("unsubscribe"))
-        && let Ok(func) = unsub_fn.dyn_into::<Function>()
-        && let Ok(promise_val) = func.call0(sub)
-        && let Ok(promise) = promise_val.dyn_into::<Promise>()
-    {
-        let _ = JsFuture::from(promise).await;
-    }
+async fn unsubscribe_js_sub(sub: &JsValue) -> Result<bool, String> {
+    let unsub_fn = Reflect::get(sub, &JsValue::from_str("unsubscribe"))
+        .map_err(|e| format!("unsubscribe 不可用：{}", js_err_msg(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "unsubscribe 不是函数".to_string())?;
+    let promise: Promise = unsub_fn
+        .call0(sub)
+        .map_err(js_err_msg)?
+        .dyn_into()
+        .map_err(|_| "unsubscribe 未返回 Promise".to_string())?;
+    let val = JsFuture::from(promise)
+        .await
+        .map_err(|e| format!("浏览器退订失败：{}", js_err_msg(e)))?;
+    Ok(val.as_bool().unwrap_or(false))
 }
 
 async fn subscribe_with_key(pm: &JsValue, key_bytes: &[u8]) -> Result<JsValue, String> {
@@ -352,14 +358,14 @@ pub async fn request_permission_and_subscribe(
         {
             return Ok(parsed);
         }
-        unsubscribe_js_sub(&existing).await;
+        let _ = unsubscribe_js_sub(&existing).await;
     }
 
     let sub = match subscribe_with_key(&pm, &key_bytes).await {
         Ok(s) => s,
         Err(first_err) => {
             if let Some(stale) = get_existing_subscription(&pm).await.ok().flatten() {
-                unsubscribe_js_sub(&stale).await;
+                let _ = unsubscribe_js_sub(&stale).await;
                 subscribe_with_key(&pm, &key_bytes).await.map_err(|_| first_err)?
             } else {
                 return Err(first_err);
@@ -370,7 +376,7 @@ pub async fn request_permission_and_subscribe(
     extract_subscription(&sub)
 }
 
-/// Unsubscribe the current browser's PushSubscription if present.
+/// Unsubscribe the current browser's PushSubscription if present, propagating errors and `false` results.
 pub async fn unsubscribe_browser_push() -> Result<Option<String>, String> {
     let Some(win) = web_sys::window() else {
         return Ok(None);
@@ -380,7 +386,10 @@ pub async fn unsubscribe_browser_push() -> Result<Option<String>, String> {
         return Ok(None);
     };
     let endpoint = subscription_endpoint(&existing);
-    unsubscribe_js_sub(&existing).await;
+    let ok = unsubscribe_js_sub(&existing).await?;
+    if !ok {
+        return Err("浏览器拒绝取消当前推送订阅".to_string());
+    }
     Ok(endpoint)
 }
 

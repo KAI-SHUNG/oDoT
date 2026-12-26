@@ -1,8 +1,8 @@
 use crate::error::AppError;
 use crate::store::SqliteStore;
-use crate::store::mapping::{level_str, rem_state_str, str_deliv_state, str_level};
+use crate::store::mapping::{deliv_state_str, level_str, rem_state_str, str_deliv_state, str_level};
 use crate::store::traits::{
-    ClaimedNotification, DueDelivery, NotificationRepo, PendingReminderRow,
+    ClaimedNotification, DeliveryTransition, DueDelivery, NotificationRepo, PendingReminderRow,
 };
 use async_trait::async_trait;
 use protocol::{
@@ -12,6 +12,28 @@ use protocol::{
 use sqlx::Row;
 use std::collections::HashMap;
 use uuid::Uuid;
+
+async fn insert_snooze_reminder(
+    pool: &sqlx::SqlitePool,
+    item_id: &str,
+    fire_at: Timestamp,
+    now: Timestamp,
+) -> Result<(), AppError> {
+    let fire_ms = fire_at.as_millisecond();
+    let rid = ReminderId::new();
+    sqlx::query(
+        "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \
+         VALUES (?, ?, 'at', ?, ?, 'pending', 1, ?)",
+    )
+    .bind(rid.to_string())
+    .bind(item_id)
+    .bind(fire_ms)
+    .bind(fire_ms)
+    .bind(now.as_millisecond())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 #[async_trait]
 impl NotificationRepo for SqliteStore {
@@ -262,28 +284,28 @@ impl NotificationRepo for SqliteStore {
         Ok(out)
     }
 
-    async fn update_delivery(
+    async fn compare_and_update_delivery(
         &self,
         delivery_id: &str,
-        state: &str,
-        attempts: u32,
-        next_attempt_at: Option<Timestamp>,
-        last_error: Option<&str>,
+        expected_attempts: u32,
+        transition: &DeliveryTransition,
         now: Timestamp,
-    ) -> Result<(), AppError> {
-        sqlx::query(
-            "UPDATE deliveries SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ? \
-             WHERE id = ?",
+    ) -> Result<bool, AppError> {
+        let res = sqlx::query(
+            "UPDATE deliveries \
+             SET state = ?, attempts = ?, next_attempt_at = ?, last_error = ?, updated_at = ? \
+             WHERE id = ? AND state = 'queued' AND attempts = ?",
         )
-        .bind(state)
-        .bind(attempts as i64)
-        .bind(next_attempt_at.map(|t| t.as_millisecond()))
-        .bind(last_error)
+        .bind(deliv_state_str(transition.state))
+        .bind(transition.attempts as i64)
+        .bind(transition.next_attempt_at.map(|t| t.as_millisecond()))
+        .bind(transition.last_error.as_deref())
         .bind(now.as_millisecond())
         .bind(delivery_id)
+        .bind(expected_attempts as i64)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(res.rows_affected() > 0)
     }
 
     async fn list_notifications(&self, limit: u32) -> Result<Vec<Notification>, AppError> {
@@ -400,21 +422,7 @@ impl NotificationRepo for SqliteStore {
         let Some(item_id_str) = item_id_str else {
             return Err(AppError::NotFound("通知或其关联条目不存在".into()));
         };
-
-        let fire_ms = fire_at.as_millisecond();
-        let rid = ReminderId::new();
-        sqlx::query(
-            "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \
-             VALUES (?, ?, 'at', ?, ?, 'pending', 1, ?)",
-        )
-        .bind(rid.to_string())
-        .bind(&item_id_str)
-        .bind(fire_ms)
-        .bind(fire_ms)
-        .bind(now.as_millisecond())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        insert_snooze_reminder(&self.pool, &item_id_str, fire_at, now).await
     }
 
     async fn schedule_followup_reminder(
@@ -423,19 +431,6 @@ impl NotificationRepo for SqliteStore {
         fire_at: Timestamp,
         now: Timestamp,
     ) -> Result<(), AppError> {
-        let fire_ms = fire_at.as_millisecond();
-        let rid = ReminderId::new();
-        sqlx::query(
-            "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \
-             VALUES (?, ?, 'at', ?, ?, 'pending', 1, ?)",
-        )
-        .bind(rid.to_string())
-        .bind(item_id.to_string())
-        .bind(fire_ms)
-        .bind(fire_ms)
-        .bind(now.as_millisecond())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        insert_snooze_reminder(&self.pool, &item_id.to_string(), fire_at, now).await
     }
 }

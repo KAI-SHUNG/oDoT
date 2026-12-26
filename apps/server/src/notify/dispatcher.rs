@@ -8,12 +8,137 @@ use crate::notify::{
 };
 use crate::security::{SecretBox, VapidKeyPair};
 use crate::service::channels::decrypt_stored_channel;
-use crate::store::traits::{ChannelRepo, ItemRepo, NotificationRepo, SettingsRepo};
+use crate::store::traits::{
+    ChannelRepo, DeliveryTransition, ItemRepo, NotificationRepo, SettingsRepo,
+};
 use protocol::{
-    Channel, ChannelType, ItemStatus, NotificationId, NotificationLevel, Timestamp,
+    Channel, ChannelType, DeliveryState, ItemStatus, NotificationId, NotificationLevel, Timestamp,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryDecision {
+    pub transition: DeliveryTransition,
+    pub disable_channel: bool,
+}
+
+pub fn is_desktop_offline_expired(
+    fire_at: Timestamp,
+    now: Timestamp,
+    offline_ttl_hours: i64,
+) -> bool {
+    let offline_ttl_ms = offline_ttl_hours * 3_600_000;
+    now.as_millisecond() - fire_at.as_millisecond() > offline_ttl_ms
+}
+
+/// Pure transition table mapping a notifier send outcome to the next persisted delivery state
+/// and optional channel side-effect.
+pub fn decide_delivery_transition(
+    result: Result<SendOutcome, NotifyError>,
+    attempts: u32,
+    fire_at: Timestamp,
+    now: Timestamp,
+    config: &NotifyConfig,
+) -> DeliveryDecision {
+    match result {
+        Ok(SendOutcome::Sent) => DeliveryDecision {
+            transition: DeliveryTransition {
+                state: DeliveryState::Sent,
+                attempts: attempts + 1,
+                next_attempt_at: None,
+                last_error: None,
+            },
+            disable_channel: false,
+        },
+        Ok(SendOutcome::PushedPendingAck) => {
+            // Every desktop push (including the final attempt) receives a full ACK timeout window;
+            // timeout exhaustion is detected on the subsequent tick once attempts >= retry_max_attempts.
+            let ack_timeout_ms = (config.desktop_ack_timeout_secs as i64) * 1000;
+            let next = Timestamp::from_millisecond(now.as_millisecond() + ack_timeout_ms).ok();
+            DeliveryDecision {
+                transition: DeliveryTransition {
+                    state: DeliveryState::Queued,
+                    attempts: attempts + 1,
+                    next_attempt_at: next,
+                    last_error: None,
+                },
+                disable_channel: false,
+            }
+        }
+        Ok(SendOutcome::DeferredOffline) => {
+            if is_desktop_offline_expired(fire_at, now, config.desktop_offline_ttl_hours) {
+                DeliveryDecision {
+                    transition: DeliveryTransition {
+                        state: DeliveryState::Expired,
+                        attempts,
+                        next_attempt_at: None,
+                        last_error: None,
+                    },
+                    disable_channel: false,
+                }
+            } else {
+                let next = Timestamp::from_millisecond(now.as_millisecond() + 60_000).ok();
+                DeliveryDecision {
+                    transition: DeliveryTransition {
+                        state: DeliveryState::Queued,
+                        attempts,
+                        next_attempt_at: next,
+                        last_error: None,
+                    },
+                    disable_channel: false,
+                }
+            }
+        }
+        Err(NotifyError::SubscriptionExpired(msg)) => DeliveryDecision {
+            transition: DeliveryTransition {
+                state: DeliveryState::Failed,
+                attempts: attempts + 1,
+                next_attempt_at: None,
+                last_error: Some(msg),
+            },
+            disable_channel: true,
+        },
+        Err(NotifyError::Permanent(msg)) => DeliveryDecision {
+            transition: DeliveryTransition {
+                state: DeliveryState::Failed,
+                attempts: attempts + 1,
+                next_attempt_at: None,
+                last_error: Some(msg),
+            },
+            disable_channel: false,
+        },
+        Err(NotifyError::Transient(msg)) => {
+            let next_attempts = attempts + 1;
+            if next_attempts >= config.retry_max_attempts {
+                DeliveryDecision {
+                    transition: DeliveryTransition {
+                        state: DeliveryState::Failed,
+                        attempts: next_attempts,
+                        next_attempt_at: None,
+                        last_error: Some(msg),
+                    },
+                    disable_channel: false,
+                }
+            } else {
+                let backoff_secs = config.retry_base_secs * 3u64.saturating_pow(attempts);
+                let next = Timestamp::from_millisecond(
+                    now.as_millisecond() + (backoff_secs as i64) * 1000,
+                )
+                .ok();
+                DeliveryDecision {
+                    transition: DeliveryTransition {
+                        state: DeliveryState::Queued,
+                        attempts: next_attempts,
+                        next_attempt_at: next,
+                        last_error: Some(msg),
+                    },
+                    disable_channel: false,
+                }
+            }
+        }
+    }
+}
 
 pub struct Dispatcher {
     notifications: Arc<dyn NotificationRepo>,
@@ -93,6 +218,41 @@ impl Dispatcher {
         Ok(start.elapsed().as_millis() as u64)
     }
 
+    async fn commit_transition(
+        &self,
+        delivery_id: &str,
+        expected_attempts: u32,
+        transition: &DeliveryTransition,
+        now: Timestamp,
+    ) -> bool {
+        match self
+            .notifications
+            .compare_and_update_delivery(delivery_id, expected_attempts, transition, now)
+            .await
+        {
+            Ok(updated) => {
+                if !updated {
+                    tracing::debug!(
+                        delivery_id,
+                        expected_attempts,
+                        target_state = ?transition.state,
+                        "skipped delivery writeback because delivery state changed concurrently"
+                    );
+                }
+                updated
+            }
+            Err(err) => {
+                tracing::error!(
+                    delivery_id,
+                    error = %err,
+                    target_state = ?transition.state,
+                    "failed to persist delivery state transition"
+                );
+                false
+            }
+        }
+    }
+
     /// Process all currently due deliveries once.
     pub async fn process_due_once(&self) {
         let now = self.clock.now();
@@ -108,14 +268,14 @@ impl Dispatcher {
         }
         let settings = match self.settings.get_settings(now).await {
             Ok(s) => s,
-            Err(_) => return,
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to load settings before dispatch");
+                return;
+            }
         };
 
-        let offline_ttl_ms = self.config.desktop_offline_ttl_hours * 3_600_000;
-
         for d in due {
-            // Re-verify associated item is still open and not soft-deleted before dispatching
-            // to any channel (protects offline catch-up, quiet-hours delay, and retry queues).
+            // 1. Re-verify associated item is still open and not soft-deleted.
             if let Some(item_id) = d.item_id {
                 let still_active = match self.items.get_item(item_id).await {
                     Ok(item) => item.status == ItemStatus::Open && item.deleted_at.is_none(),
@@ -126,70 +286,118 @@ impl Dispatcher {
                     }
                 };
                 if !still_active {
-                    let _ = self
-                        .notifications
-                        .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
-                        .await;
+                    self.commit_transition(
+                        &d.delivery_id,
+                        d.attempts,
+                        &DeliveryTransition {
+                            state: DeliveryState::Expired,
+                            attempts: d.attempts,
+                            next_attempt_at: None,
+                            last_error: None,
+                        },
+                        now,
+                    )
+                    .await;
                     continue;
                 }
             }
 
-            let channel = match self.channels.get_channel(d.channel_id).await {
-                Ok(stored) if stored.enabled => {
-                    match decrypt_stored_channel(stored, &self.secret_box) {
-                        Ok(c) => c,
-                        Err(e) => {
-                            let _ = self
-                                .notifications
-                                .update_delivery(
-                                    &d.delivery_id,
-                                    "failed",
-                                    d.attempts + 1,
-                                    None,
-                                    Some(&e.to_string()),
-                                    now,
-                                )
-                                .await;
-                            continue;
-                        }
-                    }
+            // 2. Load channel, distinguishing transient storage errors from missing/disabled channels.
+            let stored = match self.channels.get_channel(d.channel_id).await {
+                Ok(s) if s.enabled => s,
+                Ok(_) | Err(AppError::NotFound(_)) => {
+                    self.commit_transition(
+                        &d.delivery_id,
+                        d.attempts,
+                        &DeliveryTransition {
+                            state: DeliveryState::Expired,
+                            attempts: d.attempts,
+                            next_attempt_at: None,
+                            last_error: None,
+                        },
+                        now,
+                    )
+                    .await;
+                    continue;
                 }
-                _ => {
-                    let _ = self
-                        .notifications
-                        .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
-                        .await;
+                Err(e) => {
+                    tracing::warn!(error = %e, channel_id = %d.channel_id, "transient error loading channel");
+                    continue;
+                }
+            };
+            let encrypted_config_snapshot = stored.encrypted_config_json.clone();
+
+            let channel = match decrypt_stored_channel(stored, &self.secret_box) {
+                Ok(c) => c,
+                Err(e) => {
+                    self.commit_transition(
+                        &d.delivery_id,
+                        d.attempts,
+                        &DeliveryTransition {
+                            state: DeliveryState::Failed,
+                            attempts: d.attempts + 1,
+                            next_attempt_at: None,
+                            last_error: Some(e.to_string()),
+                        },
+                        now,
+                    )
+                    .await;
                     continue;
                 }
             };
 
             let Some(notifier) = self.notifiers.get(&channel.kind) else {
-                let _ = self
-                    .notifications
-                    .update_delivery(
-                        &d.delivery_id,
-                        "failed",
-                        d.attempts + 1,
-                        None,
-                        Some("unsupported channel"),
-                        now,
-                    )
-                    .await;
+                self.commit_transition(
+                    &d.delivery_id,
+                    d.attempts,
+                    &DeliveryTransition {
+                        state: DeliveryState::Failed,
+                        attempts: d.attempts + 1,
+                        next_attempt_at: None,
+                        last_error: Some("unsupported channel".into()),
+                    },
+                    now,
+                )
+                .await;
                 continue;
             };
 
-            // Expire desktop deliveries that already exceeded the offline TTL even if the
-            // desktop client has just come back online.
-            if channel.kind == ChannelType::Desktop
-                && now.as_millisecond() - d.fire_at.as_millisecond() > offline_ttl_ms
-            {
-                let _ = self
-                    .notifications
-                    .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
+            // 3. Desktop pre-dispatch checks: offline TTL and final ACK-window timeout exhaustion.
+            if channel.kind == ChannelType::Desktop {
+                if is_desktop_offline_expired(d.fire_at, now, self.config.desktop_offline_ttl_hours)
+                {
+                    self.commit_transition(
+                        &d.delivery_id,
+                        d.attempts,
+                        &DeliveryTransition {
+                            state: DeliveryState::Expired,
+                            attempts: d.attempts,
+                            next_attempt_at: None,
+                            last_error: None,
+                        },
+                        now,
+                    )
                     .await;
-                continue;
+                    continue;
+                }
+                if d.attempts >= self.config.retry_max_attempts {
+                    self.commit_transition(
+                        &d.delivery_id,
+                        d.attempts,
+                        &DeliveryTransition {
+                            state: DeliveryState::Failed,
+                            attempts: d.attempts,
+                            next_attempt_at: None,
+                            last_error: Some("desktop ack timeout".into()),
+                        },
+                        now,
+                    )
+                    .await;
+                    continue;
+                }
             }
 
+            // 4. Send and conditionally write back the resulting state transition.
             let ctx = DeliveryContext {
                 notification_id: d.notification_id,
                 item_id: d.item_id,
@@ -201,121 +409,99 @@ impl Dispatcher {
                 web_base_url: settings.web_base_url.clone(),
             };
 
-            match notifier.send(&ctx).await {
-                Ok(SendOutcome::Sent) => {
-                    let _ = self
-                        .notifications
-                        .update_delivery(&d.delivery_id, "sent", d.attempts + 1, None, None, now)
-                        .await;
-                }
-                Ok(SendOutcome::PushedPendingAck) => {
-                    let next_attempts = d.attempts + 1;
-                    if next_attempts >= self.config.retry_max_attempts {
-                        let _ = self
-                            .notifications
-                            .update_delivery(
-                                &d.delivery_id,
-                                "failed",
-                                next_attempts,
-                                None,
-                                Some("desktop ack timeout"),
-                                now,
-                            )
-                            .await;
-                    } else {
-                        let ack_timeout_ms =
-                            (self.config.desktop_ack_timeout_secs as i64) * 1000;
-                        let next =
-                            Timestamp::from_millisecond(now.as_millisecond() + ack_timeout_ms).ok();
-                        let _ = self
-                            .notifications
-                            .update_delivery(
-                                &d.delivery_id,
-                                "queued",
-                                next_attempts,
-                                next,
-                                None,
-                                now,
-                            )
-                            .await;
-                    }
-                }
-                Ok(SendOutcome::DeferredOffline) => {
-                    if now.as_millisecond() - d.fire_at.as_millisecond() > offline_ttl_ms {
-                        let _ = self
-                            .notifications
-                            .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
-                            .await;
-                    } else {
-                        let next = Timestamp::from_millisecond(now.as_millisecond() + 60_000).ok();
-                        let _ = self
-                            .notifications
-                            .update_delivery(&d.delivery_id, "queued", d.attempts, next, None, now)
-                            .await;
-                    }
-                }
-                Err(NotifyError::SubscriptionExpired(msg)) => {
-                    let _ = self
-                        .notifications
-                        .update_delivery(
-                            &d.delivery_id,
-                            "failed",
-                            d.attempts + 1,
-                            None,
-                            Some(&msg),
-                            now,
-                        )
-                        .await;
-                    let _ = self.channels.disable_channel(d.channel_id, now).await;
-                }
-                Err(NotifyError::Permanent(msg)) => {
-                    let _ = self
-                        .notifications
-                        .update_delivery(
-                            &d.delivery_id,
-                            "failed",
-                            d.attempts + 1,
-                            None,
-                            Some(&msg),
-                            now,
-                        )
-                        .await;
-                }
-                Err(NotifyError::Transient(msg)) => {
-                    let next_attempts = d.attempts + 1;
-                    if next_attempts >= self.config.retry_max_attempts {
-                        let _ = self
-                            .notifications
-                            .update_delivery(
-                                &d.delivery_id,
-                                "failed",
-                                next_attempts,
-                                None,
-                                Some(&msg),
-                                now,
-                            )
-                            .await;
-                    } else {
-                        let backoff_secs =
-                            self.config.retry_base_secs * 3u64.saturating_pow(d.attempts);
-                        let next = Timestamp::from_millisecond(
-                            now.as_millisecond() + (backoff_secs as i64) * 1000,
-                        )
-                        .ok();
-                        let _ = self
-                            .notifications
-                            .update_delivery(
-                                &d.delivery_id,
-                                "queued",
-                                next_attempts,
-                                next,
-                                Some(&msg),
-                                now,
-                            )
-                            .await;
-                    }
+            let send_res = notifier.send(&ctx).await;
+            let decision =
+                decide_delivery_transition(send_res, d.attempts, d.fire_at, now, &self.config);
+            let committed = self
+                .commit_transition(&d.delivery_id, d.attempts, &decision.transition, now)
+                .await;
+            if committed && decision.disable_channel {
+                // Only disable if the channel still holds the same encrypted subscription config
+                // so an old 410 cannot disable a freshly renewed subscription.
+                if let Err(err) = self
+                    .channels
+                    .disable_channel_if_config_matches(
+                        d.channel_id,
+                        &encrypted_config_snapshot,
+                        now,
+                    )
+                    .await
+                {
+                    tracing::warn!(error = %err, channel_id = %d.channel_id, "failed to disable expired channel");
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decision_table_handles_all_outcomes_and_preserves_final_desktop_ack_window() {
+        let cfg = NotifyConfig::default();
+        let fire: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
+        let now: Timestamp = "2026-12-12T10:01:00+08:00".parse().unwrap();
+
+        // 1. Sent
+        let d = decide_delivery_transition(Ok(SendOutcome::Sent), 0, fire, now, &cfg);
+        assert_eq!(d.transition.state, DeliveryState::Sent);
+        assert_eq!(d.transition.attempts, 1);
+        assert!(!d.disable_channel);
+
+        // 2. Final desktop push still waits for ACK window instead of failing immediately
+        let d_last_ack = decide_delivery_transition(
+            Ok(SendOutcome::PushedPendingAck),
+            cfg.retry_max_attempts - 1,
+            fire,
+            now,
+            &cfg,
+        );
+        assert_eq!(d_last_ack.transition.state, DeliveryState::Queued);
+        assert_eq!(d_last_ack.transition.attempts, cfg.retry_max_attempts);
+        assert!(d_last_ack.transition.next_attempt_at.is_some());
+
+        // 3. DeferredOffline does not consume attempts while within TTL, expires past TTL
+        let d_off = decide_delivery_transition(Ok(SendOutcome::DeferredOffline), 0, fire, now, &cfg);
+        assert_eq!(d_off.transition.state, DeliveryState::Queued);
+        assert_eq!(d_off.transition.attempts, 0);
+
+        let late: Timestamp = "2026-12-12T23:00:00+08:00".parse().unwrap();
+        let d_exp =
+            decide_delivery_transition(Ok(SendOutcome::DeferredOffline), 0, fire, late, &cfg);
+        assert_eq!(d_exp.transition.state, DeliveryState::Expired);
+
+        // 4. SubscriptionExpired marks failed and requests channel disable
+        let d_410 = decide_delivery_transition(
+            Err(NotifyError::SubscriptionExpired("410 Gone".into())),
+            0,
+            fire,
+            now,
+            &cfg,
+        );
+        assert_eq!(d_410.transition.state, DeliveryState::Failed);
+        assert!(d_410.disable_channel);
+
+        // 5. Transient backs off until retry_max_attempts then fails
+        let d_tr = decide_delivery_transition(
+            Err(NotifyError::Transient("503".into())),
+            0,
+            fire,
+            now,
+            &cfg,
+        );
+        assert_eq!(d_tr.transition.state, DeliveryState::Queued);
+        assert_eq!(d_tr.transition.attempts, 1);
+
+        let d_tr_max = decide_delivery_transition(
+            Err(NotifyError::Transient("503".into())),
+            cfg.retry_max_attempts - 1,
+            fire,
+            now,
+            &cfg,
+        );
+        assert_eq!(d_tr_max.transition.state, DeliveryState::Failed);
+        assert_eq!(d_tr_max.transition.attempts, cfg.retry_max_attempts);
     }
 }

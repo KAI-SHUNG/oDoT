@@ -3,7 +3,7 @@ use crate::push::{
     PushSupport, detect_device_name, inspect_push_support, request_permission_and_subscribe,
     unsubscribe_browser_push,
 };
-use crate::services::WebServices;
+use crate::services::{WebServices, channels::evaluate_disable_push};
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
 use leptos::prelude::*;
 use protocol::{Channel, ChannelConfig, ChannelId};
@@ -116,15 +116,21 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
         if push_busy.get_untracked() {
             return;
         }
+        if loading_channels.get_untracked() {
+            set_status_msg.set(Some("正在同步通道列表，请稍后再试".to_string()));
+            return;
+        }
         let svc = channel_svc.get_value();
         let matched_id = matched_web_push.get_untracked().map(|c| c.id);
         set_push_busy.set(true);
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = unsubscribe_browser_push().await;
-            if let Some(cid) = matched_id {
-                let _ = svc.delete_channel(cid).await;
-            }
-            set_status_msg.set(Some("已关闭本机原生通知".to_string()));
+            let local_res = unsubscribe_browser_push().await.map(|_| ());
+            let server_res = match matched_id {
+                Some(cid) => Some(svc.delete_channel(cid).await.map_err(|e| e.to_string())),
+                None => None,
+            };
+            let (_, msg) = evaluate_disable_push(local_res, server_res);
+            set_status_msg.set(Some(msg));
             reload_channels();
             refresh_push();
             set_push_busy.set(false);
