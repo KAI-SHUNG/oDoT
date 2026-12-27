@@ -102,12 +102,12 @@ foreach ($sub in @("service", "scheduler", "notify")) {
 # 6. apps/desktop layer boundary checks
 $desktopIpcTypesToml = Join-Path $RootDir "apps\desktop\ipc-types\Cargo.toml"
 if (Test-Path $desktopIpcTypesToml) {
-    Test-Forbidden "desktop-ipc-types-pure" "crates/client([`"']|$)|^\s*client\s*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" @($desktopIpcTypesToml)
+    Test-Forbidden "desktop-ipc-types-pure" "crates/client([`"']|$)|^\s*client\s*=|\b(tauri|windows|windows-sys|gtk|notify-rust|notify_rust|libc|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" @($desktopIpcTypesToml)
 }
 
 $desktopUiToml = Join-Path $RootDir "apps\desktop\ui\Cargo.toml"
 if (Test-Path $desktopUiToml) {
-    Test-Forbidden "desktop-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($desktopUiToml)
+    Test-Forbidden "desktop-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri|gtk|notify-rust|notify_rust)\b" @($desktopUiToml)
 }
 
 $desktopPureFiles = @(
@@ -116,7 +116,7 @@ $desktopPureFiles = @(
     (Join-Path $RootDir "crates\client-core\src\history.rs"),
     (Join-Path $RootDir "apps\desktop\ui\src\keymap.rs")
 )
-Test-Forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" $desktopPureFiles
+Test-Forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|gtk::|notify_rust::|libc::|reqwest::|rusqlite::|keyring::" $desktopPureFiles
 
 $desktopViewsDir = Join-Path $RootDir "apps\desktop\ui\src\views"
 if (Test-Path $desktopViewsDir) {
@@ -134,7 +134,7 @@ if (Test-Path $desktopViewsDir) {
 $desktopCoreDir = Join-Path $RootDir "apps\desktop\src-tauri\src\core"
 if (Test-Path $desktopCoreDir) {
     $coreFiles = Get-ChildItem $desktopCoreDir -Recurse -Filter "*.rs" | ForEach-Object FullName
-    Test-Forbidden "desktop-core-boundary" "tauri::|tauri_plugin_" $coreFiles
+    Test-Forbidden "desktop-core-boundary" "tauri::|tauri_plugin_|windows_sys::|gtk::|notify_rust::" $coreFiles
 }
 
 $desktopCommandsDir = Join-Path $RootDir "apps\desktop\src-tauri\src\commands"

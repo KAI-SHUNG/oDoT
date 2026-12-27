@@ -110,7 +110,7 @@ pub fn open_web(state: State<'_, AppState>, args: Option<OpenWebArgs>) -> Result
     } else {
         format!("{base}/{trimmed}")
     };
-    crate::island::win32::open_external_url(&full);
+    crate::platform::open_external_url(&full);
     Ok(())
 }
 

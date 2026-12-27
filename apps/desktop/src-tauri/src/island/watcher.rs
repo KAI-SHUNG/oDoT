@@ -1,17 +1,26 @@
+#[cfg(windows)]
 use crate::island::state_machine::{IslandInput, IslandState};
+#[cfg(windows)]
 use crate::island::{ISLAND_WINDOW_LABEL, collapsed_pill_hit_rect, win32};
+#[cfg(windows)]
 use crate::state::AppState;
+#[cfg(windows)]
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
+#[cfg(windows)]
+use tauri::Manager;
 use tokio::sync::watch;
 
+#[cfg(windows)]
 const HIT_POLL_INTERVAL: Duration = Duration::from_millis(32);
+#[cfg(windows)]
 const FULLSCREEN_POLL_STRIDE: u32 = 16; // ~512ms
 
-/// Lightweight background watcher driving two Dynamic Island behaviors:
-/// 1. Transparent side-strip click-through while collapsed (`BackdropKind::None`), keeping the
-///    fixed-width host zero-jitter while passing mouse clicks outside the 268x30 pill straight through.
+/// Lightweight background watcher driving two Dynamic Island behaviors on Windows:
+/// 1. Transparent side-strip click-through while collapsed, keeping the fixed-width host
+///    zero-jitter while passing mouse clicks outside the 268x30 pill straight through.
 /// 2. Fullscreen game/video auto-hide detection (~500ms stride).
+#[cfg(windows)]
 pub async fn run_fullscreen_watcher<R: Runtime>(
     app: AppHandle<R>,
     mut shutdown: watch::Receiver<bool>,
@@ -36,16 +45,16 @@ pub async fn run_fullscreen_watcher<R: Runtime>(
 
             let want_click_through =
                 if cur_state == IslandState::Collapsed && !state.island().is_dragging() {
-                let cursor = win32::cursor_pos();
-                let pill = collapsed_pill_hit_rect(&app, &cfg);
-                let over_pill = matches!(
-                    (cursor, pill),
-                    (Some((cx, cy)), Some(rect)) if rect.contains_point(cx, cy)
-                );
-                !over_pill
-            } else {
-                false
-            };
+                    let cursor = win32::cursor_pos();
+                    let pill = collapsed_pill_hit_rect(&app, &cfg);
+                    let over_pill = matches!(
+                        (cursor, pill),
+                        (Some((cx, cy)), Some(rect)) if rect.contains_point(cx, cy)
+                    );
+                    !over_pill
+                } else {
+                    false
+                };
 
             if want_click_through != last_click_through {
                 last_click_through = want_click_through;
@@ -70,5 +79,16 @@ pub async fn run_fullscreen_watcher<R: Runtime>(
             _ = tokio::time::sleep(HIT_POLL_INTERVAL) => {}
             _ = shutdown.changed() => break,
         }
+    }
+}
+
+/// Non-Windows targets do not poll Win32 HWNDs; wait cleanly for shutdown.
+#[cfg(not(windows))]
+pub async fn run_fullscreen_watcher<R: Runtime>(
+    _app: AppHandle<R>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    if !*shutdown.borrow() {
+        let _ = shutdown.changed().await;
     }
 }

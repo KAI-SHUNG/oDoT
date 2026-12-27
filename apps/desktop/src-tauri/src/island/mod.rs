@@ -220,6 +220,12 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                     win32::set_window_click_through(hwnd, false);
                     win32::set_window_no_activate(hwnd, false);
                 }
+                #[cfg(target_os = "linux")]
+                if crate::platform::detect_display_backend()
+                    == crate::platform::DisplayBackend::LinuxWaylandLayerShell
+                {
+                    crate::platform::linux_layer_shell::set_island_keyboard_interactive(&win, true);
+                }
                 if !win.is_visible().unwrap_or(true) {
                     let _ = win.show();
                 }
@@ -246,6 +252,12 @@ fn apply_effects_on_ui_thread<R: Runtime>(
                 let _ = app.emit_to(ISLAND_WINDOW_LABEL, "island://collapse", ());
                 if let Some(hwnd) = own_hwnd {
                     win32::set_window_no_activate(hwnd, true);
+                }
+                #[cfg(target_os = "linux")]
+                if crate::platform::detect_display_backend()
+                    == crate::platform::DisplayBackend::LinuxWaylandLayerShell
+                {
+                    crate::platform::linux_layer_shell::set_island_keyboard_interactive(&win, false);
                 }
                 // Restore keyboard focus immediately on Esc/hotkey dismiss so typing resumes
                 // without waiting for the visual collapse morph to finish.

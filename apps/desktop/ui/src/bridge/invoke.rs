@@ -7,7 +7,7 @@ use desktop_ipc_types::{
     AuthStatus, ComposingArgs, ConnectServerArgs, ConnectServerResult, DragOffsetPayload,
     ExpandedHeightArgs, HistoryActionResult, HotkeyAction, HotkeyTestArgs, HotkeyTestResult,
     IdArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode, LocalSettings,
-    LoginArgs, MoveArgs, QuickArgs, StoreSnapshot, UpdateArgs,
+    LoginArgs, MoveArgs, PlatformCapabilities, QuickArgs, StoreSnapshot, UpdateArgs,
 };
 
 pub(crate) fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
@@ -115,6 +115,10 @@ pub async fn fetch_snapshot_with_retry() -> Result<StoreSnapshot, UiError> {
         }
     }
     Err(last_err)
+}
+
+pub async fn fetch_platform_capabilities() -> Result<PlatformCapabilities, UiError> {
+    invoke("platform_capabilities", &Empty {}).await
 }
 
 pub async fn fetch_settings() -> Result<LocalSettings, UiError> {

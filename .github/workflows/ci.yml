@@ -68,3 +68,29 @@ jobs:
         run: cargo test --manifest-path apps/desktop/Cargo.toml --workspace
       - name: Check desktop WASM UI
         run: cargo check --target wasm32-unknown-unknown --manifest-path apps/desktop/ui/Cargo.toml
+
+  desktop-linux:
+    name: Desktop Client (Linux Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux Tauri/GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libgtk-3-dev \
+            libdbus-1-dev \
+            patchelf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop -> target
+      - name: Test desktop workspace on Linux
+        run: cargo test --manifest-path apps/desktop/Cargo.toml --workspace
+      - name: Check desktop WASM UI
+        run: cargo check --target wasm32-unknown-unknown --manifest-path apps/desktop/ui/Cargo.toml

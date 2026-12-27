@@ -1,19 +1,29 @@
-use crate::notify::{
-    APP_USER_MODEL_ID, Notifier, ToastAction, build_toast_xml, parse_toast_activation_args,
-};
+use crate::notify::{Notifier, ToastAction};
+#[cfg(windows)]
+use crate::notify::{APP_USER_MODEL_ID, build_toast_xml, parse_toast_activation_args};
 use protocol::NotificationPayload;
 use tokio::sync::mpsc;
 
-/// Windows WinRT interactive Toast notifier (`ToastNotificationManager::CreateToastNotifierWithId`).
-/// Non-Windows builds compile cleanly as a harmless no-op so cross-platform unit tests work.
+/// Native interactive desktop notifier:
+/// - Windows: WinRT `ToastNotificationManager` (`com.odot.desktop`)
+/// - Linux: freedesktop D-Bus `org.freedesktop.Notifications` via `notify-rust` (zbus)
 pub struct WinToastNotifier {
+    #[cfg(any(windows, target_os = "linux"))]
     action_tx: mpsc::UnboundedSender<ToastAction>,
 }
 
 impl WinToastNotifier {
     pub fn new(action_tx: mpsc::UnboundedSender<ToastAction>) -> Self {
         register_app_user_model_id();
-        Self { action_tx }
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            Self { action_tx }
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let _ = action_tx;
+            Self {}
+        }
     }
 }
 
@@ -34,8 +44,6 @@ fn register_app_user_model_id() {
         let _ = SetCurrentProcessExplicitAppUserModelID(aumid_w.as_ptr());
     }
 
-    // Ensure HKCU AppUserModelId DisplayName exists so unpacked/dev runs also display "oDoT"
-    // cleanly in Windows Action Center without requiring MSIX packaging.
     let key_path: Vec<u16> = format!("Software\\Classes\\AppUserModelId\\{APP_USER_MODEL_ID}\0")
         .encode_utf16()
         .collect();
@@ -123,7 +131,84 @@ impl Notifier for WinToastNotifier {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+impl Notifier for WinToastNotifier {
+    fn show(&self, payload: &NotificationPayload, sound: bool) -> Result<(), String> {
+        use notify_rust::{Hint, Notification, Urgency};
+        use protocol::{NotificationLevel, NotificationTarget};
+
+        let mut n = Notification::new();
+        n.appname("oDoT")
+            .summary(&payload.title)
+            .body(&payload.body)
+            .icon("odot");
+
+        let urgency = match payload.level {
+            NotificationLevel::Critical => Urgency::Critical,
+            NotificationLevel::TimeSensitive | NotificationLevel::Active => Urgency::Normal,
+            NotificationLevel::Passive => Urgency::Low,
+        };
+        n.urgency(urgency);
+        if !sound {
+            n.hint(Hint::SuppressSound(true));
+        }
+
+        n.action("default", "打开");
+        let snooze_mins = payload.snooze_action_minutes();
+        if let NotificationTarget::Item { .. } = payload.target {
+            if payload.has_complete_action() {
+                n.action("complete", "完成");
+            }
+            if let Some(m) = snooze_mins {
+                let label = format!("{m} 分钟后");
+                n.action("snooze", &label);
+            }
+        }
+
+        let handle = n.show().map_err(|e| format!("freedesktop notify failed: {e}"))?;
+
+        let tx = self.action_tx.clone();
+        let target = payload.target;
+        let nid = payload.notification_id;
+        let requires_ack = payload.requires_ack();
+        let minutes = snooze_mins.unwrap_or(protocol::DEFAULT_SNOOZE_MINUTES);
+
+        std::thread::spawn(move || {
+            handle.wait_for_action(|action_key| {
+                let mapped = match (action_key, target) {
+                    ("complete", NotificationTarget::Item { item_id }) => {
+                        Some(ToastAction::Complete {
+                            item_id,
+                            notification_id: Some(nid),
+                            requires_ack,
+                        })
+                    }
+                    ("snooze", NotificationTarget::Item { item_id }) => {
+                        Some(ToastAction::Snooze {
+                            item_id,
+                            notification_id: Some(nid),
+                            minutes,
+                            requires_ack,
+                        })
+                    }
+                    ("default", _) => Some(ToastAction::Open {
+                        target,
+                        notification_id: Some(nid),
+                        requires_ack,
+                    }),
+                    _ => None,
+                };
+                if let Some(act) = mapped {
+                    let _ = tx.send(act);
+                }
+            });
+        });
+
+        Ok(())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Notifier for WinToastNotifier {
     fn show(&self, _payload: &NotificationPayload, _sound: bool) -> Result<(), String> {
         Ok(())

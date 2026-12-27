@@ -33,13 +33,20 @@ pub fn setup_tray<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
 ) -> tauri::Result<TrayHandles<R>> {
-    let island_item = MenuItem::with_id(app, MENU_ISLAND, "展开 / 收起灵动岛", true, None::<&str>)?;
+    let island_supported = crate::platform::platform_capabilities().island_supported;
+    let island_item = MenuItem::with_id(
+        app,
+        MENU_ISLAND,
+        "展开 / 收起灵动岛",
+        island_supported,
+        None::<&str>,
+    )?;
     let main_item = MenuItem::with_id(app, MENU_MAIN, "显示 / 隐藏主体", true, None::<&str>)?;
     let lock_item = CheckMenuItem::with_id(
         app,
         MENU_LOCK,
         "锁定灵动岛位置",
-        true,
+        island_supported,
         settings.island.position_locked,
         None::<&str>,
     )?;
@@ -47,7 +54,7 @@ pub fn setup_tray<R: Runtime>(
         app,
         MENU_FULLSCREEN,
         "全屏时隐藏灵动岛",
-        true,
+        island_supported,
         settings.island.hide_on_fullscreen,
         None::<&str>,
     )?;
@@ -114,7 +121,7 @@ pub fn setup_tray<R: Runtime>(
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.settings();
                     if let Some(url) = s.effective_web_url() {
-                        crate::island::win32::open_external_url(url);
+                        crate::platform::open_external_url(url);
                     }
                 }
             }

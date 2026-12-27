@@ -7,6 +7,24 @@ pub fn format_autostart_command(exe_path: &Path) -> String {
     format!("\"{}\" --silent", exe_path.display())
 }
 
+/// Build an XDG Autostart `.desktop` entry for Linux desktop environments (GNOME, KDE, XFCE,
+/// Cinnamon, MATE, Sway, Hyprland, etc.).
+pub fn format_linux_desktop_entry(exe_path: &Path) -> String {
+    let exec = format_autostart_command(exe_path);
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Version=1.0\n\
+         Name=oDoT\n\
+         Comment=oDoT Todo & Calendar Desktop Client\n\
+         Exec={exec}\n\
+         Icon=odot\n\
+         Terminal=false\n\
+         Categories=Office;Utility;\n\
+         X-GNOME-Autostart-enabled=true\n"
+    )
+}
+
 /// Synchronize Windows per-user Run registry key (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 /// Never touches HKLM so no UAC elevation is ever required.
 #[cfg(windows)]
@@ -78,7 +96,44 @@ pub fn sync_autostart(enabled: bool) -> Result<(), String> {
     result
 }
 
-#[cfg(not(windows))]
+/// Synchronize XDG Autostart entry at `$XDG_CONFIG_HOME/autostart/odot.desktop`
+/// (or `~/.config/autostart/odot.desktop`) on Linux.
+#[cfg(target_os = "linux")]
+pub fn sync_autostart(enabled: bool) -> Result<(), String> {
+    use std::path::PathBuf;
+
+    let autostart_dir = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|h| PathBuf::from(h).join(".config"))
+        })
+        .ok_or_else(|| "unable to resolve XDG config directory".to_string())?
+        .join("autostart");
+
+    let entry_path = autostart_dir.join("odot.desktop");
+    if enabled {
+        std::fs::create_dir_all(&autostart_dir)
+            .map_err(|e| format!("create autostart dir failed: {e}"))?;
+        let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
+        let body = format_linux_desktop_entry(&exe);
+        std::fs::write(&entry_path, body)
+            .map_err(|e| format!("write odot.desktop failed: {e}"))?;
+        Ok(())
+    } else {
+        match std::fs::remove_file(&entry_path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("remove odot.desktop failed: {e}")),
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn sync_autostart(_enabled: bool) -> Result<(), String> {
     Ok(())
 }
@@ -95,5 +150,14 @@ mod tests {
             format_autostart_command(&p),
             r#""C:\Program Files\oDoT\odot-desktop.exe" --silent"#
         );
+    }
+
+    #[test]
+    fn formats_xdg_desktop_entry_for_linux_autostart() {
+        let p = PathBuf::from("/usr/bin/odot-desktop");
+        let entry = format_linux_desktop_entry(&p);
+        assert!(entry.contains("[Desktop Entry]"));
+        assert!(entry.contains("Exec=\"/usr/bin/odot-desktop\" --silent"));
+        assert!(entry.contains("X-GNOME-Autostart-enabled=true"));
     }
 }

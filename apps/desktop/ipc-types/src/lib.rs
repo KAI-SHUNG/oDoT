@@ -410,6 +410,16 @@ pub struct ImportBackupResult {
     pub imported_count: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlatformCapabilities {
+    pub os: String,
+    pub display_server: String,
+    pub island_supported: bool,
+    pub global_hotkeys_supported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_reason: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotArgs {
     pub view: Option<View>,

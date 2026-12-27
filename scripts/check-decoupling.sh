@@ -92,16 +92,16 @@ done
 
 # 6. apps/desktop layer boundary checks
 if [ -f "$ROOT_DIR/apps/desktop/ipc-types/Cargo.toml" ]; then
-  check_forbidden "desktop-ipc-types-pure" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" \
+  check_forbidden "desktop-ipc-types-pure" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(tauri|windows|windows-sys|gtk|notify-rust|notify_rust|libc|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" \
     "$ROOT_DIR/apps/desktop/ipc-types/Cargo.toml"
 fi
 
 if [ -f "$ROOT_DIR/apps/desktop/ui/Cargo.toml" ]; then
-  check_forbidden "desktop-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
+  check_forbidden "desktop-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri|gtk|notify-rust|notify_rust)\b" \
     "$ROOT_DIR/apps/desktop/ui/Cargo.toml"
 fi
 
-check_forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
+check_forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|gtk::|notify_rust::|libc::|reqwest::|rusqlite::|keyring::" \
   "$ROOT_DIR/apps/desktop/src-tauri/src/island/state_machine.rs" \
   "$ROOT_DIR/apps/desktop/src-tauri/src/island/geometry.rs" \
   "$ROOT_DIR/crates/client-core/src/history.rs" \
@@ -121,7 +121,7 @@ fi
 
 if [ -d "$ROOT_DIR/apps/desktop/src-tauri/src/core" ]; then
   mapfile -t DESKTOP_CORE < <(find "$ROOT_DIR/apps/desktop/src-tauri/src/core" -name "*.rs")
-  check_forbidden "desktop-core-boundary" "tauri::|tauri_plugin_" "${DESKTOP_CORE[@]}"
+  check_forbidden "desktop-core-boundary" "tauri::|tauri_plugin_|windows_sys::|gtk::|notify_rust::" "${DESKTOP_CORE[@]}"
 fi
 
 if [ -d "$ROOT_DIR/apps/desktop/src-tauri/src/commands" ]; then

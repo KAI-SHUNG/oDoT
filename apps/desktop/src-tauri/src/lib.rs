@@ -4,6 +4,7 @@ pub mod core;
 pub mod hotkeys;
 pub mod island;
 pub mod notify;
+pub mod platform;
 pub mod settings;
 pub mod settings_service;
 pub mod single_instance;
@@ -27,7 +28,7 @@ use crate::settings::{
     AppMode, default_cache_path, default_local_db_path, default_settings_path,
     load_settings_or_default,
 };
-use crate::single_instance::SingleInstanceGuard;
+use crate::single_instance::{SingleInstanceGuard, WakeCommand};
 use crate::state::AppState;
 use crate::tray::setup_tray;
 use crate::windows::{MAIN_WINDOW_LABEL, create_app_windows, show_main_window, toggle_main_window};
@@ -123,14 +124,32 @@ impl<R: Runtime> UiEventSink for TauriEventSink<R> {
 }
 
 pub fn run() {
-    let Some(_instance_guard) = SingleInstanceGuard::acquire() else {
+    let Some(mut instance_guard) = SingleInstanceGuard::acquire() else {
         return;
     };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
+            let wake_handle = handle.clone();
+            instance_guard.spawn_wake_listener(move |cmd| match cmd {
+                WakeCommand::ShowMain => show_main_window(&wake_handle),
+                WakeCommand::ToggleMain => toggle_main_window(&wake_handle),
+                WakeCommand::ToggleIsland => {
+                    if let Some(st) = wake_handle.try_state::<AppState>() {
+                        if crate::platform::platform_capabilities().island_supported {
+                            let cfg = st.settings().island;
+                            st.island()
+                                .dispatch(&wake_handle, &cfg, IslandInput::HotkeyToggle);
+                        } else {
+                            toggle_main_window(&wake_handle);
+                        }
+                    }
+                }
+            });
+            // Keep the single-instance guard alive for the entire Tauri process lifetime.
+            app.manage(std::sync::Mutex::new(Some(instance_guard)));
             let settings_path = default_settings_path();
             let initial_settings = load_settings_or_default(&settings_path).unwrap_or_default();
 
@@ -321,6 +340,7 @@ pub fn run() {
             commands::items::item_move,
             commands::items::history_undo,
             commands::items::history_redo,
+            commands::settings::platform_capabilities,
             commands::settings::local_settings_get,
             commands::settings::local_settings_set,
             commands::settings::hotkey_record_test,

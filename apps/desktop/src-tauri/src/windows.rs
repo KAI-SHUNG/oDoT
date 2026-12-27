@@ -12,14 +12,18 @@ use tauri::{
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
 
-/// Create the always-visible top Dynamic Island (`island`) and the tray-silent mobile-style
-/// main window (`main`, hidden by default unless `open_main_on_start` is true, e.g. first login).
+/// Create the top Dynamic Island (`island`, when supported by the current display server)
+/// and the tray-silent mobile-style main window (`main`, hidden unless `open_main_on_start`).
 pub fn create_app_windows<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
     open_main_on_start: bool,
 ) -> tauri::Result<()> {
-    create_island_window(app, settings)?;
+    if crate::platform::platform_capabilities().island_supported {
+        create_island_window(app, settings)?;
+    } else {
+        tracing::info!("Dynamic Island skipped on unsupported display server");
+    }
     create_main_window(app, settings, open_main_on_start)?;
     Ok(())
 }
@@ -78,8 +82,16 @@ fn create_island_window<R: Runtime>(
     });
 
     // Show first (uses SW_SHOWNOACTIVATE because `.focused(false)` is set), then apply native
-    // Win11 DWM backdrop and `WS_EX_NOACTIVATE` so `tao`'s initial `show()` style diff does not
-    // overwrite them.
+    // Win11 DWM backdrop / `WS_EX_NOACTIVATE` or Linux Wayland `wlr-layer-shell` anchoring.
+    #[cfg(target_os = "linux")]
+    if crate::platform::detect_display_backend()
+        == crate::platform::DisplayBackend::LinuxWaylandLayerShell
+    {
+        crate::platform::linux_layer_shell::init_island_layer_window(
+            &win,
+            settings.island.top_margin,
+        );
+    }
     let _ = win.show();
     crate::island::effects::apply_island_surface(&win, settings.theme);
     #[cfg(windows)]

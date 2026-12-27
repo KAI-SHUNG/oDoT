@@ -1,5 +1,6 @@
 use crate::bridge::{
-    self, AppMode, ConnectServerResult, HotkeyAction, LocalSettings, ThemePref,
+    self, AppMode, ConnectServerResult, HotkeyAction, LocalSettings, PlatformCapabilities,
+    ThemePref,
 };
 use crate::components::hotkey_recorder::HotkeyRecorderRow;
 use crate::components::mode_section::ModeAndServerSection;
@@ -20,8 +21,17 @@ pub fn MainSettingsView(
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let (draft, set_draft) = signal(settings.get_untracked());
+    let (caps, set_caps) = signal(Option::<PlatformCapabilities>::None);
     let (saving, set_saving) = signal(false);
     let (feedback, set_feedback) = signal(Option::<(bool, String)>::None);
+
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Ok(c) = bridge::fetch_platform_capabilities().await {
+                set_caps.set(Some(c));
+            }
+        });
+    });
 
     Effect::new(move |_| {
         if draft.get_untracked().is_none()
@@ -118,6 +128,10 @@ pub fn MainSettingsView(
                     </section>
 
                     <div class="win-sec-title">"顶部灵动岛外观与行为"</div>
+                    {move || caps.get().and_then(|c| c.island_reason).map(|reason| {
+                        view! { <div class="dtd-status-msg">{reason}</div> }
+                    })}
+                    <Show when=move || caps.get().map(|c| c.island_supported).unwrap_or(true)>
                     <section class="dtd-form-card">
                         <div class="dtd-form-row">
                             <span class="dtd-form-label">"基础通透度"</span>
@@ -167,6 +181,7 @@ pub fn MainSettingsView(
                             <Button on_click=Callback::new(move |_| set_draft.update(|d| if let Some(s) = d { s.island.offset_x = 0; }))>"重置居中"</Button>
                         </div>
                     </section>
+                    </Show>
 
                     <div class="win-sec-title">"主题、通知与启动"</div>
                     <section class="dtd-form-card">

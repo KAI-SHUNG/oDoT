@@ -15,9 +15,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": "all",
+    "category": "Productivity",
     "publisher": "oDoT",
     "shortDescription": "oDoT 跨平台桌面端（灵动岛与托盘待办客户端）",
+    "longDescription": "oDoT 跨平台桌面待办与日程客户端，支持独立本机运行与自托管服务器同步。",
     "icon": [
       "../../../assets/icons/app/32x32.png",
       "../../../assets/icons/app/128x128.png",
@@ -25,6 +27,14 @@
       "../../../assets/icons/app/icon.png",
       "../../../assets/icons/app/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "depends": []
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

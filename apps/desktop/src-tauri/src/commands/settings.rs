@@ -2,7 +2,12 @@ use crate::core::error::IpcError;
 use crate::settings::LocalSettings;
 use crate::state::AppState;
 use tauri::{AppHandle, State};
-pub use desktop_ipc_types::{HotkeyTestArgs, HotkeyTestResult};
+pub use desktop_ipc_types::{HotkeyTestArgs, HotkeyTestResult, PlatformCapabilities};
+
+#[tauri::command]
+pub fn platform_capabilities() -> PlatformCapabilities {
+    crate::platform::platform_capabilities()
+}
 
 #[tauri::command]
 pub fn local_settings_get(state: State<'_, AppState>) -> LocalSettings {
