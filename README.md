@@ -9,10 +9,11 @@
   <img src="https://img.shields.io/badge/Version-v1.0.0-1875ea?style=flat-square" alt="Version v1.0.0" />
   <img src="https://img.shields.io/badge/API-v1-0c55bd?style=flat-square" alt="API v1" />
   <img src="https://img.shields.io/badge/Rust-1.85%2B%20(2024)-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.85+" />
-  <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%2010%2F11%20%7C%20Web%20%26%20iOS%20PWA-247a4d?style=flat-square" alt="Supported Platforms" />
+  <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20Web%20%26%20iOS%20PWA-247a4d?style=flat-square" alt="Supported Platforms" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
 </p>
-**oDoT** 是一款轻量、自托管、全栈 Rust 的跨端日程与待办工具：服务端统一存储与提醒调度，提供 Windows 顶部润毛玻璃灵动胶囊、Web / iOS PWA 与多通道实时提醒。
+
+**oDoT** 是一款轻量、全栈 Rust 的跨端日程与待办工具：支持桌面端**免部署单机本机运行**，也支持**自托管多端实时同步**，提供 Windows / Linux 顶部润毛玻璃灵动胶囊、Web / iOS PWA 与多通道实时提醒。
 
 <p>
   <a href="#preview">界面预览</a> ·
@@ -69,10 +70,15 @@
 <a id="features"></a>
 ## ✨ 核心特色
 
-- **🪟 Windows 顶部灵动岛 + 托盘静默主体**
+- **🖥️ 跨平台桌面端（Windows / Linux）顶部灵动岛 + 托盘静默主体**
   - 顶部微胶囊常驻屏幕居中（支持位置锁定、全屏自动避让、透明度与白蒙版调节），随时瞄一眼当前时间、最紧急事项与今明计数。
   - 按 `Alt + /` 零掉帧弹性展开，**严格零多余按钮**：仅保留快速输入框与「今天 / 明天」列表，全键盘完成新增、勾选、行内编辑、删除及 `Ctrl+Z` / `Ctrl+Y` 撤销重做。
   - 完整主界面平时静默在系统托盘，不占任务栏，按 `Alt + Shift + /` 或单击托盘图标按需唤出。
+  - 覆盖 **Windows 10/11** 与 **Linux 多发行版**（支持 X11 / Wayland `wlr-layer-shell`、D-Bus 原生通知、XDG 开机自启，以及内置 GitHub Releases 检查更新）。
+
+- **💾 免部署单机独立运行，随时一键迁移上云**
+  - 桌面端首次启动即可直接选择**「仅在本机使用」**，无需部署任何后端服务器：本地内置 SQLite 存储与本机提醒调度器，零配置开箱即用。
+  - 日后搭建自托管服务器时，可在设置页直接一键将本地事项与提醒迁移至远端并平滑切换为多端同步模式。
 
 - **📱 响应式 Web 与 iOS / Android PWA**
   - 统一浅色卡片与蓝色主视觉，支持**跟随系统 / 浅色 / 深色**三档主题（首屏同步初始化无闪白）。
@@ -83,8 +89,8 @@
   - 完整区分**待办（Todo）**与**日程（Event）**，支持**无日期 / 仅日期 / 具体时间 / 时间区间**四种时间形态，基于 `jiff` 正确处理 IANA 时区、跨日自动刷新与夏令时。
 
 - **🔔 服务端单一调度，多通道实时送达**
-  - 提醒计时全部集中在服务端完成，避免多端重复响铃或关机漏提醒；支持服务宕机恢复后宽限补发与静默时段延迟投递。
-  - 原生支持多端并行扇出：**iOS Bark**（官方或自建）、**Web Push（iOS 16.4+ PWA 与现代浏览器原生通知）**、**Windows 原生交互式 Toast**（支持通知内直接点选“完成”或“稍后提醒”）。
+  - 联机模式下提醒计时集中在服务端完成，避免多端重复响铃或关机漏提醒；支持服务宕机恢复后宽限补发与静默时段延迟投递。
+  - 原生支持多端并行扇出：**iOS Bark**（官方或自建）、**Web Push（iOS 16.4+ PWA 与现代浏览器原生通知）**、**Windows 原生交互式 Toast** 与 **Linux D-Bus 桌面通知**（支持通知内直接点选“完成”或“稍后提醒”）。
 
 - **🔄 SSE 实时同步与开放统一 API**
   - 多端通过 **REST + SSE（Server-Sent Events）** 增量同步，修改秒级触达所有在线设备，断网自动重连补齐。
@@ -92,7 +98,7 @@
 
 - **🦀 全栈 Rust 严格解耦，轻量化自托管**
   - **零 Node.js 运行时依赖**：后端 `Axum + Tokio + SQLite (WAL)`，前端 `Leptos (WASM)`，桌面端 `Tauri 2`。
-  - **纯密码鉴权**：Argon2id 密码哈希 + 不透明 Bearer 会话令牌，单机 1 核 512MB VPS 即可长期稳定运行，自带 SQLite 在线热备。
+  - **纯密码鉴权**：Argon2id 密码哈希 + 不透明 Bearer 会话令牌，单文件 SQLite（WAL）低内存常驻、易于备份，1 核 512MB VPS 即可长期稳定运行。
 
 ---
 
@@ -126,19 +132,37 @@ oDoT/
 <a id="quick-start"></a>
 ## 🚀 快速开始
 
-### 环境要求
+### 方式一：直接下载预编译安装包（推荐）
+
+前往 [**GitHub Releases**](https://github.com/KAI-SHUNG/oDoT/releases/latest) 下载对应平台的发布产物（附 `SHA256SUMS.txt` 校验文件）：
+
+| 平台 / 组件 | 发布包格式 | 说明 |
+| --- | --- | --- |
+| **Windows 桌面端** | `*.exe`（NSIS） / `*.msi` | 双击安装即用，首次启动可选**本机单机使用**或**连接服务器** |
+| **Linux 桌面端** | `*.AppImage` / `*.deb` / `*.rpm` | 适配主流发行版（Debian/Ubuntu、Fedora/Arch 等），支持单机与联机模式 |
+| **Linux 服务端** | `odot-server-linux-x86_64.tar.gz` | 内含 `odot-server` 单二进制与示例配置 `odot-server.example.toml` |
+| **Linux 网页托管** | `odot-web-host-linux-x86_64.tar.gz` | 内含 `odot-web-host` 二进制与已编译好的 `dist/` 静态前端 |
+
+---
+
+### 方式二：从源码构建运行
+
+#### 环境要求
 
 - **Rust**：`1.85+`（Edition 2024），建议使用 `rustup` 管理
-- **构建网页端 / Windows UI 额外需要**：
+- **构建网页端 / 桌面 UI 额外需要**：
   ```bash
   rustup target add wasm32-unknown-unknown
   cargo install trunk
   ```
-- **构建 Windows 桌面安装包额外需要**：Windows 10 1809+ / Windows 11（含 WebView2 运行时）及 `cargo install tauri-cli`
+- **打包桌面安装程序额外需要**：
+  - 通用：`cargo install tauri-cli --version "^2"`
+  - Windows：Windows 10 1809+ / Windows 11（含 WebView2 运行时）
+  - Linux（Ubuntu / Debian 示例）：`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libgtk-3-dev libdbus-1-dev patchelf`
 
 ---
 
-### 1. 启动后端服务（`apps/server`）
+#### 1. 启动后端服务（`apps/server`）
 
 ```bash
 cd apps/server
@@ -155,9 +179,9 @@ ODOT_AUTH__PASSWORD_HASH='<上一步输出的 $argon2id$... 哈希>' \
 
 ---
 
-### 2. 启动网页端（`apps/web`）
+#### 2. 启动网页端（`apps/web`）
 
-#### 本地开发模式（热重载，自动将 `/api/` 代理到本机 `:8081`）
+**本地开发模式**（热重载，自动将 `/api/` 代理到本机 `:8081`）：
 
 ```bash
 cd apps/web/app
@@ -166,7 +190,7 @@ trunk serve --port 8080 --proxy-backend=http://127.0.0.1:8081/api/
 
 启动后访问 `http://127.0.0.1:8080` 并输入第 1 步设置的密码即可使用。
 
-#### 生产静态构建 + 独立托管进程（`odot-web-host`）
+**生产静态构建 + 独立托管进程（`odot-web-host`）**：
 
 ```bash
 # 编译 WASM 前端产物到 apps/web/app/dist
@@ -183,9 +207,9 @@ cargo run --release -- \
 
 ---
 
-### 3. 运行与打包桌面客户端（`apps/desktop`）
+#### 3. 运行与打包桌面客户端（`apps/desktop`）
 
-```powershell
+```bash
 # 1) 构建桌面端 WASM 前端资源（输出到 apps/desktop/ui/dist）
 cd apps/desktop/ui
 trunk build --release
@@ -198,12 +222,12 @@ cargo run --release
 cargo tauri build
 ```
 
-首次启动后会弹出登录窗口，填入你的服务器地址（例如 `http://127.0.0.1:8081` 或 `https://api.todo.example.com`）与访问密码即可同步；凭据自动存入 Windows 凭据管理器。
+首次启动后会弹出引导界面：可直接选择**「仅在本机使用」**离线运行（数据存本地 SQLite），或填入服务器地址（例如 `http://127.0.0.1:8081` / `https://api.todo.example.com`）与访问密码连接自托管服务端；联机凭据自动存入系统凭据管理器。
 
 ---
 
 <a id="shortcuts"></a>
-## ⌨️ 快捷键一览（Windows 端）
+## ⌨️ 快捷键一览（桌面端）
 
 全局快捷键可在主窗口「设置」页自由录制改绑：
 
