@@ -11,6 +11,7 @@ pub fn MainHomeView(
     tz: ReadSignal<TzName>,
     conn: ReadSignal<ConnStatus>,
     quick_add_busy: ReadSignal<bool>,
+    settings_badge: Signal<bool>,
     on_quick_add: Callback<QuickAddSubmit>,
     on_open_edit: Callback<Item>,
     on_open_done: Callback<()>,
@@ -37,6 +38,7 @@ pub fn MainHomeView(
             tz=tz
             conn=conn_state
             quick_add_busy=quick_add_busy
+            settings_badge=settings_badge
             on_quick_add=on_quick_add
             on_open_edit=on_open_edit
             on_open_done=on_open_done

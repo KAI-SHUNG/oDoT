@@ -11,12 +11,24 @@ const MENU_MAIN: &str = "tray_main";
 const MENU_LOCK: &str = "tray_lock";
 const MENU_FULLSCREEN: &str = "tray_fullscreen";
 const MENU_SETTINGS: &str = "tray_settings";
+const MENU_UPDATE: &str = "tray_update";
 const MENU_OPEN_WEB: &str = "tray_open_web";
 const MENU_QUIT: &str = "tray_quit";
 
 pub struct TrayHandles<R: Runtime> {
     lock_item: CheckMenuItem<R>,
     fullscreen_item: CheckMenuItem<R>,
+    update_item: MenuItem<R>,
+}
+
+impl<R: Runtime> Clone for TrayHandles<R> {
+    fn clone(&self) -> Self {
+        Self {
+            lock_item: self.lock_item.clone(),
+            fullscreen_item: self.fullscreen_item.clone(),
+            update_item: self.update_item.clone(),
+        }
+    }
 }
 
 impl<R: Runtime> TrayHandles<R> {
@@ -25,6 +37,14 @@ impl<R: Runtime> TrayHandles<R> {
         let _ = self
             .fullscreen_item
             .set_checked(settings.island.hide_on_fullscreen);
+    }
+
+    pub fn set_update_available(&self, version: Option<&str>) {
+        let label = match version {
+            Some(ver) if !ver.trim().is_empty() => format!("发现新版本 v{}…", ver.trim()),
+            _ => "检查更新…".into(),
+        };
+        let _ = self.update_item.set_text(label);
     }
 }
 
@@ -59,6 +79,7 @@ pub fn setup_tray<R: Runtime>(
         None::<&str>,
     )?;
     let settings_item = MenuItem::with_id(app, MENU_SETTINGS, "设置…", true, None::<&str>)?;
+    let update_item = MenuItem::with_id(app, MENU_UPDATE, "检查更新…", true, None::<&str>)?;
     let web_item = MenuItem::with_id(app, MENU_OPEN_WEB, "打开网页版", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, "退出 oDoT", true, None::<&str>)?;
 
@@ -74,6 +95,7 @@ pub fn setup_tray<R: Runtime>(
             &lock_item,
             &fullscreen_item,
             &settings_item,
+            &update_item,
             &web_item,
             &sep2,
             &quit_item,
@@ -116,7 +138,7 @@ pub fn setup_tray<R: Runtime>(
                     });
                 }
             }
-            MENU_SETTINGS => open_main_settings(app),
+            MENU_SETTINGS | MENU_UPDATE => open_main_settings(app),
             MENU_OPEN_WEB => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.settings();
@@ -143,5 +165,6 @@ pub fn setup_tray<R: Runtime>(
     Ok(TrayHandles {
         lock_item,
         fullscreen_item,
+        update_item,
     })
 }

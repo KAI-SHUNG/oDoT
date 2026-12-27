@@ -227,9 +227,11 @@ pub fn run() {
 
             // Create silent tray + dual windows (`island` always visible, `main` silent unless first login).
             let tray_handles = setup_tray(&handle, &initial_settings)?;
+            app.manage(tray_handles.clone());
             let settings_handle = handle.clone();
+            let tray_for_hook = tray_handles.clone();
             state.set_settings_hook(Arc::new(move |updated| {
-                tray_handles.sync_from_settings(updated);
+                tray_for_hook.sync_from_settings(updated);
                 if let Err(err) = autostart::sync_autostart(updated.startup.autostart) {
                     tracing::debug!("autostart sync warning: {err}");
                 }
@@ -295,6 +297,49 @@ pub fn run() {
                 }
             });
 
+            // Delayed silent background update check (24h throttled, opt-out via settings or env).
+            let upd_handle = handle.clone();
+            let tray_for_upd = tray_handles.clone();
+            let mut upd_shutdown = shutdown_rx.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(20)) => {}
+                    _ = upd_shutdown.changed() => return,
+                }
+                let Some(st) = upd_handle.try_state::<AppState>() else {
+                    return;
+                };
+                let upd_cfg = st.settings().update;
+                if !crate::core::updater::should_run_auto_check(&upd_cfg) {
+                    return;
+                }
+                let policy = crate::core::updater::policy_from_settings(&upd_cfg);
+                match crate::core::updater::check_for_update(
+                    env!("CARGO_PKG_VERSION"),
+                    crate::core::updater::DEFAULT_GITHUB_REPO,
+                    &policy,
+                    true,
+                )
+                .await
+                {
+                    Ok(res) => {
+                        st.record_update_checked(crate::core::updater::now_epoch_secs());
+                        if res.has_update {
+                            st.set_cached_update(Some(res.clone()));
+                            tray_for_upd.set_update_available(Some(&res.latest_version));
+                            let _ = upd_handle.emit_to(
+                                MAIN_WINDOW_LABEL,
+                                desktop_ipc_types::EVENT_UPDATE_AVAILABLE,
+                                &Some(res),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        tracing::debug!("background update check skipped: {err}");
+                    }
+                }
+            });
+
             let sync_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 if workspace_ready && startup_mode == AppMode::Remote {
@@ -342,6 +387,8 @@ pub fn run() {
             commands::items::history_redo,
             commands::settings::platform_capabilities,
             commands::settings::app_check_update,
+            commands::settings::app_cached_update,
+            commands::settings::app_ignore_update,
             commands::settings::app_open_external_url,
             commands::settings::local_settings_get,
             commands::settings::local_settings_set,

@@ -23,6 +23,7 @@ use tokio::sync::{Notify, watch};
 
 pub use desktop_ipc_types::{
     AuthStatus, ConnectServerArgs, ConnectServerResult, HistoryActionResult, ImportBackupResult,
+    UpdateCheckResult,
 };
 
 /// Thin composition facade wiring `SettingsService`, `SessionService`, `ItemService`,
@@ -36,6 +37,7 @@ pub struct AppState {
     local_store: Arc<dyn LocalStore>,
     island: IslandController,
     ime_composing: AtomicBool,
+    latest_update: Mutex<Option<UpdateCheckResult>>,
     sse_wake: Arc<Notify>,
     local_wake: Arc<Notify>,
     shutdown_tx: watch::Sender<bool>,
@@ -93,6 +95,7 @@ impl AppState {
             local_store,
             island: IslandController::new(),
             ime_composing: AtomicBool::new(false),
+            latest_update: Mutex::new(None),
             sse_wake,
             local_wake,
             shutdown_tx,
@@ -149,6 +152,34 @@ impl AppState {
 
     pub fn shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn cached_update(&self) -> Option<UpdateCheckResult> {
+        self.latest_update
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+    }
+
+    pub fn set_cached_update(&self, update: Option<UpdateCheckResult>) {
+        if let Ok(mut guard) = self.latest_update.lock() {
+            *guard = update;
+        }
+    }
+
+    pub fn record_update_checked(&self, now_epoch_secs: i64) {
+        let _ = self.settings.update_in_place(|next| {
+            next.update.last_checked_at = Some(now_epoch_secs);
+        });
+    }
+
+    pub fn ignore_update_version(&self, version: &str) -> Result<LocalSettings, CoreError> {
+        let normalized = client_core::normalize_version(version);
+        let (saved, _) = self.settings.update_in_place(|next| {
+            next.update.ignored_version = (!normalized.is_empty()).then_some(normalized);
+        })?;
+        self.set_cached_update(None);
+        Ok(saved)
     }
 
     // ---- Session, Mode & Notifications ----

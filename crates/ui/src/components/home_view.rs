@@ -19,6 +19,7 @@ pub fn HomeView(
     #[prop(into)] tz: Signal<TzName>,
     #[prop(into)] conn: Signal<ConnState>,
     #[prop(optional, into)] quick_add_busy: Signal<bool>,
+    #[prop(optional, into)] settings_badge: Signal<bool>,
     on_quick_add: Callback<QuickAddSubmit>,
     on_open_edit: Callback<Item>,
     on_open_done: Callback<()>,
@@ -44,6 +45,9 @@ pub fn HomeView(
                 <div class="dtd-home-actions">
                     <IconButton label="设置" on_click=on_open_settings>
                         <IconSettings size=20 />
+                        <Show when=move || settings_badge.get()>
+                            <span class="dtd-badge-dot" aria-label="有可用更新"></span>
+                        </Show>
                     </IconButton>
                     <IconButton label="退出登录" on_click=on_logout>
                         <IconLogout size=20 />

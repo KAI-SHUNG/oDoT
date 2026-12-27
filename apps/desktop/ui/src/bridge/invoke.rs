@@ -6,9 +6,9 @@ use wasm_bindgen_futures::JsFuture;
 use desktop_ipc_types::{
     AuthStatus, ComposingArgs, ConnectServerArgs, ConnectServerResult, DragOffsetPayload,
     ExpandedHeightArgs, HistoryActionResult, HotkeyAction, HotkeyTestArgs, HotkeyTestResult,
-    IdArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode, LocalSettings,
-    LoginArgs, MoveArgs, OpenUrlArgs, PlatformCapabilities, QuickArgs, StoreSnapshot, UpdateArgs,
-    UpdateCheckResult,
+    IdArgs, IgnoreUpdateArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode,
+    LocalSettings, LoginArgs, MoveArgs, OpenUrlArgs, PlatformCapabilities, QuickArgs,
+    StoreSnapshot, UpdateArgs, UpdateCheckResult,
 };
 
 pub(crate) fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
@@ -124,6 +124,20 @@ pub async fn fetch_platform_capabilities() -> Result<PlatformCapabilities, UiErr
 
 pub async fn app_check_update() -> Result<UpdateCheckResult, UiError> {
     invoke("app_check_update", &Empty {}).await
+}
+
+pub async fn app_cached_update() -> Result<Option<UpdateCheckResult>, UiError> {
+    invoke("app_cached_update", &Empty {}).await
+}
+
+pub async fn app_ignore_update(version: String) -> Result<LocalSettings, UiError> {
+    invoke(
+        "app_ignore_update",
+        &ArgsWrap {
+            args: IgnoreUpdateArgs { version },
+        },
+    )
+    .await
 }
 
 pub async fn app_open_external_url(url: String) -> Result<(), UiError> {

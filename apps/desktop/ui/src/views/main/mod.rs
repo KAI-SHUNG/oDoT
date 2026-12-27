@@ -6,7 +6,8 @@ mod settings;
 
 use crate::bridge::{
     self, AppMode, ConnectServerResult, EVENT_AUTH_EXPIRED, EVENT_NAV_HOME, EVENT_NAV_ITEM,
-    EVENT_NAV_SETTINGS, EVENT_SETTINGS_CHANGED, LocalSettings, StoreSnapshot, WindowStoreSignals,
+    EVENT_NAV_SETTINGS, EVENT_SETTINGS_CHANGED, EVENT_UPDATE_AVAILABLE, LocalSettings,
+    StoreSnapshot, UpdateCheckResult, WindowStoreSignals,
 };
 use crate::island_dom::{set_interval_ms, set_timeout_ms};
 use crate::main_actions::{build_main_actions, handle_main_keydown, open_deep_link_target};
@@ -50,6 +51,8 @@ pub fn MainWindowView() -> impl IntoView {
 
     let store = WindowStoreSignals::new();
     let (settings, set_settings) = signal(Option::<LocalSettings>::None);
+    let (available_update, set_available_update) = signal(Option::<UpdateCheckResult>::None);
+    let has_update = Signal::derive(move || available_update.get().is_some_and(|u| u.has_update));
     let (route, set_route) = signal(MainRoute::Home);
     let (return_route, set_return_route) = signal(MainRoute::Home);
     let (toast, set_toast) = signal(Option::<String>::None);
@@ -104,9 +107,11 @@ pub fn MainWindowView() -> impl IntoView {
                 set_logged_in.set(st.logged_in); set_login_url.set(st.server_url); set_login_device.set(st.device_name);
             }
             if let Ok(snap) = bridge::fetch_snapshot_with_retry().await { apply_snapshot(snap); }
+            if let Ok(upd) = bridge::app_cached_update().await { set_available_update.set(upd); }
         });
         set_interval_ms(30_000, move || store.set_now_tick.update(|n| *n = n.wrapping_add(1)));
         bridge::listen_event::<LocalSettings>(EVENT_SETTINGS_CHANGED, move |s| { bridge::apply_theme_and_glass(&s); set_settings.set(Some(s)); });
+        bridge::listen_event::<Option<UpdateCheckResult>>(EVENT_UPDATE_AVAILABLE, move |u| set_available_update.set(u));
         bridge::listen_event::<serde_json::Value>(EVENT_AUTH_EXPIRED, move |_| {
             set_logged_in.set(false); set_login_error.set("会话已过期，请重新登录".into()); set_route.set(MainRoute::Home);
         });
@@ -195,7 +200,7 @@ pub fn MainWindowView() -> impl IntoView {
                             MainRoute::Home => view! {
                                 <MainHomeView
                                     all_items=all_items today=store.today now=now tz=store.tz conn=store.conn
-                                    quick_add_busy=actions.quick_add_busy on_quick_add=actions.on_quick_add
+                                    quick_add_busy=actions.quick_add_busy settings_badge=has_update on_quick_add=actions.on_quick_add
                                     on_open_edit=open_edit(MainRoute::Home)
                                     on_open_done=Callback::new(move |_| set_route.set(MainRoute::Collection(CollectionKind::Done)))
                                     on_open_all=Callback::new(move |_| set_route.set(MainRoute::Collection(CollectionKind::All)))
@@ -223,7 +228,7 @@ pub fn MainWindowView() -> impl IntoView {
                                 <MainItemFormView item=Some(it) today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::Settings => view! {
-                                <MainSettingsView app_mode=app_mode local_item_count=local_item_count settings=settings on_back=back_home
+                                <MainSettingsView app_mode=app_mode local_item_count=local_item_count settings=settings cached_update=available_update on_back=back_home
                                     on_saved=Callback::new(move |s| set_settings.set(Some(s)))
                                     on_connected_server=on_connected_server on_logout=on_logout />
                             }.into_any(),

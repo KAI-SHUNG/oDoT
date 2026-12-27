@@ -16,6 +16,7 @@ pub const EVENT_NAV_SETTINGS: &str = "nav://settings";
 pub const EVENT_NAV_HOME: &str = "nav://home";
 pub const EVENT_NAV_ITEM: &str = "nav://item";
 pub const EVENT_NOTIFY_DESKTOP: &str = "notify://desktop";
+pub const EVENT_UPDATE_AVAILABLE: &str = "update://available";
 
 // ---- Connection, store, auth & history payloads ----
 
@@ -284,6 +285,26 @@ impl Default for StartupSettings {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    pub auto_check: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_checked_at: Option<i64>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            ignored_version: None,
+            last_checked_at: None,
+        }
+    }
+}
+
 pub fn default_device_name() -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -322,6 +343,8 @@ pub struct LocalSettings {
     pub hotkeys: HotkeySettings,
     pub notify: NotifySettings,
     pub startup: StartupSettings,
+    #[serde(default)]
+    pub update: UpdateSettings,
 }
 
 impl Default for LocalSettings {
@@ -337,6 +360,7 @@ impl Default for LocalSettings {
             hotkeys: HotkeySettings::default(),
             notify: NotifySettings::default(),
             startup: StartupSettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -430,6 +454,17 @@ pub struct UpdateCheckResult {
     pub download_url: Option<String>,
     #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub install_method: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_hint: Option<String>,
+    #[serde(default)]
+    pub ignored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoreUpdateArgs {
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

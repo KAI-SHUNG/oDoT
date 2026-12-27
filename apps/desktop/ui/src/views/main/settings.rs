@@ -1,6 +1,6 @@
 use crate::bridge::{
     self, AppMode, ConnectServerResult, HotkeyAction, LocalSettings, PlatformCapabilities,
-    ThemePref,
+    ThemePref, UpdateCheckResult,
 };
 use crate::components::hotkey_recorder::HotkeyRecorderRow;
 use crate::components::mode_section::ModeAndServerSection;
@@ -16,6 +16,7 @@ pub fn MainSettingsView(
     app_mode: ReadSignal<AppMode>,
     local_item_count: ReadSignal<usize>,
     settings: ReadSignal<Option<LocalSettings>>,
+    cached_update: ReadSignal<Option<UpdateCheckResult>>,
     on_back: Callback<()>,
     on_saved: Callback<LocalSettings>,
     on_connected_server: Callback<ConnectServerResult>,
@@ -103,6 +104,7 @@ pub fn MainSettingsView(
                 let toast_on = Signal::derive(move || draft.get().map(|d| d.notify.toast).unwrap_or(true));
                 let sound_on = Signal::derive(move || draft.get().map(|d| d.notify.sound).unwrap_or(true));
                 let autostart = Signal::derive(move || draft.get().map(|d| d.startup.autostart).unwrap_or(true));
+                let auto_update = Signal::derive(move || draft.get().map(|d| d.update.auto_check).unwrap_or(true));
                 let hk_island = Signal::derive(move || draft.get().map(|d| d.hotkeys.island_toggle).unwrap_or_default());
                 let hk_main = Signal::derive(move || draft.get().map(|d| d.hotkeys.main_toggle).unwrap_or_default());
 
@@ -215,7 +217,16 @@ pub fn MainSettingsView(
                         </div>
                     </section>
 
-                    <UpdateSection on_feedback=on_probe_feedback />
+                    <UpdateSection
+                        cached_update=cached_update
+                        auto_check=auto_update
+                        on_toggle_auto_check=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.update.auto_check = on; }))
+                        on_ignored=Callback::new(move |saved: LocalSettings| {
+                            set_draft.set(Some(saved.clone()));
+                            on_saved.run(saved);
+                        })
+                        on_feedback=on_probe_feedback
+                    />
 
                     <section class="dtd-form-card">
                         <Button variant=ButtonVariant::Danger class="dtd-danger-btn" on_click=on_logout>
