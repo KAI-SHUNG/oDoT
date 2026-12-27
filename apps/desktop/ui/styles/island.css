@@ -368,13 +368,10 @@ html, body {
   cursor: pointer;
 }
 
-.island-event-bar {
-  width: 3px;
-  height: 16px;
-  border-radius: 2px;
-  background: var(--accent);
+.island-row .island-event-calendar {
+  width: 15px;
+  height: 15px;
   flex: none;
-  margin: 0 6px;
 }
 
 .island-title {

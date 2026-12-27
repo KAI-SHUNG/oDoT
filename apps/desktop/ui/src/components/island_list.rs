@@ -2,6 +2,7 @@ use crate::bridge;
 use crate::keymap::FocusZone;
 use protocol::{CivilDate, Item, ItemId, ItemKind, Timestamp, TzName, is_overdue};
 use ui::format::{ScheduleFormatContext, format_schedule_in};
+use ui::icons::IconEventCalendar;
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -66,7 +67,12 @@ pub fn IslandItemSection(
                             }
                         >
                             {if is_event {
-                                view! { <span class="island-event-bar"></span> }.into_any()
+                                view! {
+                                    <span class="dtd-event-calendar island-event-calendar" aria-label="日程">
+                                        <IconEventCalendar size=15 />
+                                    </span>
+                                }
+                                .into_any()
                             } else {
                                 view! {
                                     <span
