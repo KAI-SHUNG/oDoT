@@ -64,6 +64,9 @@ jobs:
       - name: Run decoupling check (PowerShell)
         shell: pwsh
         run: pwsh -NoProfile -File scripts/check-decoupling.ps1
+      - name: Ensure placeholder frontendDist for Tauri generate_context
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path apps/desktop/ui/dist | Out-Null
       - name: Test desktop workspace
         run: cargo test --manifest-path apps/desktop/Cargo.toml --workspace
       - name: Check desktop WASM UI
@@ -90,6 +93,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop -> target
+      - name: Ensure placeholder frontendDist for Tauri generate_context
+        run: mkdir -p apps/desktop/ui/dist
       - name: Test desktop workspace on Linux
         run: cargo test --manifest-path apps/desktop/Cargo.toml --workspace
       - name: Check desktop WASM UI

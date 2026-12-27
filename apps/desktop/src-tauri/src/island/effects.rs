@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use crate::island::win32;
 use crate::settings::ThemePref;
 use tauri::{Runtime, WebviewWindow};
