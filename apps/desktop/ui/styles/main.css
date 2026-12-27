@@ -66,3 +66,74 @@
   background: var(--bg-accent-soft);
   color: var(--accent);
 }
+
+/* 登录前分叉（本地独立运行入口）与设置页本地切远端/备份面板 */
+.desktop-login-stack {
+  flex-direction: column;
+  gap: 14px;
+}
+
+.desktop-local-fork-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.desktop-local-fork-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.desktop-local-fork-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.desktop-local-fork-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.desktop-connect-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.desktop-connect-actions {
+  padding: 10px 14px 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.desktop-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.desktop-backup-box {
+  padding: 8px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.desktop-backup-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  resize: vertical;
+}

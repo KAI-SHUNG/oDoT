@@ -3,6 +3,8 @@ pub mod cache;
 pub mod credential;
 pub mod error;
 pub mod items;
+pub mod local_scheduler;
+pub mod local_store;
 pub mod session;
 pub mod sse;
 pub mod store;

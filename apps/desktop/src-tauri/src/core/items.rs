@@ -1,39 +1,55 @@
 use crate::core::api::ApiClient;
 use crate::core::cache::CacheStore;
 use crate::core::error::CoreError;
-use crate::core::session::UiEventSink;
+use crate::core::local_store::LocalStore;
+use crate::core::session::{SessionService, UiEventSink};
 use crate::core::store::{MemoryStore, StoreSnapshot};
 use client_core::{
-    ActionPlan, HistoryDirection, HistoryEntry, HistoryStepError, ItemAction, MutationOrigin,
-    plan_item_action,
+    ActionPlan, AppMode, HistoryDirection, HistoryEntry, HistoryStepError, ItemAction,
+    MutationOrigin, plan_item_action,
 };
 use protocol::{Item, ItemId, MoveTarget, NewItem, PatchItem, View};
 use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
 
-pub use desktop_ipc_types::HistoryActionResult;
+pub use desktop_ipc_types::{HistoryActionResult, ImportBackupResult};
 
-/// Adapts item CRUD, quick-add, and shared `client-core` undo/redo history to the remote
-/// `ApiClient`, in-memory `MemoryStore`, per-row `CacheStore`, and UI delta broadcasts.
+/// Adapts item CRUD, quick-add, and shared `client-core` undo/redo history to either
+/// the standalone `LocalStore` (in `AppMode::Local`) or the remote `ApiClient` + `CacheStore`
+/// (in `AppMode::Remote`), maintaining `MemoryStore` and UI delta broadcasts uniformly.
 pub struct ItemService {
     api: Arc<dyn ApiClient>,
     cache: Arc<dyn CacheStore>,
+    local_store: Arc<dyn LocalStore>,
+    session: Arc<SessionService>,
     store: Arc<Mutex<MemoryStore>>,
     events: Arc<dyn UiEventSink>,
+    local_wake: Arc<Notify>,
 }
 
 impl ItemService {
     pub fn new(
         api: Arc<dyn ApiClient>,
         cache: Arc<dyn CacheStore>,
+        local_store: Arc<dyn LocalStore>,
+        session: Arc<SessionService>,
         store: Arc<Mutex<MemoryStore>>,
         events: Arc<dyn UiEventSink>,
+        local_wake: Arc<Notify>,
     ) -> Self {
         Self {
             api,
             cache,
+            local_store,
+            session,
             store,
             events,
+            local_wake,
         }
+    }
+
+    fn is_local(&self) -> bool {
+        self.session.mode() == AppMode::Local
     }
 
     pub fn store_snapshot(&self, view: Option<View>) -> StoreSnapshot {
@@ -44,14 +60,23 @@ impl ItemService {
         if let Some(cached) = self.store.lock().unwrap().get(id).cloned() {
             return Ok(cached);
         }
+        if self.is_local() {
+            let item = self.local_store.get_item(id)?.ok_or(CoreError::NotFound)?;
+            self.commit_item_change(item.clone(), None)?;
+            return Ok(item);
+        }
         let item = self.api.get_item(id).await?;
         self.commit_item_change(item.clone(), None)?;
         Ok(item)
     }
 
     pub async fn item_create(&self, input: NewItem) -> Result<Item, CoreError> {
-        let idem = uuid::Uuid::now_v7().to_string();
-        let created = self.api.create_item(&input, Some(&idem)).await?;
+        let created = if self.is_local() {
+            self.local_store.create_item(&input)?
+        } else {
+            let idem = uuid::Uuid::now_v7().to_string();
+            self.api.create_item(&input, Some(&idem)).await?
+        };
         self.commit_item_change(created.clone(), Some(HistoryEntry::from_create(&created)))?;
         Ok(created)
     }
@@ -79,7 +104,11 @@ impl ItemService {
     ) -> Result<Item, CoreError> {
         let before = self.store.lock().unwrap().get(id).cloned();
         let effective_version = version.or_else(|| before.as_ref().map(|b| b.version));
-        let updated = self.api.patch_item(id, &patch, effective_version).await?;
+        let updated = if self.is_local() {
+            self.local_store.patch_item(id, &patch, effective_version)?
+        } else {
+            self.api.patch_item(id, &patch, effective_version).await?
+        };
         let history = before
             .as_ref()
             .and_then(|b| HistoryEntry::from_edit(b, &updated));
@@ -103,7 +132,9 @@ impl ItemService {
             .as_ref()
             .map(|i| i.status == protocol::ItemStatus::Done)
             .unwrap_or(!completed);
-        let updated = if completed {
+        let updated = if self.is_local() {
+            self.local_store.set_completed(id, completed)?
+        } else if completed {
             self.api.complete_item(id).await?
         } else {
             self.api.reopen_item(id).await?
@@ -126,6 +157,7 @@ impl ItemService {
         let cached = self.store.lock().unwrap().get(id).cloned();
         let before = match cached {
             Some(item) => item,
+            None if self.is_local() => self.local_store.get_item(id)?.ok_or(CoreError::NotFound)?,
             None => self.api.get_item(id).await?,
         };
         let plan = plan_item_action(
@@ -139,9 +171,14 @@ impl ItemService {
         if matches!(plan, ActionPlan::Noop) {
             return Ok(before);
         }
-        self.api.delete_item(id, Some(before.version)).await?;
-        let mut deleted = before;
-        deleted.deleted_at = Some(protocol::Timestamp::now());
+        let deleted = if self.is_local() {
+            self.local_store.delete_item(id, Some(before.version))?
+        } else {
+            self.api.delete_item(id, Some(before.version)).await?;
+            let mut d = before;
+            d.deleted_at = Some(protocol::Timestamp::now());
+            d
+        };
         self.commit_item_change(deleted.clone(), Some(HistoryEntry::from_delete(&deleted)))?;
         Ok(deleted)
     }
@@ -158,7 +195,11 @@ impl ItemService {
         {
             return Ok(existing);
         }
-        let restored = self.api.restore_item(id).await?;
+        let restored = if self.is_local() {
+            self.local_store.restore_item(id)?
+        } else {
+            self.api.restore_item(id).await?
+        };
         self.commit_item_change(
             restored.clone(),
             Some(HistoryEntry::from_restore(&restored)),
@@ -167,17 +208,32 @@ impl ItemService {
     }
 
     pub async fn item_move(&self, id: ItemId, target: MoveTarget) -> Result<Item, CoreError> {
-        let moved = self.api.move_item(id, &target).await?;
+        let moved = if self.is_local() {
+            self.local_store.move_item(id, &target)?
+        } else {
+            self.api.move_item(id, &target).await?
+        };
         self.commit_item_change(moved.clone(), None)?;
         Ok(moved)
     }
 
-    /// Execute `Ctrl+Z` undo against the remote API using the shared `client-core` history stack.
+    pub fn export_local_backup(&self) -> Result<String, CoreError> {
+        self.local_store.export_backup_json()
+    }
+
+    pub fn import_local_backup(&self, json: &str) -> Result<ImportBackupResult, CoreError> {
+        let imported_count = self.local_store.import_backup_json(json)?;
+        if self.is_local() {
+            let _ = self.session.hydrate_from_local();
+            self.local_wake.notify_one();
+        }
+        Ok(ImportBackupResult { imported_count })
+    }
+
     pub async fn history_undo(&self) -> Result<HistoryActionResult, CoreError> {
         self.run_history_step(HistoryDirection::Undo).await
     }
 
-    /// Execute `Ctrl+Y` / `Ctrl+Shift+Z` redo against the remote API using `client-core`.
     pub async fn history_redo(&self) -> Result<HistoryActionResult, CoreError> {
         self.run_history_step(HistoryDirection::Redo).await
     }
@@ -248,6 +304,25 @@ impl ItemService {
         action: ItemAction,
         current: Option<Item>,
     ) -> Result<Option<Item>, CoreError> {
+        if self.is_local() {
+            return match action {
+                ItemAction::Delete { id, base_version } => {
+                    Ok(Some(self.local_store.delete_item(id, base_version)?))
+                }
+                ItemAction::Restore { id } => Ok(Some(self.local_store.restore_item(id)?)),
+                ItemAction::SetCompleted { id, completed } => {
+                    Ok(Some(self.local_store.set_completed(id, completed)?))
+                }
+                ItemAction::Edit {
+                    id,
+                    patch,
+                    base_version,
+                } => Ok(Some(self.local_store.patch_item(id, &patch, base_version)?)),
+                ItemAction::Move { id, target } => Ok(Some(self.local_store.move_item(id, &target)?)),
+                ItemAction::Create { input } => Ok(Some(self.local_store.create_item(&input)?)),
+            };
+        }
+
         match action {
             ItemAction::Delete { id, base_version } => {
                 self.api.delete_item(id, base_version).await?;
@@ -277,22 +352,27 @@ impl ItemService {
         }
     }
 
-    /// Commit a confirmed single-item mutation into memory, persist only that item row in
-    /// local SQLite cache (preserving `rev`), and emit a delta carrying updated history flags.
+    /// Commit a confirmed single-item mutation into memory, persist to the active store
+    /// (`local.db` already committed in Local mode; per-row `cache.db` in Remote mode),
+    /// emit delta with updated history flags, and wake local scheduler if in Local mode.
     fn commit_item_change(
         &self,
         item: Item,
         history: Option<HistoryEntry>,
     ) -> Result<(), CoreError> {
-        let origin = self.api.server_url();
         let delta = {
             let mut store = self.store.lock().unwrap();
             store.upsert_item_with_history(item.clone(), history)
         };
         self.events.emit_delta(&delta);
-        if !origin.is_empty() {
-            self.cache
-                .upsert_items(&origin, std::slice::from_ref(&item), None)?;
+        if self.is_local() {
+            self.local_wake.notify_one();
+        } else {
+            let origin = self.api.server_url();
+            if !origin.is_empty() {
+                self.cache
+                    .upsert_items(&origin, std::slice::from_ref(&item), None)?;
+            }
         }
         Ok(())
     }
@@ -302,6 +382,8 @@ impl ItemService {
 mod tests {
     use super::*;
     use crate::core::cache::{CachedSnapshot, SqliteCacheStore};
+    use crate::core::credential::MemoryCredentialStore;
+    use crate::core::local_store::SqliteLocalStore;
     use crate::core::store::StoreDelta;
     use async_trait::async_trait;
     use protocol::{
@@ -315,6 +397,7 @@ mod tests {
         origin: String,
         items: Mutex<HashMap<ItemId, Item>>,
         fail_next_reopen: AtomicBool,
+        network_calls: AtomicUsize,
     }
 
     impl MockItemsApi {
@@ -323,6 +406,7 @@ mod tests {
                 origin: origin.into(),
                 items: Mutex::new(HashMap::new()),
                 fail_next_reopen: AtomicBool::new(false),
+                network_calls: AtomicUsize::new(0),
             }
         }
     }
@@ -358,6 +442,7 @@ mod tests {
             unreachable!()
         }
         async fn get_item(&self, id: ItemId) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             self.items
                 .lock()
                 .unwrap()
@@ -366,6 +451,7 @@ mod tests {
                 .ok_or(CoreError::NotFound)
         }
         async fn create_item(&self, input: &NewItem, _: Option<&str>) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             let now: Timestamp = "2026-12-20T11:30:00+08:00".parse().unwrap();
             let item = Item {
                 id: ItemId::new(),
@@ -389,6 +475,7 @@ mod tests {
             Ok(item)
         }
         async fn patch_item(&self, id: ItemId, patch: &PatchItem, _: Option<u32>) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             let mut map = self.items.lock().unwrap();
             let item = map.get_mut(&id).unwrap();
             if let Some(t) = &patch.title {
@@ -399,6 +486,7 @@ mod tests {
             Ok(item.clone())
         }
         async fn complete_item(&self, id: ItemId) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             let mut map = self.items.lock().unwrap();
             let item = map.get_mut(&id).unwrap();
             item.status = ItemStatus::Done;
@@ -406,6 +494,7 @@ mod tests {
             Ok(item.clone())
         }
         async fn reopen_item(&self, id: ItemId) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             if self.fail_next_reopen.swap(false, Ordering::SeqCst) {
                 return Err(CoreError::Network("temporary failure".into()));
             }
@@ -416,6 +505,7 @@ mod tests {
             Ok(item.clone())
         }
         async fn delete_item(&self, id: ItemId, _: Option<u32>) -> Result<(), CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             let mut map = self.items.lock().unwrap();
             if let Some(item) = map.get_mut(&id) {
                 item.deleted_at = Some("2026-12-20T11:31:00+08:00".parse().unwrap());
@@ -423,6 +513,7 @@ mod tests {
             Ok(())
         }
         async fn restore_item(&self, id: ItemId) -> Result<Item, CoreError> {
+            self.network_calls.fetch_add(1, Ordering::SeqCst);
             let mut map = self.items.lock().unwrap();
             let item = map.get_mut(&id).unwrap();
             item.deleted_at = None;
@@ -513,9 +604,29 @@ mod tests {
         let origin = "http://127.0.0.1:8080";
         let api = Arc::new(MockItemsApi::new(origin));
         let cache = Arc::new(SpyCache::new());
+        let local = Arc::new(SqliteLocalStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         let sink = Arc::new(DeltaRecorder::default());
-        let svc = ItemService::new(api.clone(), cache.clone(), store.clone(), sink.clone());
+        let local_wake = Arc::new(Notify::new());
+        let session = Arc::new(SessionService::new(
+            api.clone(),
+            Arc::new(MemoryCredentialStore::default()),
+            cache.clone(),
+            local.clone(),
+            store.clone(),
+            sink.clone(),
+            Arc::new(Notify::new()),
+            local_wake.clone(),
+        ));
+        let svc = ItemService::new(
+            api.clone(),
+            cache.clone(),
+            local,
+            session,
+            store.clone(),
+            sink.clone(),
+            local_wake,
+        );
 
         let created = svc.item_quick("写文档".into(), true).await.unwrap();
         assert_eq!(created.kind, ItemKind::Todo);
@@ -531,11 +642,9 @@ mod tests {
         assert_eq!(cache.save_snapshot_calls.load(Ordering::SeqCst), 0);
         assert_eq!(cache.upsert_items_calls.load(Ordering::SeqCst), 2);
 
-        // First undo fails transiently -> history entry must be preserved for retry.
         api.fail_next_reopen.store(true, Ordering::SeqCst);
         assert!(svc.history_undo().await.is_err());
 
-        // Second undo succeeds and emits delta with can_redo = true.
         let undone = svc.history_undo().await.unwrap();
         assert!(undone.applied);
         assert!(undone.can_redo);
@@ -551,14 +660,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_mode_executes_full_crud_and_undo_with_zero_network_calls() {
+        let api = Arc::new(MockItemsApi::new(""));
+        let cache = Arc::new(SpyCache::new());
+        let local = Arc::new(SqliteLocalStore::open_in_memory().unwrap());
+        let store = Arc::new(Mutex::new(MemoryStore::default()));
+        let sink = Arc::new(DeltaRecorder::default());
+        let local_wake = Arc::new(Notify::new());
+        let session = Arc::new(SessionService::new(
+            api.clone(),
+            Arc::new(MemoryCredentialStore::default()),
+            cache.clone(),
+            local.clone(),
+            store.clone(),
+            sink.clone(),
+            Arc::new(Notify::new()),
+            local_wake.clone(),
+        ));
+        session.enter_local_mode().unwrap();
+
+        let svc = ItemService::new(
+            api.clone(),
+            cache.clone(),
+            local.clone(),
+            session,
+            store.clone(),
+            sink,
+            local_wake,
+        );
+
+        let created = svc.item_quick("离线本地待办".into(), true).await.unwrap();
+        svc.item_complete(created.id).await.unwrap();
+        let undone = svc.history_undo().await.unwrap();
+        assert!(undone.applied);
+        assert_eq!(
+            local.get_item(created.id).unwrap().unwrap().status,
+            ItemStatus::Open
+        );
+        svc.item_delete(created.id).await.unwrap();
+        svc.item_restore(created.id).await.unwrap();
+
+        assert_eq!(api.network_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(cache.upsert_items_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
     async fn cache_write_failure_surfaces_storage_error_instead_of_faking_success() {
         let origin = "http://127.0.0.1:8080";
         let api = Arc::new(MockItemsApi::new(origin));
         let cache = Arc::new(SpyCache::new());
         cache.fail_writes.store(true, Ordering::SeqCst);
+        let local = Arc::new(SqliteLocalStore::open_in_memory().unwrap());
         let store = Arc::new(Mutex::new(MemoryStore::default()));
         let sink = Arc::new(DeltaRecorder::default());
-        let svc = ItemService::new(api, cache, store, sink);
+        let local_wake = Arc::new(Notify::new());
+        let session = Arc::new(SessionService::new(
+            api.clone(),
+            Arc::new(MemoryCredentialStore::default()),
+            cache.clone(),
+            local.clone(),
+            store.clone(),
+            sink.clone(),
+            Arc::new(Notify::new()),
+            local_wake.clone(),
+        ));
+        let svc = ItemService::new(api, cache, local, session, store, sink, local_wake);
 
         let err = svc
             .item_create(NewItem {

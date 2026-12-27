@@ -1,4 +1,5 @@
-use protocol::{CivilDate, Item, ItemId, PatchItem, TzName, View};
+pub use client_core::{AppMode, LocalMigrationMode};
+use protocol::{CivilDate, Item, ItemId, PatchItem, SessionInfo, TzName, View};
 use serde::{Deserialize, Serialize};
 
 // ---- Shared IPC event names ----
@@ -25,6 +26,7 @@ pub enum ConnStatus {
     Syncing,
     Offline,
     LoggedOut,
+    Local,
 }
 
 fn default_week_start() -> u8 {
@@ -58,7 +60,11 @@ pub struct StoreDelta {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthStatus {
+    #[serde(default)]
+    pub mode: AppMode,
     pub logged_in: bool,
+    #[serde(default)]
+    pub local_item_count: usize,
     pub server_url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_base_url: Option<String>,
@@ -281,21 +287,28 @@ impl Default for StartupSettings {
 pub fn default_device_name() -> String {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Ok(name) = std::env::var("COMPUTERNAME") {
-            let trimmed = name.trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_string();
+        for key in ["COMPUTERNAME", "HOSTNAME"] {
+            if let Ok(name) = std::env::var(key) {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_string();
+                }
             }
         }
     }
-    "Windows-PC".into()
+    "Desktop-PC".into()
 }
 
-/// Local non-secret settings stored at `%APPDATA%\oDoT\settings.toml` and exchanged over IPC.
+/// Local non-secret settings stored at `%APPDATA%\oDoT\settings.toml` (Windows) or
+/// `~/.config/oDoT/settings.toml` (Linux) and exchanged over IPC.
 /// Intentionally omits `deny_unknown_fields` for forward compatibility.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LocalSettings {
+    /// Active runtime mode (`unconfigured` shows pre-login fork, `local` runs standalone,
+    /// `remote` connects to a deployed server).
+    #[serde(default)]
+    pub mode: AppMode,
     /// Configurable backend origin including optional port (e.g. `https://api.todo.example.com`
     /// or `http://127.0.0.1:8080`). Empty until the user configures/logs in.
     pub server_url: String,
@@ -314,6 +327,7 @@ pub struct LocalSettings {
 impl Default for LocalSettings {
     fn default() -> Self {
         Self {
+            mode: AppMode::Unconfigured,
             server_url: String::new(),
             web_base_url: None,
             device_name: default_device_name(),
@@ -369,6 +383,31 @@ pub struct LoginArgs {
     pub server_url: String,
     pub password: String,
     pub device_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnectServerArgs {
+    pub server_url: String,
+    pub password: String,
+    pub device_name: String,
+    pub migration: LocalMigrationMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectServerResult {
+    pub session: SessionInfo,
+    pub imported_count: usize,
+    pub failed_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportBackupArgs {
+    pub json: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportBackupResult {
+    pub imported_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

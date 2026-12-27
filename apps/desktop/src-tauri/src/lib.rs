@@ -14,6 +14,8 @@ pub mod windows;
 use crate::core::api::HttpApiClient;
 use crate::core::cache::SqliteCacheStore;
 use crate::core::credential::KeyringCredentialStore;
+use crate::core::local_scheduler::run_local_scheduler;
+use crate::core::local_store::{LocalStore, SqliteLocalStore};
 use crate::core::sse::{SseSignal, run_sse_loop};
 use crate::core::store::{ConnStatus, StoreDelta, StoreSnapshot};
 use crate::core::sync::UiEventSink;
@@ -21,7 +23,10 @@ use crate::hotkeys::{HotkeyAction, HotkeyManager, TauriHotkeyRegistrar};
 use crate::island::state_machine::IslandInput;
 use crate::notify::toast::WinToastNotifier;
 use crate::notify::{Notifier, ToastAction};
-use crate::settings::{default_cache_path, default_settings_path, load_settings_or_default};
+use crate::settings::{
+    AppMode, default_cache_path, default_local_db_path, default_settings_path,
+    load_settings_or_default,
+};
 use crate::single_instance::SingleInstanceGuard;
 use crate::state::AppState;
 use crate::tray::setup_tray;
@@ -93,7 +98,7 @@ impl<R: Runtime> UiEventSink for TauriEventSink<R> {
             ToastDisplayOutcome::Shown
         };
 
-        if !payload.requires_ack() {
+        if !payload.requires_ack() || state.mode() != AppMode::Remote {
             return;
         }
 
@@ -143,6 +148,15 @@ pub fn run() {
                     }
                 };
 
+            let local_db_path = default_local_db_path();
+            let local_store: Arc<dyn LocalStore> = match SqliteLocalStore::open(&local_db_path) {
+                Ok(s) => Arc::new(s),
+                Err(err) => {
+                    tracing::warn!("falling back to in-memory local store: {err}");
+                    Arc::new(SqliteLocalStore::open_in_memory().expect("in-memory local sqlite"))
+                }
+            };
+
             let (toast_tx, mut toast_rx) = mpsc::unbounded_channel::<ToastAction>();
             let notifier: Arc<dyn Notifier> = Arc::new(WinToastNotifier::new(toast_tx));
 
@@ -171,6 +185,7 @@ pub fn run() {
             let hotkey_manager = HotkeyManager::new(registrar);
 
             let sse_wake = Arc::new(Notify::new());
+            let local_wake = Arc::new(Notify::new());
             let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
             let state = AppState::new(
@@ -179,13 +194,17 @@ pub fn run() {
                 api.clone(),
                 creds,
                 cache,
-                events,
+                local_store.clone(),
+                events.clone(),
                 hotkey_manager,
                 sse_wake.clone(),
+                local_wake.clone(),
                 shutdown_tx,
             );
 
-            let logged_in = state.bootstrap_from_disk();
+            let workspace_ready = state.bootstrap_from_disk();
+            let startup_mode = state.mode();
+            let session_for_sched = state.session_service();
 
             // Create silent tray + dual windows (`island` always visible, `main` silent unless first login).
             let tray_handles = setup_tray(&handle, &initial_settings)?;
@@ -207,7 +226,20 @@ pub fn run() {
             // `local_settings_get` IPC calls from `island` or `main` never hit "state not managed".
             app.manage(state);
 
-            create_app_windows(&handle, &initial_settings, !logged_in)?;
+            create_app_windows(&handle, &initial_settings, !workspace_ready)?;
+
+            // Spawn standalone local reminder scheduler (active only in AppMode::Local).
+            let local_sched_shutdown = shutdown_rx.clone();
+            tauri::async_runtime::spawn(async move {
+                run_local_scheduler(
+                    local_store,
+                    move || session_for_sched.mode(),
+                    events,
+                    local_wake,
+                    local_sched_shutdown,
+                )
+                .await;
+            });
 
             // Handle interactive Windows Toast callbacks (Complete / Snooze 10m / Open item).
             let toast_handle = handle.clone();
@@ -246,7 +278,7 @@ pub fn run() {
 
             let sync_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
-                if logged_in {
+                if workspace_ready && startup_mode == AppMode::Remote {
                     if let Some(st) = sync_handle.try_state::<AppState>() {
                         let _ = st.ensure_desktop_channel().await;
                     }
@@ -271,8 +303,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::auth::auth_status,
+            commands::auth::auth_enter_local,
             commands::auth::auth_login,
+            commands::auth::auth_connect_server,
             commands::auth::auth_logout,
+            commands::auth::local_backup_export,
+            commands::auth::local_backup_import,
             commands::items::store_snapshot,
             commands::items::item_get,
             commands::items::item_create,

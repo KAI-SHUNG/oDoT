@@ -140,6 +140,10 @@
   background: var(--text-danger);
 }
 
+.dtd-conn-dot[data-state="local"] .dtd-conn-dot-circle {
+  background: var(--accent);
+}
+
 /* Login wrapper & LoginCard */
 .dtd-login-wrap {
   min-height: var(--login-wrap-min-h);

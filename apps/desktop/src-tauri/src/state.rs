@@ -3,13 +3,15 @@ use crate::core::cache::CacheStore;
 use crate::core::credential::CredentialStore;
 use crate::core::error::CoreError;
 use crate::core::items::ItemService;
+use crate::core::local_store::LocalStore;
 use crate::core::session::{SessionService, UiEventSink};
 use crate::core::store::{MemoryStore, StoreSnapshot};
 use crate::core::sync::SyncService;
 use crate::hotkeys::{HotkeyAction, HotkeyManager};
 use crate::island::IslandController;
-use crate::settings::{LocalSettings, validate_server_url};
+use crate::settings::{AppMode, LocalSettings, validate_server_url};
 use crate::settings_service::{SettingsHook, SettingsService};
+use client_core::LocalMigrationMode;
 use protocol::{
     AckAction, ChannelId, Item, ItemId, MoveTarget, NewItem, NotificationId, PatchItem,
     SessionInfo, View,
@@ -19,7 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, watch};
 
-pub use desktop_ipc_types::{AuthStatus, HistoryActionResult};
+pub use desktop_ipc_types::{
+    AuthStatus, ConnectServerArgs, ConnectServerResult, HistoryActionResult, ImportBackupResult,
+};
 
 /// Thin composition facade wiring `SettingsService`, `SessionService`, `ItemService`,
 /// `SyncService`, and `IslandController` for Tauri commands, tray, hotkeys, and startup tasks.
@@ -29,9 +33,11 @@ pub struct AppState {
     items: ItemService,
     sync: Arc<SyncService>,
     api: Arc<dyn ApiClient>,
+    local_store: Arc<dyn LocalStore>,
     island: IslandController,
     ime_composing: AtomicBool,
     sse_wake: Arc<Notify>,
+    local_wake: Arc<Notify>,
     shutdown_tx: watch::Sender<bool>,
 }
 
@@ -43,9 +49,11 @@ impl AppState {
         api: Arc<dyn ApiClient>,
         creds: Arc<dyn CredentialStore>,
         cache: Arc<dyn CacheStore>,
+        local_store: Arc<dyn LocalStore>,
         events: Arc<dyn UiEventSink>,
         hotkeys: HotkeyManager,
         sse_wake: Arc<Notify>,
+        local_wake: Arc<Notify>,
         shutdown_tx: watch::Sender<bool>,
     ) -> Self {
         let store = Arc::new(Mutex::new(MemoryStore::default()));
@@ -54,9 +62,11 @@ impl AppState {
             api.clone(),
             creds,
             cache.clone(),
+            local_store.clone(),
             store.clone(),
             events.clone(),
             sse_wake.clone(),
+            local_wake.clone(),
         ));
         let sync = Arc::new(SyncService::new(
             api.clone(),
@@ -65,16 +75,26 @@ impl AppState {
             events.clone(),
             session.clone(),
         ));
-        let items = ItemService::new(api.clone(), cache, store, events);
+        let items = ItemService::new(
+            api.clone(),
+            cache,
+            local_store.clone(),
+            session.clone(),
+            store,
+            events,
+            local_wake.clone(),
+        );
         Self {
             settings,
             session,
             items,
             sync,
             api,
+            local_store,
             island: IslandController::new(),
             ime_composing: AtomicBool::new(false),
             sse_wake,
+            local_wake,
             shutdown_tx,
         }
     }
@@ -103,6 +123,22 @@ impl AppState {
         self.sse_wake.clone()
     }
 
+    pub fn local_wake(&self) -> Arc<Notify> {
+        self.local_wake.clone()
+    }
+
+    pub fn local_store(&self) -> Arc<dyn LocalStore> {
+        self.local_store.clone()
+    }
+
+    pub fn mode(&self) -> AppMode {
+        self.session.mode()
+    }
+
+    pub fn session_service(&self) -> Arc<SessionService> {
+        self.session.clone()
+    }
+
     pub fn set_ime_composing(&self, composing: bool) {
         self.ime_composing.store(composing, Ordering::Relaxed);
     }
@@ -115,17 +151,67 @@ impl AppState {
         let _ = self.shutdown_tx.send(true);
     }
 
-    // ---- Session & Notifications ----
+    // ---- Session, Mode & Notifications ----
 
     pub fn bootstrap_from_disk(&self) -> bool {
-        let server_url = self.settings().server_url;
-        self.session.bootstrap_from_disk(&server_url)
+        let s = self.settings();
+        self.session.bootstrap_from_disk(s.mode, &s.server_url)
     }
 
     pub fn auth_status(&self) -> AuthStatus {
         let s = self.settings();
         self.session
             .auth_status(s.server_url, s.web_base_url, s.device_name)
+    }
+
+    /// Enter standalone Local mode from the pre-login fork screen and persist `mode = local`.
+    pub fn enter_local_mode(&self) -> Result<StoreSnapshot, CoreError> {
+        let snap = self.session.enter_local_mode()?;
+        self.settings.update_in_place(|next| {
+            next.mode = AppMode::Local;
+        })?;
+        Ok(snap)
+    }
+
+    /// Connect to a deployed remote server from Local mode, optionally importing local items,
+    /// and persist `mode = remote` + `server_url` + `device_name`.
+    pub async fn connect_server_from_local(
+        &self,
+        server_url: String,
+        password: String,
+        device_name: String,
+        migration: LocalMigrationMode,
+    ) -> Result<ConnectServerResult, CoreError> {
+        let origin = validate_server_url(&server_url)?;
+        let dev = if device_name.trim().is_empty() {
+            self.settings().device_name
+        } else {
+            device_name.trim().to_string()
+        };
+
+        let result = self
+            .session
+            .connect_server_from_local(&origin, &password, &dev, migration)
+            .await?;
+        let origin_saved = origin.clone();
+        let dev_saved = dev.clone();
+        self.settings.update_in_place(move |next| {
+            next.mode = AppMode::Remote;
+            next.server_url = origin_saved;
+            next.device_name = dev_saved;
+        })?;
+
+        let _ = self.sync.refresh_settings().await;
+        let _ = self.sync.sync_once().await;
+        Ok(result)
+    }
+
+    pub fn export_local_backup(&self) -> Result<String, CoreError> {
+        self.items.export_local_backup()
+    }
+
+    pub fn import_local_backup(&self, json: String) -> Result<ImportBackupResult, CoreError> {
+        self.items.import_local_backup(&json)
     }
 
     pub async fn login(
@@ -145,6 +231,7 @@ impl AppState {
         let origin_saved = origin.clone();
         let dev_saved = dev.clone();
         self.settings.update_in_place(move |next| {
+            next.mode = AppMode::Remote;
             next.server_url = origin_saved;
             next.device_name = dev_saved;
         })?;
@@ -156,7 +243,11 @@ impl AppState {
 
     pub async fn logout(&self) -> Result<(), CoreError> {
         let origin = self.settings().server_url;
-        self.session.logout(&origin).await
+        self.session.logout(&origin).await?;
+        let _ = self.settings.update_in_place(|next| {
+            next.mode = AppMode::Unconfigured;
+        });
+        Ok(())
     }
 
     pub async fn ensure_desktop_channel(&self) -> Option<ChannelId> {
@@ -436,6 +527,7 @@ mod tests {
         let api = Arc::new(StubApi::new());
         let creds = Arc::new(MemoryCredentialStore::default());
         let cache = Arc::new(SqliteCacheStore::open_in_memory().unwrap());
+        let local = Arc::new(crate::core::local_store::SqliteLocalStore::open_in_memory().unwrap());
         let (shutdown_tx, _) = watch::channel(false);
 
         let state = AppState::new(
@@ -444,8 +536,10 @@ mod tests {
             api.clone(),
             creds,
             cache,
+            local,
             Arc::new(NoopEventSink),
             HotkeyManager::new(Arc::new(NoopRegistrar)),
+            Arc::new(Notify::new()),
             Arc::new(Notify::new()),
             shutdown_tx,
         );

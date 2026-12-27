@@ -4,9 +4,10 @@ use ui::UiError;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use desktop_ipc_types::{
-    AuthStatus, ComposingArgs, DragOffsetPayload, ExpandedHeightArgs, HistoryActionResult,
-    HotkeyAction, HotkeyTestArgs, HotkeyTestResult, IdArgs, IpcError, LocalSettings, LoginArgs,
-    MoveArgs, QuickArgs, StoreSnapshot, UpdateArgs,
+    AuthStatus, ComposingArgs, ConnectServerArgs, ConnectServerResult, DragOffsetPayload,
+    ExpandedHeightArgs, HistoryActionResult, HotkeyAction, HotkeyTestArgs, HotkeyTestResult,
+    IdArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode, LocalSettings,
+    LoginArgs, MoveArgs, QuickArgs, StoreSnapshot, UpdateArgs,
 };
 
 pub(crate) fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
@@ -146,6 +147,44 @@ pub async fn hotkey_record_test(
 
 pub async fn fetch_auth_status() -> Result<AuthStatus, UiError> {
     invoke("auth_status", &Empty {}).await
+}
+
+pub async fn enter_local_mode() -> Result<StoreSnapshot, UiError> {
+    invoke("auth_enter_local", &Empty {}).await
+}
+
+pub async fn connect_server(
+    server_url: String,
+    password: String,
+    device_name: String,
+    migration: LocalMigrationMode,
+) -> Result<ConnectServerResult, UiError> {
+    invoke(
+        "auth_connect_server",
+        &ArgsWrap {
+            args: ConnectServerArgs {
+                server_url,
+                password,
+                device_name,
+                migration,
+            },
+        },
+    )
+    .await
+}
+
+pub async fn export_local_backup() -> Result<String, UiError> {
+    invoke("local_backup_export", &Empty {}).await
+}
+
+pub async fn import_local_backup(json: String) -> Result<ImportBackupResult, UiError> {
+    invoke(
+        "local_backup_import",
+        &ArgsWrap {
+            args: ImportBackupArgs { json },
+        },
+    )
+    .await
 }
 
 pub async fn login(

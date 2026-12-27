@@ -24,6 +24,7 @@ pub fn MainHomeView(
     let conn_state = Signal::derive(move || match conn.get() {
         ConnStatus::Online => ConnState::Connected,
         ConnStatus::Syncing => ConnState::Syncing,
+        ConnStatus::Local => ConnState::Local,
         ConnStatus::Offline | ConnStatus::LoggedOut => ConnState::Offline,
     });
 

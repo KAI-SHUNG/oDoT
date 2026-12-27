@@ -9,6 +9,7 @@ pub mod history;
 pub mod notification;
 pub mod sync;
 pub mod views;
+pub mod workspace;
 
 pub use action::*;
 pub use calendar::*;
@@ -16,3 +17,4 @@ pub use history::*;
 pub use notification::*;
 pub use sync::*;
 pub use views::*;
+pub use workspace::*;

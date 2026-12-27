@@ -4,8 +4,8 @@ use thiserror::Error;
 use url::Url;
 
 pub use desktop_ipc_types::{
-    BackdropKind, HotkeySettings, IslandSettings, LocalSettings, MainWindowSettings, MonitorPref,
-    NotifySettings, StartupSettings, ThemePref,
+    AppMode, BackdropKind, HotkeySettings, IslandSettings, LocalSettings, MainWindowSettings,
+    MonitorPref, NotifySettings, StartupSettings, ThemePref,
 };
 
 #[derive(Debug, Error)]
@@ -106,24 +106,73 @@ pub fn serialize_settings_toml(settings: &LocalSettings) -> Result<String, Setti
     Ok(toml::to_string_pretty(&normalized)?)
 }
 
-/// Resolve `%APPDATA%\oDoT\settings.toml` on Windows (or a local fallback for non-Windows tests).
-pub fn default_settings_path() -> PathBuf {
-    if let Ok(appdata) = std::env::var("APPDATA")
-        && !appdata.trim().is_empty()
+/// Resolve per-user config directory (`%APPDATA%\oDoT` on Windows, `$XDG_CONFIG_HOME/oDoT`
+/// or `~/.config/oDoT` on Linux/Unix).
+pub fn default_config_dir() -> PathBuf {
+    #[cfg(windows)]
     {
-        return PathBuf::from(appdata).join("oDoT").join("settings.toml");
+        if let Ok(appdata) = std::env::var("APPDATA")
+            && !appdata.trim().is_empty()
+        {
+            return PathBuf::from(appdata).join("oDoT");
+        }
     }
-    PathBuf::from("oDoT").join("settings.toml")
+    #[cfg(not(windows))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return PathBuf::from(xdg).join("oDoT");
+        }
+        if let Ok(home) = std::env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return PathBuf::from(home).join(".config").join("oDoT");
+        }
+    }
+    PathBuf::from("oDoT")
 }
 
-/// Resolve `%LOCALAPPDATA%\oDoT\cache.db` on Windows.
-pub fn default_cache_path() -> PathBuf {
-    if let Ok(local) = std::env::var("LOCALAPPDATA")
-        && !local.trim().is_empty()
+/// Resolve per-user data directory (`%LOCALAPPDATA%\oDoT` on Windows, `$XDG_DATA_HOME/oDoT`
+/// or `~/.local/share/oDoT` on Linux/Unix).
+pub fn default_data_dir() -> PathBuf {
+    #[cfg(windows)]
     {
-        return PathBuf::from(local).join("oDoT").join("cache.db");
+        if let Ok(local) = std::env::var("LOCALAPPDATA")
+            && !local.trim().is_empty()
+        {
+            return PathBuf::from(local).join("oDoT");
+        }
     }
-    PathBuf::from("oDoT").join("cache.db")
+    #[cfg(not(windows))]
+    {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return PathBuf::from(xdg).join("oDoT");
+        }
+        if let Ok(home) = std::env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return PathBuf::from(home).join(".local").join("share").join("oDoT");
+        }
+    }
+    PathBuf::from("oDoT")
+}
+
+/// Resolve `settings.toml` path.
+pub fn default_settings_path() -> PathBuf {
+    default_config_dir().join("settings.toml")
+}
+
+/// Resolve remote mirror cache SQLite path (`cache.db`).
+pub fn default_cache_path() -> PathBuf {
+    default_data_dir().join("cache.db")
+}
+
+/// Resolve standalone local database SQLite path (`local.db`), isolated from `cache.db`.
+pub fn default_local_db_path() -> PathBuf {
+    default_data_dir().join("local.db")
 }
 
 pub fn load_settings_or_default(path: &Path) -> Result<LocalSettings, SettingsError> {

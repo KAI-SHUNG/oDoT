@@ -1,5 +1,8 @@
-use crate::bridge::{self, HotkeyAction, LocalSettings, ThemePref};
+use crate::bridge::{
+    self, AppMode, ConnectServerResult, HotkeyAction, LocalSettings, ThemePref,
+};
 use crate::components::hotkey_recorder::HotkeyRecorderRow;
+use crate::components::mode_section::ModeAndServerSection;
 use leptos::prelude::*;
 use ui::{
     Button, ButtonVariant, SegmentedControl, SegmentedOption, SubpageHeader, ToggleSwitch,
@@ -8,9 +11,12 @@ use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn MainSettingsView(
+    app_mode: ReadSignal<AppMode>,
+    local_item_count: ReadSignal<usize>,
     settings: ReadSignal<Option<LocalSettings>>,
     on_back: Callback<()>,
     on_saved: Callback<LocalSettings>,
+    on_connected_server: Callback<ConnectServerResult>,
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let (draft, set_draft) = signal(settings.get_untracked());
@@ -68,7 +74,16 @@ pub fn MainSettingsView(
                 view! { <div class=cls>{msg}</div> }
             })}
 
-            {move || draft.get().map(|cur| {
+            <ModeAndServerSection
+                app_mode=app_mode
+                local_item_count=local_item_count
+                draft=draft
+                set_draft=set_draft
+                on_feedback=on_probe_feedback
+                on_connected_server=on_connected_server
+            />
+
+            {move || draft.get().map(|_| {
                 let cur_theme = Signal::derive(move || {
                     draft.get().map(|d| d.theme.as_str().to_string()).unwrap_or_else(|| "system".into())
                 });
@@ -81,38 +96,6 @@ pub fn MainSettingsView(
                 let hk_main = Signal::derive(move || draft.get().map(|d| d.hotkeys.main_toggle).unwrap_or_default());
 
                 view! {
-                    <div class="win-sec-title">"服务器与连接（支持自定义端口）"</div>
-                    <section class="dtd-form-card">
-                        <div class="dtd-form-row">
-                            <span class="dtd-form-label">"服务器地址"</span>
-                            <input class="dtd-inline-input win-inline-wide" type="url"
-                                placeholder="http://127.0.0.1:8080"
-                                prop:value=cur.server_url.clone()
-                                on:input=move |ev| set_draft.update(|d| if let Some(s) = d { s.server_url = event_target_value(&ev); })
-                            />
-                        </div>
-                        <div class="dtd-form-divider"></div>
-                        <div class="dtd-form-row">
-                            <span class="dtd-form-label">"Web 地址（可选）"</span>
-                            <input class="dtd-inline-input win-inline-wide" type="url"
-                                placeholder="留空则沿用服务器地址"
-                                prop:value=cur.web_base_url.clone().unwrap_or_default()
-                                on:input=move |ev| set_draft.update(|d| if let Some(s) = d {
-                                    let v = event_target_value(&ev);
-                                    s.web_base_url = if v.trim().is_empty() { None } else { Some(v) };
-                                })
-                            />
-                        </div>
-                        <div class="dtd-form-divider"></div>
-                        <div class="dtd-form-row">
-                            <span class="dtd-form-label">"设备名称"</span>
-                            <input class="dtd-inline-input win-inline-wide" type="text"
-                                prop:value=cur.device_name.clone()
-                                on:input=move |ev| set_draft.update(|d| if let Some(s) = d { s.device_name = event_target_value(&ev); })
-                            />
-                        </div>
-                    </section>
-
                     <div class="win-sec-title">"全局快捷键（点击录制并自动检测冲突）"</div>
                     <section class="dtd-form-card">
                         <HotkeyRecorderRow
@@ -201,7 +184,7 @@ pub fn MainSettingsView(
                         </div>
                         <div class="dtd-form-divider"></div>
                         <div class="dtd-form-row">
-                            <span class="dtd-form-label">"桌面 Toast 提醒"</span>
+                            <span class="dtd-form-label">"桌面系统提醒"</span>
                             <ToggleSwitch checked=toast_on on_change=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.notify.toast = on; })) />
                         </div>
                         <div class="dtd-form-divider"></div>
@@ -218,7 +201,7 @@ pub fn MainSettingsView(
 
                     <section class="dtd-form-card">
                         <Button variant=ButtonVariant::Danger class="dtd-danger-btn" on_click=on_logout>
-                            "退出登录"
+                            {move || if app_mode.get() == AppMode::Local { "切换运行模式（返回入口页）" } else { "退出登录" }}
                         </Button>
                     </section>
                 }

@@ -5,8 +5,8 @@ mod login;
 mod settings;
 
 use crate::bridge::{
-    self, EVENT_AUTH_EXPIRED, EVENT_NAV_HOME, EVENT_NAV_ITEM, EVENT_NAV_SETTINGS,
-    EVENT_SETTINGS_CHANGED, LocalSettings, StoreSnapshot, WindowStoreSignals,
+    self, AppMode, ConnectServerResult, EVENT_AUTH_EXPIRED, EVENT_NAV_HOME, EVENT_NAV_ITEM,
+    EVENT_NAV_SETTINGS, EVENT_SETTINGS_CHANGED, LocalSettings, StoreSnapshot, WindowStoreSignals,
 };
 use crate::island_dom::{set_interval_ms, set_timeout_ms};
 use crate::main_actions::{build_main_actions, handle_main_keydown, open_deep_link_target};
@@ -24,9 +24,7 @@ use wasm_bindgen_futures::spawn_local;
 #[derive(Debug, Clone, PartialEq)]
 enum MainRoute {
     Home,
-    Done,
-    All,
-    Trash,
+    Collection(CollectionKind),
     NewItem,
     EditItem(Item),
     Settings,
@@ -34,16 +32,18 @@ enum MainRoute {
 
 impl MainRoute {
     fn is_list_view(&self) -> bool {
-        matches!(self, Self::Home | Self::Done | Self::All | Self::Trash)
+        matches!(self, Self::Home | Self::Collection(_))
     }
     fn is_plain_surface(&self) -> bool {
-        matches!(self, Self::Done | Self::All | Self::Trash)
+        matches!(self, Self::Collection(_))
     }
 }
 
 #[component]
 pub fn MainWindowView() -> impl IntoView {
     let (logged_in, set_logged_in) = signal(false);
+    let (app_mode, set_app_mode) = signal(AppMode::Unconfigured);
+    let (local_item_count, set_local_item_count) = signal(0usize);
     let (login_url, set_login_url) = signal(String::new());
     let (login_device, set_login_device) = signal(String::new());
     let (login_error, set_login_error) = signal(String::new());
@@ -57,7 +57,7 @@ pub fn MainWindowView() -> impl IntoView {
 
     let show_toast = Callback::new(move |msg: String| {
         set_toast.set(Some(msg.clone()));
-        set_timeout_ms(2200, move || {
+        set_timeout_ms(2600, move || {
             if toast.get_untracked().as_deref() == Some(msg.as_str()) {
                 set_toast.set(None);
             }
@@ -100,6 +100,7 @@ pub fn MainWindowView() -> impl IntoView {
             bridge::subscribe_store_events(store, apply_snapshot).await;
             if let Ok(s) = bridge::fetch_settings().await { bridge::apply_theme_and_glass(&s); set_settings.set(Some(s)); }
             if let Ok(st) = bridge::fetch_auth_status().await {
+                set_app_mode.set(st.mode); set_local_item_count.set(st.local_item_count);
                 set_logged_in.set(st.logged_in); set_login_url.set(st.server_url); set_login_device.set(st.device_name);
             }
             if let Ok(snap) = bridge::fetch_snapshot_with_retry().await { apply_snapshot(snap); }
@@ -120,8 +121,22 @@ pub fn MainWindowView() -> impl IntoView {
     let on_logout = Callback::new(move |_| {
         spawn_local(async move {
             if let Err(err) = bridge::logout().await { show_toast.run(err.to_string()); return; }
-            set_logged_in.set(false);
-            set_route.set(MainRoute::Home);
+            if let Ok(st) = bridge::fetch_auth_status().await { set_local_item_count.set(st.local_item_count); }
+            set_app_mode.set(AppMode::Unconfigured); set_logged_in.set(false); set_route.set(MainRoute::Home);
+        });
+    });
+
+    let on_connected_server = Callback::new(move |res: ConnectServerResult| {
+        set_app_mode.set(AppMode::Remote); set_logged_in.set(true); set_route.set(MainRoute::Home);
+        let msg = if res.imported_count > 0 {
+            format!("已连接服务器，成功导入 {} 条本地待办", res.imported_count)
+        } else {
+            "已切换到远程服务器".into()
+        };
+        show_toast.run(msg);
+        spawn_local(async move {
+            if let Ok(s) = bridge::fetch_settings().await { set_settings.set(Some(s)); }
+            if let Ok(snap) = bridge::fetch_snapshot().await { apply_snapshot(snap); }
         });
     });
 
@@ -148,13 +163,20 @@ pub fn MainWindowView() -> impl IntoView {
                     return view! {
                         <MainLoginView
                             initial_url=login_url initial_device=login_device initial_error=login_error
+                            local_item_count=local_item_count
                             on_logged_in=Callback::new(move |url| {
                                 set_login_url.set(url); set_login_error.set(String::new());
-                                set_logged_in.set(true); set_route.set(MainRoute::Home);
+                                set_app_mode.set(AppMode::Remote); set_logged_in.set(true); set_route.set(MainRoute::Home);
                                 spawn_local(async move {
                                     if let Ok(s) = bridge::fetch_settings().await { set_settings.set(Some(s)); }
                                     if let Ok(snap) = bridge::fetch_snapshot().await { apply_snapshot(snap); }
                                 });
+                            })
+                            on_entered_local=Callback::new(move |snap| {
+                                set_login_error.set(String::new());
+                                set_app_mode.set(AppMode::Local); set_logged_in.set(true); set_route.set(MainRoute::Home);
+                                apply_snapshot(snap);
+                                spawn_local(async move { if let Ok(s) = bridge::fetch_settings().await { set_settings.set(Some(s)); } });
                             })
                         />
                     }.into_any();
@@ -173,31 +195,26 @@ pub fn MainWindowView() -> impl IntoView {
                             MainRoute::Home => view! {
                                 <MainHomeView
                                     all_items=all_items today=store.today now=now tz=store.tz conn=store.conn
-                                    quick_add_busy=actions.quick_add_busy
-                                    on_quick_add=actions.on_quick_add
+                                    quick_add_busy=actions.quick_add_busy on_quick_add=actions.on_quick_add
                                     on_open_edit=open_edit(MainRoute::Home)
-                                    on_open_done=Callback::new(move |_| set_route.set(MainRoute::Done))
-                                    on_open_all=Callback::new(move |_| set_route.set(MainRoute::All))
-                                    on_open_trash=Callback::new(move |_| set_route.set(MainRoute::Trash))
-                                    on_open_settings=Callback::new(move |_| set_route.set(MainRoute::Settings))
+                                    on_open_done=Callback::new(move |_| set_route.set(MainRoute::Collection(CollectionKind::Done)))
+                                    on_open_all=Callback::new(move |_| set_route.set(MainRoute::Collection(CollectionKind::All)))
+                                    on_open_trash=Callback::new(move |_| set_route.set(MainRoute::Collection(CollectionKind::Trash)))
+                                    on_open_settings=Callback::new(move |_| {
+                                        spawn_local(async move {
+                                            if let Ok(st) = bridge::fetch_auth_status().await { set_local_item_count.set(st.local_item_count); }
+                                        });
+                                        set_route.set(MainRoute::Settings);
+                                    })
                                     on_logout=on_logout
                                     on_toggle_item=actions.on_toggle_item on_delete_item=actions.on_delete_item
                                 />
                             }.into_any(),
-                            MainRoute::Done => view! {
-                                <MainCollectionView kind=CollectionKind::Done all_items=all_items today=store.today now=now tz=store.tz
-                                    on_back=back_home on_open_edit=open_edit(MainRoute::Done) on_toggle_item=actions.on_toggle_item
-                                    on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
-                            }.into_any(),
-                            MainRoute::All => view! {
-                                <MainCollectionView kind=CollectionKind::All all_items=all_items today=store.today now=now tz=store.tz
-                                    on_back=back_home on_open_edit=open_edit(MainRoute::All) on_toggle_item=actions.on_toggle_item
-                                    on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
-                            }.into_any(),
-                            MainRoute::Trash => view! {
-                                <MainCollectionView kind=CollectionKind::Trash all_items=all_items today=store.today now=now tz=store.tz
-                                    on_back=back_home on_open_edit=open_edit(MainRoute::Trash) on_toggle_item=actions.on_toggle_item
-                                    on_delete_item=actions.on_delete_item on_restore_item=actions.on_restore_item />
+                            MainRoute::Collection(kind) => view! {
+                                <MainCollectionView kind=kind all_items=all_items today=store.today now=now tz=store.tz
+                                    on_back=back_home on_open_edit=open_edit(MainRoute::Collection(kind))
+                                    on_toggle_item=actions.on_toggle_item on_delete_item=actions.on_delete_item
+                                    on_restore_item=actions.on_restore_item />
                             }.into_any(),
                             MainRoute::NewItem => view! {
                                 <MainItemFormView item=None today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
@@ -206,8 +223,9 @@ pub fn MainWindowView() -> impl IntoView {
                                 <MainItemFormView item=Some(it) today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::Settings => view! {
-                                <MainSettingsView settings=settings on_back=back_home
-                                    on_saved=Callback::new(move |s| set_settings.set(Some(s))) on_logout=on_logout />
+                                <MainSettingsView app_mode=app_mode local_item_count=local_item_count settings=settings on_back=back_home
+                                    on_saved=Callback::new(move |s| set_settings.set(Some(s)))
+                                    on_connected_server=on_connected_server on_logout=on_logout />
                             }.into_any(),
                         }}
                         <Show when=move || route.get().is_list_view()>

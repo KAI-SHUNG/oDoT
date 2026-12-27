@@ -6,6 +6,7 @@ pub enum ConnState {
     Connected,
     Syncing,
     Offline,
+    Local,
 }
 
 #[component]
@@ -14,11 +15,13 @@ pub fn ConnDot(#[prop(into)] state: Signal<ConnState>) -> impl IntoView {
         ConnState::Connected => "connected",
         ConnState::Syncing => "syncing",
         ConnState::Offline => "offline",
+        ConnState::Local => "local",
     };
     let label = move || match state.get() {
         ConnState::Connected => "已同步",
         ConnState::Syncing => "同步中",
         ConnState::Offline => "离线",
+        ConnState::Local => "本地",
     };
 
     view! {

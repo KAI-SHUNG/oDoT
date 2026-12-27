@@ -360,6 +360,9 @@ impl SyncService {
     }
 
     pub fn handle_disconnected(&self) {
+        if self.session.mode() == client_core::AppMode::Local {
+            return;
+        }
         let is_logged_out = self.api.token().is_none();
         self.set_conn(if is_logged_out {
             ConnStatus::LoggedOut
@@ -566,12 +569,15 @@ mod tests {
         sink: Arc<RecordingSink>,
     ) -> SyncService {
         let creds = Arc::new(MemoryCredentialStore::default());
+        let local = Arc::new(crate::core::local_store::SqliteLocalStore::open_in_memory().unwrap());
         let session = Arc::new(SessionService::new(
             api.clone(),
             creds,
             cache.clone(),
+            local,
             store.clone(),
             sink.clone(),
+            Arc::new(Notify::new()),
             Arc::new(Notify::new()),
         ));
         SyncService::new(api, cache, store, sink, session)

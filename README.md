@@ -3,9 +3,7 @@
 
 # oDoT
 
-<strong>
-  only Do on Time
-</strong>
+**only Doing one Thing**
 
 <p>
   <img src="https://img.shields.io/badge/Version-v1.0.0-1875ea?style=flat-square" alt="Version v1.0.0" />
