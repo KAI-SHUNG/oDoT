@@ -28,9 +28,6 @@
       "../../../assets/icons/app/icon.ico"
     ],
     "linux": {
-      "deb": {
-        "depends": []
-      },
       "appimage": {
         "bundleMediaFramework": false
       }
