@@ -116,10 +116,24 @@ impl ChannelRepo for SqliteStore {
         row.as_ref().map(row_to_stored_channel).transpose()
     }
 
+    async fn find_web_push_channel_by_subscription_key(
+        &self,
+        subscription_key: &str,
+    ) -> Result<Option<StoredChannel>, AppError> {
+        let sql = format!(
+            "{SELECT_CHANNEL_WITH_LAST_DELIVERY} WHERE c.subscription_key = ? AND c.type = 'web_push'"
+        );
+        let row = sqlx::query(&sql)
+            .bind(subscription_key)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(row_to_stored_channel).transpose()
+    }
+
     async fn insert_channel(&self, rec: &NewStoredChannel) -> Result<StoredChannel, AppError> {
         sqlx::query(
-            "INSERT INTO channels(id, type, name, enabled, config, session_id, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO channels(id, type, name, enabled, config, session_id, subscription_key, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(rec.id.to_string())
         .bind(ch_type_str(rec.kind))
@@ -127,12 +141,40 @@ impl ChannelRepo for SqliteStore {
         .bind(if rec.enabled { 1i64 } else { 0 })
         .bind(&rec.encrypted_config_json)
         .bind(rec.session_id.map(|s| s.to_string()))
+        .bind(rec.subscription_key.as_deref())
         .bind(rec.now.as_millisecond())
         .bind(rec.now.as_millisecond())
         .execute(&self.pool)
         .await?;
 
         self.get_channel(rec.id).await
+    }
+
+    async fn insert_channel_if_absent(
+        &self,
+        rec: &NewStoredChannel,
+    ) -> Result<Option<StoredChannel>, AppError> {
+        let res = sqlx::query(
+            "INSERT INTO channels(id, type, name, enabled, config, session_id, subscription_key, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(rec.id.to_string())
+        .bind(ch_type_str(rec.kind))
+        .bind(rec.name.trim())
+        .bind(if rec.enabled { 1i64 } else { 0 })
+        .bind(&rec.encrypted_config_json)
+        .bind(rec.session_id.map(|s| s.to_string()))
+        .bind(rec.subscription_key.as_deref())
+        .bind(rec.now.as_millisecond())
+        .bind(rec.now.as_millisecond())
+        .execute(&self.pool)
+        .await;
+
+        match res {
+            Ok(_) => self.get_channel(rec.id).await.map(Some),
+            Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => Ok(None),
+            Err(err) => Err(err.into()),
+        }
     }
 
     async fn update_channel(

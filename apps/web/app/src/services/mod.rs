@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod channels;
 pub mod items;
+pub mod push_subscription;
 pub mod settings;
 
 use async_trait::async_trait;
@@ -14,6 +15,10 @@ use std::sync::Arc;
 pub use auth::AuthService;
 pub use channels::ChannelService;
 pub use items::ItemService;
+pub use push_subscription::{
+    LocalPushStatus, PushSubscriptionService, VapidKeyState, derive_local_push_status,
+    find_matching_web_push_channel,
+};
 pub use settings::SettingsService;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

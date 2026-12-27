@@ -1,15 +1,17 @@
+use crate::channel_codec::decrypt_stored_channel;
 use crate::clock::Clock;
 use crate::config::NotifyConfig;
 use crate::events::EventHub;
 use crate::notify::{
-    DeliveryContext, Notifier, NotifyError, SendOutcome, bark::BarkNotifier,
-    desktop::DesktopNotifier, web_push::WebPushNotifier, webhook::WebhookNotifier,
+    DeliveryContext, Notifier, NotifyError, SendOutcome, TestNotificationSender,
+    bark::BarkNotifier, desktop::DesktopNotifier, web_push::WebPushNotifier,
+    webhook::WebhookNotifier,
 };
 use crate::security::{SecretBox, VapidKeyPair};
-use crate::service::channels::decrypt_stored_channel;
 use crate::store::traits::{
     ChannelRepo, DeliveryTransition, ItemRepo, NotificationRepo, SettingsRepo,
 };
+use async_trait::async_trait;
 use protocol::{
     Channel, ChannelId, ChannelType, DeliveryState, ItemId, NotificationId, NotificationLevel,
     NotificationPayload, Timestamp,
@@ -179,6 +181,29 @@ impl Dispatcher {
             Arc::new(WebPushNotifier::new(vapid, config.web_push.clone())),
         );
 
+        Self::with_notifiers(
+            notifications,
+            items,
+            channels,
+            settings,
+            clock,
+            secret_box,
+            config,
+            notifiers,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_notifiers(
+        notifications: Arc<dyn NotificationRepo>,
+        items: Arc<dyn ItemRepo>,
+        channels: Arc<dyn ChannelRepo>,
+        settings: Arc<dyn SettingsRepo>,
+        clock: Arc<dyn Clock>,
+        secret_box: SecretBox,
+        config: NotifyConfig,
+        notifiers: HashMap<ChannelType, Arc<dyn Notifier>>,
+    ) -> Self {
         Self {
             notifications,
             items,
@@ -471,6 +496,13 @@ impl Dispatcher {
                 }
             }
         }
+    }
+}
+
+#[async_trait]
+impl TestNotificationSender for Dispatcher {
+    async fn send_test(&self, channel: Channel) -> Result<u64, NotifyError> {
+        Dispatcher::send_test(self, channel).await
     }
 }
 

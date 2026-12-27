@@ -97,6 +97,68 @@ impl SqliteStore {
             migrate_res
                 .map_err(|e| AppError::Internal(format!("migration 0003 failed: {e}")))?;
         }
+
+        // Migration 0004: add `channels.subscription_key` (idempotent) + backfill existing
+        // `web_push` rows + create unique partial index without touching channel IDs or FKs.
+        const WEB_PUSH_IDENTITY_SQL: &str =
+            include_str!("../../migrations/0004_web_push_identity.sql");
+        let existing_cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('channels')")
+                .fetch_all(&self.pool)
+                .await?;
+        if !existing_cols.iter().any(|c| c == "subscription_key") {
+            sqlx::query("ALTER TABLE channels ADD COLUMN subscription_key TEXT")
+                .execute(&self.pool)
+                .await
+                .map_err(|e| AppError::Internal(format!("migration 0004 add column failed: {e}")))?;
+        }
+
+        let unkeyed_rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, config FROM channels \
+             WHERE type = 'web_push' AND subscription_key IS NULL \
+             ORDER BY updated_at DESC, created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        if !unkeyed_rows.is_empty() {
+            let mut seen_keys: std::collections::HashSet<String> = sqlx::query_scalar(
+                "SELECT subscription_key FROM channels \
+                 WHERE type = 'web_push' AND subscription_key IS NOT NULL",
+            )
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .collect();
+
+            for (id, config_json) in unkeyed_rows {
+                let endpoint = serde_json::from_str::<serde_json::Value>(&config_json)
+                    .ok()
+                    .and_then(|v| v.get("endpoint")?.as_str().map(str::to_string));
+                let Some(ep) = endpoint.filter(|s| !s.trim().is_empty()) else {
+                    continue;
+                };
+                let key = crate::channel_codec::web_push_subscription_key(&ep);
+                if seen_keys.insert(key.clone()) {
+                    sqlx::query("UPDATE channels SET subscription_key = ? WHERE id = ?")
+                        .bind(&key)
+                        .bind(&id)
+                        .execute(&self.pool)
+                        .await?;
+                } else {
+                    // Older duplicate from pre-0004 DB: disable without breaking deliveries FKs.
+                    sqlx::query("UPDATE channels SET enabled = 0, subscription_key = NULL WHERE id = ?")
+                        .bind(&id)
+                        .execute(&self.pool)
+                        .await?;
+                }
+            }
+        }
+
+        sqlx::raw_sql(WEB_PUSH_IDENTITY_SQL)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("migration 0004 index failed: {e}")))?;
+
         Ok(())
     }
 

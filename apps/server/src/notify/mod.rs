@@ -33,3 +33,10 @@ pub trait Notifier: Send + Sync {
     fn channel_type(&self) -> ChannelType;
     async fn send(&self, ctx: &DeliveryContext) -> Result<SendOutcome, NotifyError>;
 }
+
+/// Narrow interface for synchronous channel test-sends, decoupling `service::channels` from
+/// the concrete `Dispatcher` implementation.
+#[async_trait]
+pub trait TestNotificationSender: Send + Sync {
+    async fn send_test(&self, channel: Channel) -> Result<u64, NotifyError>;
+}

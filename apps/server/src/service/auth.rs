@@ -253,7 +253,19 @@ mod tests {
             Ok(std::collections::HashMap::new())
         }
         async fn find_desktop_channel_by_session(&self, _sid: SessionId) -> Result<Option<StoredChannel>, AppError> { Ok(None) }
+        async fn find_web_push_channel_by_subscription_key(
+            &self,
+            _subscription_key: &str,
+        ) -> Result<Option<StoredChannel>, AppError> {
+            Ok(None)
+        }
         async fn insert_channel(&self, _rec: &NewStoredChannel) -> Result<StoredChannel, AppError> { unreachable!() }
+        async fn insert_channel_if_absent(
+            &self,
+            _rec: &NewStoredChannel,
+        ) -> Result<Option<StoredChannel>, AppError> {
+            unreachable!()
+        }
         async fn update_channel(&self, _id: ChannelId, _n: &str, _e: bool, _c: &str, _now: Timestamp) -> Result<StoredChannel, AppError> { unreachable!() }
         async fn delete_channel(&self, _id: ChannelId) -> Result<(), AppError> { Ok(()) }
         async fn disable_channel(&self, _id: ChannelId, _now: Timestamp) -> Result<(), AppError> { Ok(()) }

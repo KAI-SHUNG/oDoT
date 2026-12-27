@@ -1260,7 +1260,8 @@ async fn legacy_channels_table_migrates_to_support_web_push_without_losing_deliv
 
     // Inserting a web_push channel must now succeed
     sqlx::query(
-        "INSERT INTO channels VALUES ('ch-wp', 'web_push', 'New iPhone', 1, '{}', NULL, 2000, 2000)",
+        "INSERT INTO channels(id, type, name, enabled, config, session_id, created_at, updated_at) \
+         VALUES ('ch-wp', 'web_push', 'New iPhone', 1, '{}', NULL, 2000, 2000)",
     )
     .execute(&store.pool)
     .await
@@ -1463,7 +1464,10 @@ async fn conditional_delivery_writeback_cannot_overwrite_acked_state() {
     let now: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
     let ch_id = ChannelId::new();
     let notif_id = NotificationId::new();
-    sqlx::query("INSERT INTO channels VALUES (?, 'desktop', 'PC', 1, '{}', NULL, ?, ?)")
+    sqlx::query(
+        "INSERT INTO channels(id, type, name, enabled, config, session_id, created_at, updated_at) \
+         VALUES (?, 'desktop', 'PC', 1, '{}', NULL, ?, ?)",
+    )
         .bind(ch_id.to_string())
         .bind(now.as_millisecond())
         .bind(now.as_millisecond())
@@ -1521,4 +1525,110 @@ async fn conditional_delivery_writeback_cannot_overwrite_acked_state() {
         .await
         .unwrap();
     assert_eq!(state, "acked");
+}
+
+#[tokio::test]
+async fn web_push_concurrent_registration_deduplicates_and_migration_0004_backfills_keys() {
+    // Part 1: Concurrent/repeated POST /api/v1/channels for the same endpoint keeps 1 channel.
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+    let payload = serde_json::json!({
+        "type": "web_push",
+        "name": "My iPhone",
+        "enabled": true,
+        "config": {
+            "endpoint": "https://web.push.apple.com/concurrent-sub-1",
+            "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+            "auth": "BTBZMqHH6r4Tts7J_aSIgg"
+        }
+    });
+
+    let (r1, r2, r3) = tokio::join!(
+        json_req(
+            &env.app,
+            Method::POST,
+            "/api/v1/channels",
+            Some(&token),
+            &[],
+            Some(payload.clone()),
+        ),
+        json_req(
+            &env.app,
+            Method::POST,
+            "/api/v1/channels",
+            Some(&token),
+            &[],
+            Some(payload.clone()),
+        ),
+        json_req(
+            &env.app,
+            Method::POST,
+            "/api/v1/channels",
+            Some(&token),
+            &[],
+            Some(payload),
+        ),
+    );
+    assert_eq!(r1.0, StatusCode::CREATED);
+    assert_eq!(r2.0, StatusCode::CREATED);
+    assert_eq!(r3.0, StatusCode::CREATED);
+    assert_eq!(r1.1["id"], r2.1["id"]);
+    assert_eq!(r2.1["id"], r3.1["id"]);
+
+    let (ls, lv) = json_req(&env.app, Method::GET, "/api/v1/channels", Some(&token), &[], None).await;
+    assert_eq!(ls, StatusCode::OK);
+    let list: Vec<Channel> = serde_json::from_value(lv).unwrap();
+    assert_eq!(list.len(), 1, "concurrent duplicate registrations must keep a single channel");
+
+    // Part 2: Pre-0004 DB with duplicate web_push rows + deliveries migrates cleanly without
+    // losing channel IDs or breaking foreign keys.
+    let store = SqliteStore::connect_memory().await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0001_init.sql"))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0002_fts.sql"))
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO channels(id, type, name, enabled, config, session_id, created_at, updated_at) VALUES \
+         ('ch-old-dup', 'web_push', 'Old iPhone', 1, '{\"endpoint\":\"https://web.push.apple.com/legacy-1\",\"p256dh\":\"x\",\"auth\":\"y\"}', NULL, 1000, 1000), \
+         ('ch-newest',  'web_push', 'New iPhone', 1, '{\"endpoint\":\"https://web.push.apple.com/legacy-1\",\"p256dh\":\"x\",\"auth\":\"y\"}', NULL, 1500, 2000)",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO notifications VALUES ('n-leg', NULL, 'r-leg', 'T', 'B', 'active', 1000, 1000); \
+         INSERT INTO deliveries VALUES ('d-leg', 'n-leg', 'ch-old-dup', 'sent', 1, NULL, NULL, 1000);",
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+
+    store.migrate().await.unwrap();
+
+    let (newest_enabled, newest_key): (i64, Option<String>) =
+        sqlx::query_as("SELECT enabled, subscription_key FROM channels WHERE id = 'ch-newest'")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+    assert_eq!(newest_enabled, 1);
+    assert!(newest_key.is_some());
+
+    let (old_enabled, old_key): (i64, Option<String>) =
+        sqlx::query_as("SELECT enabled, subscription_key FROM channels WHERE id = 'ch-old-dup'")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+    assert_eq!(old_enabled, 0, "older duplicate must be disabled without deleting FK target");
+    assert!(old_key.is_none());
+
+    let deliv_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM deliveries WHERE id = 'd-leg'")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+    assert_eq!(deliv_count, 1, "existing delivery FK row must be preserved");
 }

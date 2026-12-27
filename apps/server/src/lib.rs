@@ -1,5 +1,6 @@
 pub mod api;
 pub mod app;
+pub mod channel_codec;
 pub mod cli;
 pub mod clock;
 pub mod config;

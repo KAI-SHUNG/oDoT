@@ -1,6 +1,6 @@
 # 13 · oDoT 跨端行为、通知与独立运行改造方案
 
-**2026-12-26 · 代码审查与实施建议 · 批次 1–4（含 C1–C3 / N1 / N4 / A1–A4 / S1–S2 / B1–B3 / R1–R3）已全部完成（`refactor` 分支），批次 5–6（单机独立运行 / 离线写队列）及 N2/N3 细粒度拆分按需实施**
+**2026-12-26 · 代码审查与实施建议 · 批次 1–4 及通知收口（C1–C3 / N1–N4 / A1–A4 / S1–S2 / B1–B3 / R1–R3）已全部完成（`refactor` 分支），批次 5–6（单机独立运行 / 离线写队列）按产品需要启动**
 
 基线为 `c2635e7`（PWA Web Push 提交），包含 iOS PWA 通知、迁移 0003 和 Service Worker。行号按当前文件从 1 开始，范围含首尾。所有源码链接相对于本文件，若行号移动，以旁边的符号名和行为为准。标注“新增”的路径是建议落点，尚无行号。
 
@@ -71,7 +71,7 @@
 
 **协议迁移顺序**　现有 SSE 使用 `id` 和必填 `item_id`，Web Push 使用 `notification_id` 和 `url`。先写双格式读入和旧样例测试，保持线上字段不变，分通道转换。旧 SSE 接收方不能直接读 `null`，对无事项测试通知采用能力协商或单独兼容事件，等客户端支持再切换。涉及 API 时依次更新 protocol、服务端、OpenAPI 和变更记录、client、两端，保留旧版 SW 缓存窗口。
 
-### N2 · Web 端订阅生命周期
+### N2 · Web 端订阅生命周期 [DONE]
 
 建议将现有 `apps/web/app/src/push.rs` 逐步移为 `push/mod.rs` 配合下面的文件。迁移时删除原同名入口，避免模块重复。平台能力和浏览器对象留在 Web。
 
@@ -88,7 +88,7 @@
 [Apple Web Push 指南](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)和 [WebKit 的 iOS 说明](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)给出了主屏幕应用、用户手势、系统推送服务和可见通知的限制。这里的本机授权流程需要在 iPhone 主屏幕启动的 PWA 上验收。
 
 
-### N3 · 发送器、订阅失效与投递状态（条件写回与 ACK 保护：[DONE]）
+### N3 · 发送器、订阅失效与投递状态 [DONE]
 
 **服务端文件拆分**
 

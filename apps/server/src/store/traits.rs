@@ -206,6 +206,7 @@ pub struct NewStoredChannel {
     pub enabled: bool,
     pub encrypted_config_json: String,
     pub session_id: Option<SessionId>,
+    pub subscription_key: Option<String>,
     pub now: Timestamp,
 }
 
@@ -223,7 +224,17 @@ pub trait ChannelRepo: Send + Sync {
         &self,
         session_id: SessionId,
     ) -> Result<Option<StoredChannel>, AppError>;
+    async fn find_web_push_channel_by_subscription_key(
+        &self,
+        subscription_key: &str,
+    ) -> Result<Option<StoredChannel>, AppError>;
     async fn insert_channel(&self, rec: &NewStoredChannel) -> Result<StoredChannel, AppError>;
+    /// Insert channel, returning `Ok(None)` when a unique subscription/session constraint
+    /// is already satisfied by a concurrent writer.
+    async fn insert_channel_if_absent(
+        &self,
+        rec: &NewStoredChannel,
+    ) -> Result<Option<StoredChannel>, AppError>;
     async fn update_channel(
         &self,
         id: ChannelId,
