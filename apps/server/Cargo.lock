@@ -1633,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "serde",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "quickadd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "protocol",

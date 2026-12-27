@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "protocol",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "protocol",
@@ -2972,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "serde",
@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "quickadd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "protocol",
@@ -4657,7 +4657,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "client-core",
@@ -5024,7 +5024,7 @@ dependencies = [
 
 [[package]]
 name = "win-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "client",
@@ -5054,7 +5054,7 @@ dependencies = [
 
 [[package]]
 name = "win-ipc-types"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "protocol",
  "serde",
@@ -5063,7 +5063,7 @@ dependencies = [
 
 [[package]]
 name = "win-ui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "client-core",
