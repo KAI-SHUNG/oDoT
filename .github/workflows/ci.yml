@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  decoupling:
+    name: Architecture & Decoupling Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run decoupling check (bash)
+        run: bash scripts/check-decoupling.sh
+
+  crates-server-web:
+    name: Crates, Server & Web (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates -> target
+            apps/server -> target
+            apps/web -> target
+      - name: Test shared crates
+        run: cargo test --manifest-path crates/Cargo.toml --workspace
+      - name: Check shared crates WASM target
+        run: cargo check -p protocol -p quickadd -p client-core --target wasm32-unknown-unknown --manifest-path crates/Cargo.toml
+      - name: Test server (unit + integration)
+        run: cargo test --manifest-path apps/server/Cargo.toml
+      - name: Test web workspace
+        run: cargo test --manifest-path apps/web/Cargo.toml --workspace
+      - name: Check web WASM app
+        run: cargo check --target wasm32-unknown-unknown --manifest-path apps/web/app/Cargo.toml
+      - name: Test Web Service Worker notifications
+        run: node --test apps/web/app/tests/sw-notification.test.mjs
+
+  desktop-windows:
+    name: Desktop Client (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop -> target
+      - name: Run decoupling check (PowerShell)
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/check-decoupling.ps1
+      - name: Test desktop workspace
+        run: cargo test --manifest-path apps/desktop/Cargo.toml --workspace
+      - name: Check desktop WASM UI
+        run: cargo check --target wasm32-unknown-unknown --manifest-path apps/desktop/ui/Cargo.toml
