@@ -26,6 +26,7 @@
 | 11 | [部署与运维](11-deployment.md) | 端口规划、systemd、Caddy、Docker、备份、升级、监控 |
 | 12 | [测试、里程碑与决策记录](12-testing-roadmap.md) | 测试策略、开发里程碑、ADR 决策记录、风险清单 |
 | 13 | [跨端行为、通知与独立运行改造方案](13-client-refactoring-and-standalone.md) | 代码审查与建议，含日历、撤销、Web Push、同步、本地库及验收用例 |
+| 14 | [跨端更新提示、泛用运维更新与 CLI/TUI 演进计划](14-update-and-release-plan.md) | `manifest.json` 统一版本真源、`client-core` 共享更新规则、桌面自动提示、泛用 `update.sh` 与未来 CLI/TUI `self-update` |
 
 ## 阅读路径
 
