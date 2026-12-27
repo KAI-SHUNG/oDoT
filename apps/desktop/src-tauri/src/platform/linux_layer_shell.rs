@@ -5,7 +5,7 @@
 //! binaries & AppImages launch cleanly on every Linux distribution, while automatically enabling
 //! native top-center Overlay anchoring when the compositor and library are available.
 
-use gtk::glib::translate::ToGlibPtr;
+use gtk::glib::object::ObjectType;
 use gtk::prelude::Cast;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::OnceLock;
@@ -94,7 +94,7 @@ pub fn init_island_layer_window<R: Runtime>(win: &WebviewWindow<R>, top_margin: 
         return false;
     };
     let base: gtk::Window = gtk_win.upcast();
-    let ptr = base.to_glib_none().0 as *mut c_void;
+    let ptr = base.as_ptr() as *mut c_void;
     let ns = CString::new("odot-island").expect("valid cstr");
 
     // SAFETY: `ptr` is a valid GTK3 `GtkWindow*` owned by Tauri on the main GTK thread.
@@ -119,7 +119,7 @@ pub fn set_island_keyboard_interactive<R: Runtime>(win: &WebviewWindow<R>, inter
         return;
     };
     let base: gtk::Window = gtk_win.upcast();
-    let ptr = base.to_glib_none().0 as *mut c_void;
+    let ptr = base.as_ptr() as *mut c_void;
     let mode = if interactive {
         GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND
     } else {

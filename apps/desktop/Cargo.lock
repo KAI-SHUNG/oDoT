@@ -2562,6 +2562,7 @@ dependencies = [
  "futures-lite",
  "log",
  "mac-notification-sys",
+ "serde",
  "tauri-winrt-notification",
  "zbus",
 ]
@@ -6001,4 +6002,7 @@ checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
 dependencies = [
  "futures-core",
  "futures-io",
+ "libc",
+ "windows-sys 0.61.2",
+ "zocket",
 ]
