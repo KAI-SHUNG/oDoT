@@ -1633,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jiff",
  "serde",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "quickadd"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jiff",
  "protocol",
@@ -2034,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "argon2",
  "async-trait",

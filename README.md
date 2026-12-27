@@ -6,7 +6,7 @@
 **only Doing one Thing**
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.0.0-1875ea?style=flat-square" alt="Version v1.0.0" />
+  <img src="https://img.shields.io/badge/Version-v1.0.1-1875ea?style=flat-square" alt="Version v1.0.1" />
   <img src="https://img.shields.io/badge/API-v1-0c55bd?style=flat-square" alt="API v1" />
   <img src="https://img.shields.io/badge/Rust-1.85%2B%20(2024)-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.85+" />
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20Web%20%26%20iOS%20PWA-247a4d?style=flat-square" alt="Supported Platforms" />

@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "protocol",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jiff",
  "protocol",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "client",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-ipc-types"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "client-core",
  "protocol",
@@ -810,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "client-core",
@@ -3123,7 +3123,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jiff",
  "serde",
@@ -3143,7 +3143,7 @@ dependencies = [
 
 [[package]]
 name = "quickadd"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "jiff",
  "protocol",
@@ -4879,7 +4879,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "async-trait",
  "client-core",
