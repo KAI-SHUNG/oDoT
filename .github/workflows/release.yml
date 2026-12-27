@@ -166,9 +166,14 @@ jobs:
         with:
           path: dist-all
           merge-multiple: true
-      - name: Generate SHA256SUMS.txt
+      - name: Flatten artifacts and generate SHA256SUMS.txt
         working-directory: dist-all
-        run: sha256sum * > SHA256SUMS.txt
+        run: |
+          find . -mindepth 2 -type f -exec mv -t . -- {} +
+          find . -mindepth 1 -type d -empty -delete
+          ls -lh
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
