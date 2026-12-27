@@ -9,6 +9,7 @@ use crate::router::{WebRoute, current_route, sync_browser_url};
 use crate::services::WebServices;
 use crate::shell_actions::{build_shell_actions, handle_shell_keydown, resolve_edit_deep_link};
 use crate::store::AppStore;
+use crate::sw_update;
 use crate::sync::SyncController;
 use crate::theme::set_page_surface;
 use leptos::prelude::*;
@@ -229,6 +230,11 @@ fn AuthenticatedShell(
 pub fn App() -> impl IntoView {
     let store = AppStore::new();
     provide_context(store);
+    let (sw_update_ready, set_sw_update_ready) = signal(false);
+
+    Effect::new(move |_| {
+        sw_update::watch_sw_update(Callback::new(move |()| set_sw_update_ready.set(true)));
+    });
 
     let (config, set_config) = signal(Option::<RuntimeConfig>::None);
     // Reuse a single `WebServices` instance per authenticated session instead of rebuilding on render.
@@ -347,5 +353,14 @@ pub fn App() -> impl IntoView {
             }
             .into_any()
         }}
+        <Show when=move || sw_update_ready.get()>
+            <button
+                type="button"
+                class="dtd-toast-pill is-action"
+                on:click=move |_| sw_update::apply_sw_update()
+            >
+                "网页端已更新 · 点击刷新"
+            </button>
+        </Show>
     }
 }

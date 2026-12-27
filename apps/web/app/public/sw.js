@@ -1,5 +1,5 @@
 // oDoT Service Worker: caches app shell only (never API responses) and handles Web Push notifications.
-const CACHE_NAME = "odot-shell-v3";
+const CACHE_NAME = "odot-shell-v4";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/favicon.svg", "/icons/icon-192.png"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,9 +59,13 @@ function resolveNotificationTarget(data, origin) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).then(() => self.skipWaiting())
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)));
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

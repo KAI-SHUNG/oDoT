@@ -10,6 +10,7 @@ mod services;
 mod shell_actions;
 mod storage;
 mod store;
+mod sw_update;
 mod sync;
 mod theme;
 

@@ -18,12 +18,15 @@ function createSwHarness({ clients = [] } = {}) {
   const shown = [];
   const opened = [];
 
+  let skipWaitingCalls = 0;
   const selfObj = {
     location: { origin: "https://todo.example.com" },
     addEventListener(type, fn) {
       listeners.set(type, fn);
     },
-    skipWaiting: async () => {},
+    skipWaiting: async () => {
+      skipWaitingCalls += 1;
+    },
     registration: {
       showNotification: async (title, options) => {
         shown.push({ title, options });
@@ -91,7 +94,19 @@ function createSwHarness({ clients = [] } = {}) {
     return { closed };
   }
 
-  return { shown, opened, dispatchPush, dispatchClick };
+  function dispatchMessage(data) {
+    const fn = listeners.get("message");
+    if (fn) fn({ data });
+  }
+
+  return {
+    shown,
+    opened,
+    dispatchPush,
+    dispatchClick,
+    dispatchMessage,
+    getSkipWaitingCalls: () => skipWaitingCalls,
+  };
 }
 
 test("consumes item, test, legacy, and unknown-action protocol fixtures", async () => {
@@ -184,4 +199,14 @@ test("notificationclick uses second healthy window if first fails navigation", a
     "good.focus",
   ]);
   assert.deepEqual(harness.opened, []);
+});
+
+test("message SKIP_WAITING triggers skipWaiting while unrelated messages are ignored", async () => {
+  const harness = createSwHarness();
+  harness.dispatchMessage(null);
+  harness.dispatchMessage({ type: "PING" });
+  assert.equal(harness.getSkipWaitingCalls(), 0);
+
+  harness.dispatchMessage({ type: "SKIP_WAITING" });
+  assert.equal(harness.getSkipWaitingCalls(), 1);
 });
