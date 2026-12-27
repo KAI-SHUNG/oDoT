@@ -1,0 +1,285 @@
+<div align="center">
+
+<img src="assets/icons/app/128x128@2x.png" alt="oDoT" width="104" height="104" />
+
+**only Do on Time**
+
+<p>
+  <img src="https://img.shields.io/badge/Version-v1.0.0-1875ea?style=flat-square" alt="Version v1.0.0" />
+  <img src="https://img.shields.io/badge/API-v1-0c55bd?style=flat-square" alt="API v1" />
+  <img src="https://img.shields.io/badge/Rust-1.85%2B%20(2024)-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.85+" />
+  <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%2010%2F11%20%7C%20Web%20%26%20iOS%20PWA-247a4d?style=flat-square" alt="Supported Platforms" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
+</p>
+
+**oDoT** 是一款轻量、自托管、全栈 Rust 的跨端日程与待办工具：服务端统一存储与提醒调度，提供 Windows 顶部润毛玻璃灵动胶囊、Web / iOS PWA 与多通道实时提醒。
+
+<p>
+  <a href="#preview">界面预览</a> ·
+  <a href="#features">核心特色</a> ·
+  <a href="#architecture">系统架构</a> ·
+  <a href="#quick-start">快速开始</a> ·
+  <a href="#shortcuts">快捷键</a> ·
+  <a href="#deployment">部署运维</a> ·
+  <a href="#docs">文档索引</a> ·
+  <a href="#license">License</a>
+</p>
+
+</div>
+
+---
+
+<a id="preview"></a>
+## 🖼️ 界面预览
+
+### 🪟 Windows 顶部灵动胶囊（常驻微胶囊 ⇄ 展开态）
+
+<div align="center">
+  <img src="docs/assets/screenshots/win-island.png" alt="Windows 顶部灵动胶囊收起态与展开态" width="100%" />
+  <p><sub>屏幕顶部常驻极透润毛玻璃微胶囊，不遮挡工作区与标签页；按下 <code>Alt + /</code> 弹性展开为圆角卡片，光标自动聚焦输入框，仅呈现今日与明日待办，<code>Esc</code> 或点击外部自动收折。</sub></p>
+</div>
+
+### 📱 手机端 UI（Web / iOS PWA） & 🖥️ Windows 桌面主界面
+
+<table>
+  <tr>
+    <th width="50%">📱 手机端 UI（iOS Safari / PWA）</th>
+    <th width="50%">🖥️ Windows 托盘静默主界面</th>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/mobile-ui.png" alt="oDoT 手机端 Web / iOS PWA 界面" width="320" />
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/win-main.png" alt="oDoT Windows 桌面主界面" width="320" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <sub>浅色卡片 + 蓝色控件极简风格，支持添加到 iOS / Android 主屏幕独立运行、安全区适配、左滑两段删除与 3 秒待完成防误触。</sub>
+    </td>
+    <td>
+      <sub>平时静默驻留系统托盘，按 <code>Alt + Shift + /</code> 按需唤出紧凑窄竖版微透明窗口（隐藏最小化/最大化按钮，关闭即回收到托盘），与移动端共享统一单栏卡片体验。</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="features"></a>
+## ✨ 核心特色
+
+- **🪟 Windows 顶部灵动岛 + 托盘静默主体**
+  - 顶部微胶囊常驻屏幕居中（支持位置锁定、全屏自动避让、透明度与白蒙版调节），随时瞄一眼当前时间、最紧急事项与今明计数。
+  - 按 `Alt + /` 零掉帧弹性展开，**严格零多余按钮**：仅保留快速输入框与「今天 / 明天」列表，全键盘完成新增、勾选、行内编辑、删除及 `Ctrl+Z` / `Ctrl+Y` 撤销重做。
+  - 完整主界面平时静默在系统托盘，不占任务栏，按 `Alt + Shift + /` 或单击托盘图标按需唤出。
+
+- **📱 响应式 Web 与 iOS / Android PWA**
+  - 统一浅色卡片与蓝色主视觉，支持**跟随系统 / 浅色 / 深色**三档主题（首屏同步初始化无闪白）。
+  - 支持添加到主屏幕独立窗口运行，适配 iOS 安全区与原生状态栏颜色；新建/编辑表单单页平铺，免除多级嵌套。
+
+- **⚡ 自然语言快速录入与精准日期语义**
+  - 内置轻量纯函数 `quickadd` 解析器（例如输入 `明天 9点 交周报` 自动识别日期与时间）。
+  - 完整区分**待办（Todo）**与**日程（Event）**，支持**无日期 / 仅日期 / 具体时间 / 时间区间**四种时间形态，基于 `jiff` 正确处理 IANA 时区、跨日自动刷新与夏令时。
+
+- **🔔 服务端单一调度，多通道实时送达**
+  - 提醒计时全部集中在服务端完成，避免多端重复响铃或关机漏提醒；支持服务宕机恢复后宽限补发与静默时段延迟投递。
+  - 原生支持多端并行扇出：**iOS Bark**（官方或自建）、**Web Push（iOS 16.4+ PWA 与现代浏览器原生通知）**、**Windows 原生交互式 Toast**（支持通知内直接点选“完成”或“稍后提醒”）。
+
+- **🔄 SSE 实时同步与开放统一 API**
+  - 多端通过 **REST + SSE（Server-Sent Events）** 增量同步，修改秒级触达所有在线设备，断网自动重连补齐。
+  - 所有客户端均只调用统一的 `/api/v1` 接口（附带自动导出的 [`api/openapi.json`](api/openapi.json)），方便接入 iOS 快捷指令、脚本与第三方自动化工作流。
+
+- **🦀 全栈 Rust 严格解耦，轻量化自托管**
+  - **零 Node.js 运行时依赖**：后端 `Axum + Tokio + SQLite (WAL)`，前端 `Leptos (WASM)`，桌面端 `Tauri 2`。
+  - **纯密码鉴权**：Argon2id 密码哈希 + 不透明 Bearer 会话令牌，单机 1 核 512MB VPS 即可长期稳定运行，自带 SQLite 在线热备。
+
+---
+
+<a id="architecture"></a>
+## 🏗️ 系统架构
+
+oDoT 遵循**“一个服务、三个独立应用、一套协议”**的解耦原则：`apps/server`、`apps/web`、`apps/win` 各自拥有独立的 Cargo Workspace 与 `Cargo.lock`，彼此**零代码依赖**，仅通过 `/api/v1` 协议协作，公共能力下沉至 `crates/`。
+
+```text
+oDoT/
+├── api/                    # 协议契约（openapi.json、CHANGELOG.md）
+├── assets/                 # 统一应用图标（SVG / PNG / ICO）与跨端 CSS 设计令牌
+├── crates/                 # 公共库工作区（被应用依赖，绝不反向依赖应用）
+│   ├── protocol/           # DTO、枚举、错误码、校验、深链路由与视图排序
+│   ├── quickadd/           # 自然语言快速输入解析（纯函数）
+│   ├── client/             # 类型化 HTTP / SSE 客户端（Native + WASM）
+│   ├── client-core/        # 客户端共享纯规则（动作、撤销栈、日历与通知决策）
+│   └── ui/                 # Leptos 跨端共享组件、表单状态机与快捷键映射
+├── apps/                   # 三个完全独立的应用工作区
+│   ├── server/             # API 服务 + 提醒调度器 + 多通道投递（odot-server）
+│   ├── web/                # Leptos WASM 前端 + 轻量静态托管服务（odot-web-host）
+│   └── win/                # Tauri 2 Windows 顶部灵动岛 + 托盘主窗口（odot-win）
+├── docs/                   # 完整架构、协议、UI、安全与部署设计文档
+└── scripts/                # 解耦校验、图标生成与服务端更新脚本
+```
+
+详细架构图与依赖约束见 [`docs/01-architecture.md`](docs/01-architecture.md)。
+
+---
+
+<a id="quick-start"></a>
+## 🚀 快速开始
+
+### 环境要求
+
+- **Rust**：`1.85+`（Edition 2024），建议使用 `rustup` 管理
+- **构建网页端 / Windows UI 额外需要**：
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  cargo install trunk
+  ```
+- **构建 Windows 桌面安装包额外需要**：Windows 10 1809+ / Windows 11（含 WebView2 运行时）及 `cargo install tauri-cli`
+
+---
+
+### 1. 启动后端服务（`apps/server`）
+
+```bash
+cd apps/server
+
+# 1) 生成访问密码的 Argon2id 哈希
+cargo run -- hash-password
+
+# 2) 使用环境变量快速启动（默认监听 127.0.0.1:8081，自动建库迁移）
+ODOT_AUTH__PASSWORD_HASH='<上一步输出的 $argon2id$... 哈希>' \
+  cargo run -- serve --port 8081
+```
+
+> 也可以复制 [`apps/server/config/odot-server.example.toml`](apps/server/config/odot-server.example.toml) 为 `server.toml` 写入 `auth.password_hash`，运行 `cargo run -- serve --config server.toml`。
+
+---
+
+### 2. 启动网页端（`apps/web`）
+
+#### 本地开发模式（热重载，自动将 `/api/` 代理到本机 `:8081`）
+
+```bash
+cd apps/web/app
+trunk serve --port 8080 --proxy-backend=http://127.0.0.1:8081/api/
+```
+
+启动后访问 `http://127.0.0.1:8080` 并输入第 1 步设置的密码即可使用。
+
+#### 生产静态构建 + 独立托管进程（`odot-web-host`）
+
+```bash
+# 编译 WASM 前端产物到 apps/web/app/dist
+cd apps/web/app
+trunk build --release
+
+# 启动轻量静态托管服务（运行时注入 /config.json）
+cd ../host
+cargo run --release -- \
+  --port 8080 \
+  --dist ../app/dist \
+  --api-base http://127.0.0.1:8081/api/v1
+```
+
+---
+
+### 3. 运行与打包 Windows 客户端（`apps/win`）
+
+```powershell
+# 1) 构建 Windows 端 WASM 前端资源（输出到 apps/win/ui/dist）
+cd apps/win/ui
+trunk build --release
+
+# 2) 本地运行桌面客户端
+cd ../src-tauri
+cargo run --release
+
+# 或使用 Tauri CLI 打包 NSIS / MSI 安装程序
+cargo tauri build
+```
+
+首次启动后会弹出登录窗口，填入你的服务器地址（例如 `http://127.0.0.1:8081` 或 `https://api.todo.example.com`）与访问密码即可同步；凭据自动存入 Windows 凭据管理器。
+
+---
+
+<a id="shortcuts"></a>
+## ⌨️ 快捷键一览（Windows 端）
+
+全局快捷键可在主窗口「设置」页自由录制改绑：
+
+| 作用域 | 默认快捷键 | 功能 |
+| --- | --- | --- |
+| 全局 | `Alt + /` | 展开 ⇄ 收折顶部灵动胶囊 |
+| 全局 | `Alt + Shift + /` | 显示 ⇄ 隐藏托盘主窗口 |
+| 灵动岛输入框 | `Enter` | 解析自然语言并快速保存（保持聚焦便于连录） |
+| 灵动岛输入框 | `↓` / `Tab` | 光标进入今日/明日列表 |
+| 灵动岛列表 | `↑` / `↓` | 上下选择事项（支持直接打字跳回输入框） |
+| 灵动岛列表 | `Space` | 勾选完成 / 取消完成 |
+| 灵动岛列表 | `Enter` | 行内编辑标题 |
+| 灵动岛列表 | `Delete` | 软删除选中事项 |
+| 灵动岛列表 | `Ctrl + Z` / `Ctrl + Y` | 撤销 / 重做最近操作 |
+| 灵动岛通用 | `Esc` / 点击外部 | 弹性收折回微胶囊（按键退出归还原窗口焦点） |
+
+---
+
+<a id="deployment"></a>
+## 📦 部署与运维
+
+生产环境推荐使用 **Linux（systemd）+ Caddy 自动 HTTPS**，分别托管 `odot-web-host`（`:8080`）与 `odot-server`（`:8081`），或使用 Docker Compose 分别编排容器。
+
+- **Caddy 反向代理提示**：请务必为 API 的 SSE 路由配置 `flush_interval -1`（Nginx 需关闭 `proxy_buffering`），确保多端变更与桌面通知零延迟下发。
+- **一键更新脚本**：仓库提供 [`scripts/update.sh`](scripts/update.sh) 用于服务端与网页端拉取编译、重启及健康检查（`/api/v1/readyz` 与 `/config.json`）。
+- 完整 systemd 单元文件、Caddyfile、Docker Compose 示例、自动备份与恢复指南请参阅 [`docs/11-deployment.md`](docs/11-deployment.md)。
+
+---
+
+## 🛠️ 开发与验证
+
+仓库采用多工作区隔离架构，提交前可分别运行测试与解耦红线校验：
+
+```bash
+# 运行各工作区单元测试与集成测试
+cargo test --manifest-path crates/Cargo.toml
+cargo test --manifest-path apps/server/Cargo.toml
+cargo test --manifest-path apps/web/Cargo.toml
+cargo test --manifest-path apps/win/Cargo.toml
+
+# 校验 WASM 目标编译
+cargo check --target wasm32-unknown-unknown --manifest-path apps/web/app/Cargo.toml
+cargo check --target wasm32-unknown-unknown --manifest-path apps/win/ui/Cargo.toml
+
+# 架构解耦与分层边界静态检查（Linux / macOS）
+./scripts/check-decoupling.sh
+```
+
+```powershell
+# Windows PowerShell 解耦检查
+pwsh -NoProfile -File scripts/check-decoupling.ps1
+```
+
+---
+
+<a id="docs"></a>
+## 📚 文档索引
+
+| 文档 | 说明 |
+| --- | --- |
+| [`docs/00-requirements.md`](docs/00-requirements.md) | 需求拆解、用户场景与功能范围 |
+| [`docs/01-architecture.md`](docs/01-architecture.md) | 系统拓扑、解耦原则（D1–D8）与技术选型 |
+| [`docs/02-api.md`](docs/02-api.md) | 统一 `/api/v1` REST 与 SSE 协议规范 |
+| [`docs/03-data-model.md`](docs/03-data-model.md) | 数据模型、日期时间语义与 SQLite 表结构 |
+| [`docs/06-win.md`](docs/06-win.md) | Windows 顶部灵动岛与托盘主窗口设计 |
+| [`docs/07-notifications.md`](docs/07-notifications.md) | 提醒调度、Bark / Web Push / 桌面通知系统 |
+| [`docs/08-ui-design.md`](docs/08-ui-design.md) | 设计令牌、暗色模式与跨端交互规范 |
+| [`docs/09-security.md`](docs/09-security.md) | 纯密码鉴权、令牌机制、CSP 与安全威胁模型 |
+| [`docs/11-deployment.md`](docs/11-deployment.md) | Linux systemd、Caddy、Docker 与备份升级方案 |
+| [`AGENTS.md`](AGENTS.md) | 架构红线、契约同步与贡献自检守则 |
+
+---
+
+<a id="license"></a>
+## 📄 License
+
+本项目基于 [MIT License](LICENSE) 开源。
+
+图标设计采用 [Lucide](https://lucide.dev/) 线框风格（ISC License）。
