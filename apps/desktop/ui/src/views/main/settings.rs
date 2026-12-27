@@ -4,6 +4,7 @@ use crate::bridge::{
 };
 use crate::components::hotkey_recorder::HotkeyRecorderRow;
 use crate::components::mode_section::ModeAndServerSection;
+use crate::components::update_section::UpdateSection;
 use leptos::prelude::*;
 use ui::{
     Button, ButtonVariant, SegmentedControl, SegmentedOption, SubpageHeader, ToggleSwitch,
@@ -213,6 +214,8 @@ pub fn MainSettingsView(
                             <ToggleSwitch checked=autostart on_change=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.startup.autostart = on; })) />
                         </div>
                     </section>
+
+                    <UpdateSection on_feedback=on_probe_feedback />
 
                     <section class="dtd-form-card">
                         <Button variant=ButtonVariant::Danger class="dtd-danger-btn" on_click=on_logout>

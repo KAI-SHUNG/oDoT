@@ -7,7 +7,8 @@ use desktop_ipc_types::{
     AuthStatus, ComposingArgs, ConnectServerArgs, ConnectServerResult, DragOffsetPayload,
     ExpandedHeightArgs, HistoryActionResult, HotkeyAction, HotkeyTestArgs, HotkeyTestResult,
     IdArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode, LocalSettings,
-    LoginArgs, MoveArgs, PlatformCapabilities, QuickArgs, StoreSnapshot, UpdateArgs,
+    LoginArgs, MoveArgs, OpenUrlArgs, PlatformCapabilities, QuickArgs, StoreSnapshot, UpdateArgs,
+    UpdateCheckResult,
 };
 
 pub(crate) fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
@@ -119,6 +120,14 @@ pub async fn fetch_snapshot_with_retry() -> Result<StoreSnapshot, UiError> {
 
 pub async fn fetch_platform_capabilities() -> Result<PlatformCapabilities, UiError> {
     invoke("platform_capabilities", &Empty {}).await
+}
+
+pub async fn app_check_update() -> Result<UpdateCheckResult, UiError> {
+    invoke("app_check_update", &Empty {}).await
+}
+
+pub async fn app_open_external_url(url: String) -> Result<(), UiError> {
+    invoke_unit("app_open_external_url", &ArgsWrap { args: OpenUrlArgs { url } }).await
 }
 
 pub async fn fetch_settings() -> Result<LocalSettings, UiError> {

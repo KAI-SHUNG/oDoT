@@ -341,6 +341,8 @@ pub fn run() {
             commands::items::history_undo,
             commands::items::history_redo,
             commands::settings::platform_capabilities,
+            commands::settings::app_check_update,
+            commands::settings::app_open_external_url,
             commands::settings::local_settings_get,
             commands::settings::local_settings_set,
             commands::settings::hotkey_record_test,

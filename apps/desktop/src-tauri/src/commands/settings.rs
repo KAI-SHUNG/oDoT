@@ -2,11 +2,28 @@ use crate::core::error::IpcError;
 use crate::settings::LocalSettings;
 use crate::state::AppState;
 use tauri::{AppHandle, State};
-pub use desktop_ipc_types::{HotkeyTestArgs, HotkeyTestResult, PlatformCapabilities};
+pub use desktop_ipc_types::{
+    HotkeyTestArgs, HotkeyTestResult, OpenUrlArgs, PlatformCapabilities, UpdateCheckResult,
+};
 
 #[tauri::command]
 pub fn platform_capabilities() -> PlatformCapabilities {
     crate::platform::platform_capabilities()
+}
+
+#[tauri::command]
+pub async fn app_check_update() -> Result<UpdateCheckResult, IpcError> {
+    crate::core::updater::check_github_release(
+        env!("CARGO_PKG_VERSION"),
+        crate::core::updater::DEFAULT_GITHUB_REPO,
+    )
+    .await
+    .map_err(IpcError::from)
+}
+
+#[tauri::command]
+pub fn app_open_external_url(args: OpenUrlArgs) {
+    crate::platform::open_external_url(&args.url);
 }
 
 #[tauri::command]
