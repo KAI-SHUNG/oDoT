@@ -103,6 +103,8 @@ fn create_main_window<R: Runtime>(
     let win = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("oDoT")
         .decorations(true)
+        .minimizable(false)
+        .maximizable(false)
         .resizable(true)
         .min_inner_size(320.0, 400.0)
         .inner_size(
