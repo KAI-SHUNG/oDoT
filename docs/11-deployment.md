@@ -209,9 +209,12 @@ volumes:
 
 | 目标 | 升级方式 | 影响 |
 | --- | --- | --- |
-| `apps/server` | 替换二进制 → `systemctl restart odot-server`（自动先备份再迁移） | 中断 < 2 秒，客户端 SSE 自动重连补同步；旧会话保留 |
-| `apps/web` | 替换 `odot-web-host`（或更新 `dist/`）→ `systemctl restart odot-web` | API 与提醒零中断；用户刷新即用新版 |
-| `apps/win` | 运行新版本 NSIS 安装包（或应用内更新） | 自动覆盖安装，保留凭据管理器令牌与 `%APPDATA%\oDoT\settings.toml` |
+| `apps/server` | 运行 `./scripts/update.sh --component server`（或手动替换二进制 → `systemctl restart odot-server`） | 自动校验 SHA256、原子替换、探活失败自动回滚 `.bak`；中断 < 2 秒，旧会话保留 |
+| `apps/web` | 运行 `./scripts/update.sh --component web`（或更新 `odot-web-host` 与 `dist/` → `systemctl restart odot-web`） | API 与提醒零中断；已打开的 Web / iOS PWA 自动提示“网页端已更新 · 点击刷新” |
+| `apps/desktop` | 通过设置页「版本与更新」或 GitHub Releases 下载新安装包覆盖安装 | 保留系统凭据管理器令牌、本地库与设置文件 |
+
+> [!TIP]
+> `scripts/update.sh` 默认直接从 GitHub Releases 的 `manifest.json` 下载预编译包（无需在 VPS 安装 Rust/Trunk），支持 `--version vX.Y.Z`、`--component server|web|all`、`--dry-run` 以及通过 `ODOT_UPDATE_MANIFEST_URL` 切换镜像源；如本机具备源码编译环境，可追加 `--from-source`。
 
 ## 7. 监控与排查
 

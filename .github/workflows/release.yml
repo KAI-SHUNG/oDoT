@@ -162,18 +162,27 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/generate-release-manifest.py
       - uses: actions/download-artifact@v4
         with:
           path: dist-all
           merge-multiple: true
-      - name: Flatten artifacts and generate SHA256SUMS.txt
-        working-directory: dist-all
+      - name: Flatten artifacts, generate SHA256SUMS.txt and manifest.json
         run: |
+          cd dist-all
           find . -mindepth 2 -type f -exec mv -t . -- {} +
           find . -mindepth 1 -type d -empty -delete
-          ls -lh
-          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt ! -name manifest.json -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cd ..
+          python3 scripts/generate-release-manifest.py \
+            --dir dist-all \
+            --tag "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --out dist-all/manifest.json
+          ls -lh dist-all
+          cat dist-all/SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
