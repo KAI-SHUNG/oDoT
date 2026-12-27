@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name={{name}}
+GenericName=Todo & Calendar
+GenericName[zh_CN]=待办与日程
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}}{{exec_arg}}
+TryExec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=Office;Utility;Calendar;
+Keywords=odot;odot-desktop;todo;task;reminder;calendar;待办;日程;提醒;灵动岛;
+StartupNotify=true
+StartupWMClass={{exec}}

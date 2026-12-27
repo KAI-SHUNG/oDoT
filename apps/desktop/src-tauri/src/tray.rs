@@ -15,13 +15,13 @@ const MENU_UPDATE: &str = "tray_update";
 const MENU_OPEN_WEB: &str = "tray_open_web";
 const MENU_QUIT: &str = "tray_quit";
 
-pub struct TrayHandles<R: Runtime> {
+struct ActiveTrayHandles<R: Runtime> {
     lock_item: CheckMenuItem<R>,
     fullscreen_item: CheckMenuItem<R>,
     update_item: MenuItem<R>,
 }
 
-impl<R: Runtime> Clone for TrayHandles<R> {
+impl<R: Runtime> Clone for ActiveTrayHandles<R> {
     fn clone(&self) -> Self {
         Self {
             lock_item: self.lock_item.clone(),
@@ -31,28 +31,96 @@ impl<R: Runtime> Clone for TrayHandles<R> {
     }
 }
 
+pub struct TrayHandles<R: Runtime> {
+    inner: Option<ActiveTrayHandles<R>>,
+}
+
+impl<R: Runtime> Clone for TrayHandles<R> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
 impl<R: Runtime> TrayHandles<R> {
+    pub fn disabled() -> Self {
+        Self { inner: None }
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.inner.is_some()
+    }
+
     pub fn sync_from_settings(&self, settings: &LocalSettings) {
-        let _ = self.lock_item.set_checked(settings.island.position_locked);
-        let _ = self
+        let Some(active) = &self.inner else { return };
+        let _ = active.lock_item.set_checked(settings.island.position_locked);
+        let _ = active
             .fullscreen_item
             .set_checked(settings.island.hide_on_fullscreen);
     }
 
     pub fn set_update_available(&self, version: Option<&str>) {
+        let Some(active) = &self.inner else { return };
         let label = match version {
             Some(ver) if !ver.trim().is_empty() => format!("发现新版本 v{}…", ver.trim()),
             _ => "检查更新…".into(),
         };
-        let _ = self.update_item.set_text(label);
+        let _ = active.update_item.set_text(label);
     }
 }
 
+/// Shared libraries loaded dynamically by `libappindicator-sys` (`tray-icon` on Linux).
+/// Probing via `dlopen` before constructing `TrayIconBuilder` prevents an unrecoverable
+/// panic inside `libappindicator-sys` on minimal or containerized Linux environments
+/// (such as Distrobox Fedora/Ubuntu) where neither library is installed.
+#[cfg(target_os = "linux")]
+const LINUX_APPINDICATOR_LIBS: &[&[u8]] = &[
+    b"libayatana-appindicator3.so.1\0",
+    b"libappindicator3.so.1\0",
+];
+
+#[cfg(target_os = "linux")]
+pub fn is_linux_appindicator_available() -> bool {
+    for lib in LINUX_APPINDICATOR_LIBS {
+        // SAFETY: `lib` is a static NUL-terminated C string literal.
+        let handle = unsafe {
+            libc::dlopen(
+                lib.as_ptr().cast::<libc::c_char>(),
+                libc::RTLD_LAZY | libc::RTLD_LOCAL,
+            )
+        };
+        if !handle.is_null() {
+            // SAFETY: `handle` is non-null from `dlopen` immediately above.
+            unsafe {
+                libc::dlclose(handle);
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// Build the silent system tray icon and context menu per `docs/06-desktop.md §9`.
+///
+/// On Linux, if neither `libayatana-appindicator3.so.1` nor `libappindicator3.so.1` is
+/// installed, gracefully degrades to `TrayHandles::disabled()` instead of panicking inside
+/// `libappindicator-sys`.
 pub fn setup_tray<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
 ) -> tauri::Result<TrayHandles<R>> {
+    #[cfg(target_os = "linux")]
+    if !is_linux_appindicator_available() {
+        tracing::warn!(
+            "system tray disabled: neither libayatana-appindicator3.so.1 nor \
+             libappindicator3.so.1 is installed (install `libayatana-appindicator3-1` \
+             on Debian/Ubuntu, `libayatana-appindicator-gtk3` on Fedora, or \
+             `libayatana-appindicator` on Arch to enable the tray icon)"
+        );
+        return Ok(TrayHandles::disabled());
+    }
+
     let island_supported = crate::platform::platform_capabilities().island_supported;
     let island_item = MenuItem::with_id(
         app,
@@ -163,8 +231,10 @@ pub fn setup_tray<R: Runtime>(
     builder.build(app)?;
 
     Ok(TrayHandles {
-        lock_item,
-        fullscreen_item,
-        update_item,
+        inner: Some(ActiveTrayHandles {
+            lock_item,
+            fullscreen_item,
+            update_item,
+        }),
     })
 }

@@ -30,8 +30,11 @@ use crate::settings::{
 };
 use crate::single_instance::{SingleInstanceGuard, WakeCommand};
 use crate::state::AppState;
-use crate::tray::setup_tray;
-use crate::windows::{MAIN_WINDOW_LABEL, create_app_windows, show_main_window, toggle_main_window};
+use crate::tray::{TrayHandles, setup_tray};
+use crate::windows::{
+    MAIN_WINDOW_LABEL, create_app_windows, should_hide_main_on_close, should_open_main_on_start,
+    show_main_window, toggle_main_window,
+};
 use client_core::{
     CalendarSnapshot, ItemAction, NavigationAction, ToastDisplayOutcome,
     resolve_notification_interaction,
@@ -225,8 +228,25 @@ pub fn run() {
             let startup_mode = state.mode();
             let session_for_sched = state.session_service();
 
-            // Create silent tray + dual windows (`island` always visible, `main` silent unless first login).
-            let tray_handles = setup_tray(&handle, &initial_settings)?;
+            // Create silent tray + dual windows (`island` always visible when supported, `main`
+            // opens on first login, when tray is unavailable, or on manual launch without island).
+            let tray_handles = match setup_tray(&handle, &initial_settings) {
+                Ok(h) => h,
+                Err(err) => {
+                    tracing::warn!("system tray initialization failed, continuing without tray: {err}");
+                    TrayHandles::disabled()
+                }
+            };
+            let tray_available = tray_handles.is_available();
+            let island_supported = crate::platform::platform_capabilities().island_supported;
+            let launched_silently = std::env::args().skip(1).any(|arg| arg == "--silent");
+            let open_main_on_start = should_open_main_on_start(
+                workspace_ready,
+                tray_available,
+                island_supported,
+                launched_silently,
+            );
+            let hide_main_on_close = should_hide_main_on_close(tray_available, island_supported);
             app.manage(tray_handles.clone());
             let settings_handle = handle.clone();
             let tray_for_hook = tray_handles.clone();
@@ -247,7 +267,7 @@ pub fn run() {
             // `local_settings_get` IPC calls from `island` or `main` never hit "state not managed".
             app.manage(state);
 
-            create_app_windows(&handle, &initial_settings, !workspace_ready)?;
+            create_app_windows(&handle, &initial_settings, open_main_on_start, hide_main_on_close)?;
 
             // Spawn standalone local reminder scheduler (active only in AppMode::Local).
             let local_sched_shutdown = shutdown_rx.clone();

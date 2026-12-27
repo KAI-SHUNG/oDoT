@@ -12,19 +12,42 @@ use tauri::{
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
 
+/// Decide whether the Main window should be shown immediately on startup.
+///
+/// - Always shown on first launch (`!workspace_ready`) so the user can choose Local/Remote mode.
+/// - Always shown when the system tray is unavailable (`!tray_available`) so the app never starts unreachable.
+/// - Shown on explicit user launch (`!launched_silently`) when Dynamic Island is unsupported on this
+///   display server (e.g. GNOME Wayland), so clicking the launcher icon opens the app right away.
+/// - Remains silent when launched with `--silent` (autostart) or when Dynamic Island + tray are active.
+pub fn should_open_main_on_start(
+    workspace_ready: bool,
+    tray_available: bool,
+    island_supported: bool,
+    launched_silently: bool,
+) -> bool {
+    !workspace_ready || !tray_available || (!launched_silently && !island_supported)
+}
+
+/// Decide whether closing the Main window should hide to background rather than quitting the process.
+/// Only keep running in background when at least one entry point (tray icon or Dynamic Island) exists.
+pub fn should_hide_main_on_close(tray_available: bool, island_supported: bool) -> bool {
+    tray_available || island_supported
+}
+
 /// Create the top Dynamic Island (`island`, when supported by the current display server)
 /// and the tray-silent mobile-style main window (`main`, hidden unless `open_main_on_start`).
 pub fn create_app_windows<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
     open_main_on_start: bool,
+    hide_main_on_close: bool,
 ) -> tauri::Result<()> {
     if crate::platform::platform_capabilities().island_supported {
         create_island_window(app, settings)?;
     } else {
         tracing::info!("Dynamic Island skipped on unsupported display server");
     }
-    create_main_window(app, settings, open_main_on_start)?;
+    create_main_window(app, settings, open_main_on_start, hide_main_on_close)?;
     Ok(())
 }
 
@@ -111,6 +134,7 @@ fn create_main_window<R: Runtime>(
     app: &AppHandle<R>,
     settings: &LocalSettings,
     visible_on_start: bool,
+    hide_on_close: bool,
 ) -> tauri::Result<()> {
     let win = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
         .title("oDoT")
@@ -134,14 +158,22 @@ fn create_main_window<R: Runtime>(
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
     }
 
-    // Closing the Main window saves its resized dimensions and hides back to the silent tray.
+    // Closing the Main window saves its resized dimensions and either hides back to the silent
+    // tray/island or shuts down cleanly when neither background entry point is available.
     let win_clone = win.clone();
     let app_handle = app.clone();
     win.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
-            api.prevent_close();
             persist_main_window_size(&app_handle, &win_clone);
-            let _ = win_clone.hide();
+            if hide_on_close {
+                api.prevent_close();
+                let _ = win_clone.hide();
+            } else {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.shutdown();
+                }
+                app_handle.exit(0);
+            }
         }
         WindowEvent::Focused(false) => {
             persist_main_window_size(&app_handle, &win_clone);
@@ -207,4 +239,61 @@ pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
 pub fn open_main_settings<R: Runtime>(app: &AppHandle<R>) {
     show_main_window(app);
     let _ = app.emit_to(MAIN_WINDOW_LABEL, "nav://settings", ());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_main_on_start_when_workspace_uninitialized() {
+        assert!(should_open_main_on_start(false, true, true, true));
+        assert!(should_open_main_on_start(false, true, true, false));
+    }
+
+    #[test]
+    fn opens_main_on_start_when_tray_unavailable() {
+        assert!(should_open_main_on_start(true, false, true, true));
+        assert!(should_open_main_on_start(true, false, false, true));
+        assert!(should_open_main_on_start(true, false, false, false));
+    }
+
+    #[test]
+    fn opens_main_on_manual_launch_without_island_but_stays_silent_on_autostart() {
+        assert!(should_open_main_on_start(true, true, false, false));
+        assert!(!should_open_main_on_start(true, true, false, true));
+    }
+
+    #[test]
+    fn stays_silent_when_tray_and_island_are_both_active() {
+        assert!(!should_open_main_on_start(true, true, true, false));
+        assert!(!should_open_main_on_start(true, true, true, true));
+    }
+
+    #[test]
+    fn hides_main_on_close_only_when_tray_or_island_is_active() {
+        assert!(should_hide_main_on_close(true, true));
+        assert!(should_hide_main_on_close(true, false));
+        assert!(should_hide_main_on_close(false, true));
+        assert!(!should_hide_main_on_close(false, false));
+    }
+
+    #[test]
+    fn linux_desktop_template_contains_required_freedesktop_fields() {
+        let template = include_str!("../linux/odot-desktop.desktop");
+        assert!(!template.contains('\r'), "desktop template must use LF line endings");
+        assert!(template.contains("[Desktop Entry]"));
+        assert!(template.contains("Type=Application"));
+        assert!(template.contains("Name={{name}}"));
+        assert!(template.contains("Exec={{exec}}{{exec_arg}}"));
+        assert!(template.contains("TryExec={{exec}}"));
+        assert!(template.contains("Categories=Office;Utility;Calendar;"));
+        assert!(template.contains("Keywords="));
+        assert!(template.contains("StartupWMClass={{exec}}"));
+
+        let postinst = include_str!("../linux/postinst.sh");
+        assert!(!postinst.contains('\r'), "postinst.sh must use LF line endings");
+        assert!(postinst.contains("update-desktop-database"));
+        assert!(postinst.contains("gtk-update-icon-cache"));
+    }
 }

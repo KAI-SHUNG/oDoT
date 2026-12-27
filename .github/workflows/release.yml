@@ -118,10 +118,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
+            libayatana-appindicator3-dev \
             librsvg2-dev \
             libgtk-3-dev \
             libdbus-1-dev \
+            desktop-file-utils \
             patchelf \
             rpm \
             libfuse2
@@ -146,6 +147,25 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build
+      - name: Verify Linux deb/rpm desktop entries and metadata
+        run: |
+          DEB_FILE=$(ls apps/desktop/target/release/bundle/deb/*.deb | head -n 1)
+          RPM_FILE=$(ls apps/desktop/target/release/bundle/rpm/*.rpm | head -n 1)
+          echo "=== DEB metadata ==="
+          dpkg-deb -I "$DEB_FILE"
+          dpkg-deb -c "$DEB_FILE" | grep -E 'usr/bin/|applications/|icons/' || true
+          TMP_DEB=$(mktemp -d)
+          dpkg-deb -x "$DEB_FILE" "$TMP_DEB"
+          DESKTOP_FILE=$(find "$TMP_DEB/usr/share/applications" -name '*.desktop' | head -n 1)
+          test -n "$DESKTOP_FILE"
+          echo "=== Generated .desktop ($DESKTOP_FILE) ==="
+          cat "$DESKTOP_FILE"
+          desktop-file-validate "$DESKTOP_FILE"
+          rm -rf "$TMP_DEB"
+          echo "=== RPM metadata ==="
+          rpm -qpR "$RPM_FILE" || true
+          rpm -qp --recommends "$RPM_FILE" || true
+          rpm -qpl "$RPM_FILE" | grep -E 'usr/bin/|applications/|icons/' || true
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux

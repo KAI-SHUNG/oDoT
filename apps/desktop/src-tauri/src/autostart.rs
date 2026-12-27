@@ -18,7 +18,7 @@ pub fn format_linux_desktop_entry(exe_path: &Path) -> String {
          Name=oDoT\n\
          Comment=oDoT Todo & Calendar Desktop Client\n\
          Exec={exec}\n\
-         Icon=odot\n\
+         Icon=odot-desktop\n\
          Terminal=false\n\
          Categories=Office;Utility;\n\
          X-GNOME-Autostart-enabled=true\n"

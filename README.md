@@ -158,7 +158,7 @@ oDoT/
 - **打包桌面安装程序额外需要**：
   - 通用：`cargo install tauri-cli --version "^2"`
   - Windows：Windows 10 1809+ / Windows 11（含 WebView2 运行时）
-  - Linux（Ubuntu / Debian 示例）：`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libgtk-3-dev libdbus-1-dev patchelf`
+  - Linux（Ubuntu / Debian 示例）：`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-3-dev libdbus-1-dev patchelf`（运行时若在精简容器/Distrobox 中缺少系统托盘库，客户端会自动降级为无托盘主窗模式而不崩溃；如需托盘图标，Debian/Ubuntu 安装 `libayatana-appindicator3-1`，Fedora 安装 `libayatana-appindicator-gtk3`）
 
 ---
 
