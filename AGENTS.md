@@ -11,7 +11,7 @@
 - **必读总览**：`docs/01-architecture.md`（解耦原则 D1–D8、依赖方向）、`docs/02-api.md`（统一 API 契约）、`docs/03-data-model.md`（数据与时间语义）
 - **服务端改动**：`docs/04-server.md`、`docs/07-notifications.md`、`docs/09-security.md`
 - **网页端改动**：`docs/05-web.md`、`docs/08-ui-design.md`、`docs/10-shared.md`
-- **Windows 端改动**：`docs/06-win.md`、`docs/07-notifications.md`、`docs/08-ui-design.md`、`docs/10-shared.md`
+- **桌面端改动**：`docs/06-desktop.md`、`docs/07-notifications.md`、`docs/08-ui-design.md`、`docs/10-shared.md`
 - **历史架构审查红线**：`docs/date-time-review.md`（记录了必须持续防范的典型反模式）
 
 ### 契约优先原则（Contract-First）
@@ -30,7 +30,7 @@
 
 严格落实 `docs/01-architecture.md` 中的 D1–D8 原则：
 
-1. **应用间零代码依赖**：`apps/server`、`apps/web`、`apps/win` 各自为独立 Cargo workspace 与独立 `Cargo.lock`，彼此之间**严禁**出现 `path = "../..."` 跨应用依赖。
+1. **应用间零代码依赖**：`apps/server`、`apps/web`、`apps/desktop` 各自为独立 Cargo workspace 与独立 `Cargo.lock`，彼此之间**严禁**出现 `path = "../..."` 跨应用依赖。
 2. **依赖单向向下**：
    - `crates/`（`protocol`、`quickadd`、`client`、`client-core`、`ui`）只能被应用依赖，**严禁**反向依赖任何 `apps/*`。
    - `apps/server` **严禁**依赖 `crates/client`、`crates/client-core` 或 `crates/ui`（仅可依赖 `crates/protocol` 与 `crates/quickadd`）。
@@ -78,7 +78,7 @@
 ## 4. 样式与资源规范
 
 - 设计令牌与密度变量定义在 `assets/styles/tokens.css`（`:root` 为 Web 与 Windows 主窗 100% 共用的统一 iOS-16 视觉/字号/间距令牌，Windows 主窗通过原生 WebView2 等比缩放 `set_zoom(0.82)` 适配桌面 96 DPI，`.density-compact` 仅用于 Windows 灵动岛毛玻璃密度）；共享组件、页面壳（`.dtd-app-shell` / `.dtd-main-stack` / `.dtd-bottom-dock`）与公共表单/卡片/列表分隔线样式统一定义在 `assets/styles/components.css`。
-- Web 私有样式按职责拆分在 `apps/web/app/styles/`（`layout.css`、`swipe.css`、`pages.css`），Windows 私有样式拆分在 `apps/win/ui/styles/`（`main.css`、`island.css`），禁止与 `assets/styles/components.css` 重复定义平行样式。
+- Web 私有样式按职责拆分在 `apps/web/app/styles/`（`layout.css`、`swipe.css`、`pages.css`），桌面端私有样式拆分在 `apps/desktop/ui/styles/`（`main.css`、`island.css`），禁止与 `assets/styles/components.css` 重复定义平行样式。
 - 图标统一收口到 `crates/ui/src/icons.rs`，禁止在页面文件中散落手写 `<svg>`。
 
 ---
@@ -99,6 +99,6 @@
      - `cargo test --manifest-path crates/Cargo.toml`
      - `cargo test --manifest-path apps/server/Cargo.toml`
      - `cargo test --manifest-path apps/web/Cargo.toml`
-     - `cargo test --manifest-path apps/win/Cargo.toml`
-     - 涉及前端代码时确认 WASM 目标编译通过（`cargo check --target wasm32-unknown-unknown --manifest-path apps/web/app/Cargo.toml`、`cargo check --target wasm32-unknown-unknown --manifest-path apps/win/ui/Cargo.toml` 或 `trunk build`）。
+     - `cargo test --manifest-path apps/desktop/Cargo.toml`
+     - 涉及前端代码时确认 WASM 目标编译通过（`cargo check --target wasm32-unknown-unknown --manifest-path apps/web/app/Cargo.toml`、`cargo check --target wasm32-unknown-unknown --manifest-path apps/desktop/ui/Cargo.toml` 或 `trunk build`）。
 4. **文档同步**：若改动涉及协议、数据模型、模块职责或部署配置，同步更新 `docs/` 对应文档与 `api/openapi.json`。

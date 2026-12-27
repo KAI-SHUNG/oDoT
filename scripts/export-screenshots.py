@@ -3,13 +3,13 @@
 
 Captures three real UI views via headless Chrome/Edge (Chrome DevTools Protocol, stdlib-only):
   1. `docs/assets/screenshots/mobile-ui.png`  — Real `apps/web/app` (iOS Safari / PWA 390×844 viewport)
-  2. `docs/assets/screenshots/win-island.png` — Real `apps/win/ui` Dynamic Island (collapsed pill + expanded)
-  3. `docs/assets/screenshots/win-main.png`   — Real `apps/win/ui` Main Window (367×607 @ 0.82 zoom, no min/max)
+  2. `docs/assets/screenshots/win-island.png` — Real `apps/desktop/ui` Dynamic Island (collapsed pill + expanded)
+  3. `docs/assets/screenshots/win-main.png`   — Real `apps/desktop/ui` Main Window (367×607 @ 0.82 zoom, no min/max)
 
 Prerequisites:
   - Build both frontends first:
       (cd apps/web/app && trunk build)
-      (cd apps/win/ui  && trunk build)
+      (cd apps/desktop/ui  && trunk build)
   - Python 3 + Pillow (`PIL`) + Microsoft Edge or Google Chrome installed locally.
 """
 
@@ -39,11 +39,11 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIST = REPO_ROOT / "apps" / "web" / "app" / "dist"
-WIN_DIST = REPO_ROOT / "apps" / "win" / "ui" / "dist"
+WIN_DIST = REPO_ROOT / "apps" / "desktop" / "ui" / "dist"
 APP_ICON_32 = REPO_ROOT / "assets" / "icons" / "app" / "32x32.png"
 OUT_DIR = REPO_ROOT / "docs" / "assets" / "screenshots"
 
-# Matches `MAIN_WINDOW_ZOOM` in `apps/win/src-tauri/src/windows.rs`.
+# Matches `MAIN_WINDOW_ZOOM` in `apps/desktop/src-tauri/src/windows.rs`.
 MAIN_WINDOW_ZOOM = 0.82
 TZ_SHANGHAI = timezone(timedelta(hours=8))
 
@@ -1101,7 +1101,7 @@ def export_win_main(cdp: SimpleCDPClient, win_port: int, demo: dict[str, Any]) -
     content = raw_content.resize((phys_w * scale, phys_h * scale), Image.Resampling.LANCZOS)
 
     # Add authentic Windows 11 native light titlebar with ONLY Close (`×`) button
-    # (reflecting `.minimizable(false).maximizable(false)` in `apps/win/src-tauri/src/windows.rs`)
+    # (reflecting `.minimizable(false).maximizable(false)` in `apps/desktop/src-tauri/src/windows.rs`)
     tb_h = 32 * scale
     win_w = content.width
     win_h = content.height + tb_h
@@ -1155,7 +1155,7 @@ def main() -> None:
     if not (WEB_DIST / "index.html").is_file():
         raise FileNotFoundError(f"Missing Web dist: {WEB_DIST}. Run `trunk build` in apps/web/app.")
     if not (WIN_DIST / "index.html").is_file():
-        raise FileNotFoundError(f"Missing Win UI dist: {WIN_DIST}. Run `trunk build` in apps/win/ui.")
+        raise FileNotFoundError(f"Missing Desktop UI dist: {WIN_DIST}. Run `trunk build` in apps/desktop/ui.")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     demo = build_demo_data()

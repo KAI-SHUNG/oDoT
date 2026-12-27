@@ -6,7 +6,7 @@
 
 ## 一句话目标
 
-**一个服务、三个独立应用、一套协议**：`apps/server` 提供 API 与提醒调度，`apps/web` 提供网页，`apps/win` 提供 Windows 浮窗；三者只通过 HTTP API 通信，共享的仅是 `crates` 中的协议类型、客户端 SDK 与 UI 组件。
+**一个服务、三个独立应用、一套协议**：`apps/server` 提供 API 与提醒调度，`apps/web` 提供网页，`apps/desktop` 提供跨平台桌面端（Windows / Linux，支持连接服务器或单机本地运行）；三者只通过 HTTP API 通信，共享的仅是 `crates` 中的协议类型、客户端 SDK 与 UI 组件。
 
 ## 文档目录
 
@@ -18,7 +18,7 @@
 | 03 | [数据模型](03-data-model.md) | 领域模型、日期语义（无日期/日期/时间/区间）、提醒、SQLite 表结构 |
 | 04 | [apps/server](04-server.md) | 服务端分层、模块、调度器、配置、文件树 |
 | 05 | [apps/web](05-web.md) | 网页端页面、状态管理、凭据缓存、iOS/PWA 适配、文件树 |
-| 06 | [apps/win](06-win.md) | 顶部灵动岛润毛玻璃微胶囊、`Win+/` 弹性展开、静默托盘与手机端风格主体、本地通知、文件树 |
+| 06 | [apps/desktop](06-desktop.md) | 跨平台桌面端（顶部灵动岛润毛玻璃微胶囊、静默托盘主窗口、本地通知与跨平台适配） |
 | 07 | [通知系统](07-notifications.md) | 提醒触发、通道抽象、Bark、桌面推送、多端投递、重试与去重 |
 | 08 | [UI 设计规范](08-ui-design.md) | 继承 music-player 风格的设计令牌、组件、线框图、交互细节 |
 | 09 | [鉴权与安全](09-security.md) | 纯密码鉴权流程、令牌、凭据缓存、限流、CORS/CSP、威胁模型 |

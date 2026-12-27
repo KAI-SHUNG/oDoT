@@ -19,28 +19,28 @@ check_forbidden() {
   done
 }
 
-# 1. apps/server must not reference web, win, crates/client, crates/client-core, or crates/ui
+# 1. apps/server must not reference web, desktop, crates/client, crates/client-core, or crates/ui
 if [ -d "$ROOT_DIR/apps/server" ]; then
   mapfile -t SERVER_TOMLS < <(find "$ROOT_DIR/apps/server" -name Cargo.toml -not -path "*/target/*")
-  check_forbidden "server" "apps/(web|win)|crates/(client|client-core|ui)|^[[:space:]]*(client|client-core|ui)[[:space:]]*=" "${SERVER_TOMLS[@]}"
+  check_forbidden "server" "apps/(web|desktop|win)|crates/(client|client-core|ui)|^[[:space:]]*(client|client-core|ui)[[:space:]]*=" "${SERVER_TOMLS[@]}"
 fi
 
-# 2. apps/web must not reference apps/server or apps/win
+# 2. apps/web must not reference apps/server or apps/desktop
 if [ -d "$ROOT_DIR/apps/web" ]; then
   mapfile -t WEB_TOMLS < <(find "$ROOT_DIR/apps/web" -name Cargo.toml -not -path "*/target/*")
-  check_forbidden "web" "apps/(server|win)" "${WEB_TOMLS[@]}"
+  check_forbidden "web" "apps/(server|desktop|win)" "${WEB_TOMLS[@]}"
 fi
 
-# 3. apps/win must not reference apps/server or apps/web
-if [ -d "$ROOT_DIR/apps/win" ]; then
-  mapfile -t WIN_TOMLS < <(find "$ROOT_DIR/apps/win" -name Cargo.toml -not -path "*/target/*")
-  check_forbidden "win" "apps/(server|web)" "${WIN_TOMLS[@]}"
+# 3. apps/desktop must not reference apps/server or apps/web
+if [ -d "$ROOT_DIR/apps/desktop" ]; then
+  mapfile -t DESKTOP_TOMLS < <(find "$ROOT_DIR/apps/desktop" -name Cargo.toml -not -path "*/target/*")
+  check_forbidden "desktop" "apps/(server|web)" "${DESKTOP_TOMLS[@]}"
 fi
 
 # 4. crates/ must not reference any app; protocol & quickadd must stay lightweight
 if [ -d "$ROOT_DIR/crates" ]; then
   mapfile -t CRATE_TOMLS < <(find "$ROOT_DIR/crates" -name Cargo.toml -not -path "*/target/*")
-  check_forbidden "crates" "apps/(server|web|win)" "${CRATE_TOMLS[@]}"
+  check_forbidden "crates" "apps/(server|web|desktop|win)" "${CRATE_TOMLS[@]}"
 
   check_forbidden "crates-lightweight" "\b(regex|tokio|sqlx)\b" \
     "$ROOT_DIR/crates/protocol/Cargo.toml" \
@@ -90,43 +90,43 @@ for dir in service scheduler notify; do
   fi
 done
 
-# 6. apps/win layer boundary checks
-if [ -f "$ROOT_DIR/apps/win/ipc-types/Cargo.toml" ]; then
-  check_forbidden "win-ipc-types-pure" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" \
-    "$ROOT_DIR/apps/win/ipc-types/Cargo.toml"
+# 6. apps/desktop layer boundary checks
+if [ -f "$ROOT_DIR/apps/desktop/ipc-types/Cargo.toml" ]; then
+  check_forbidden "desktop-ipc-types-pure" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" \
+    "$ROOT_DIR/apps/desktop/ipc-types/Cargo.toml"
 fi
 
-if [ -f "$ROOT_DIR/apps/win/ui/Cargo.toml" ]; then
-  check_forbidden "win-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
-    "$ROOT_DIR/apps/win/ui/Cargo.toml"
+if [ -f "$ROOT_DIR/apps/desktop/ui/Cargo.toml" ]; then
+  check_forbidden "desktop-ui-deps" "crates/client([\"']|$)|^[[:space:]]*client[[:space:]]*=|\b(reqwest|rusqlite|keyring|tauri)\b" \
+    "$ROOT_DIR/apps/desktop/ui/Cargo.toml"
 fi
 
-check_forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
-  "$ROOT_DIR/apps/win/src-tauri/src/island/state_machine.rs" \
-  "$ROOT_DIR/apps/win/src-tauri/src/island/geometry.rs" \
+check_forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" \
+  "$ROOT_DIR/apps/desktop/src-tauri/src/island/state_machine.rs" \
+  "$ROOT_DIR/apps/desktop/src-tauri/src/island/geometry.rs" \
   "$ROOT_DIR/crates/client-core/src/history.rs" \
-  "$ROOT_DIR/apps/win/ui/src/keymap.rs"
+  "$ROOT_DIR/apps/desktop/ui/src/keymap.rs"
 
-if [ -d "$ROOT_DIR/apps/win/ui/src/views" ]; then
-  mapfile -t WIN_VIEWS < <(find "$ROOT_DIR/apps/win/ui/src/views" -name "*.rs")
-  check_forbidden "win-views-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|reqwest::|local_storage|session_storage|<svg" "${WIN_VIEWS[@]}"
-  for f in "${WIN_VIEWS[@]}"; do
+if [ -d "$ROOT_DIR/apps/desktop/ui/src/views" ]; then
+  mapfile -t DESKTOP_VIEWS < <(find "$ROOT_DIR/apps/desktop/ui/src/views" -name "*.rs")
+  check_forbidden "desktop-views-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|reqwest::|local_storage|session_storage|<svg" "${DESKTOP_VIEWS[@]}"
+  for f in "${DESKTOP_VIEWS[@]}"; do
     lines=$(wc -l < "$f")
     if [ "$lines" -gt 250 ]; then
-      echo "ERROR [win-views-size]: $f has $lines lines (limit 250)"
+      echo "ERROR [desktop-views-size]: $f has $lines lines (limit 250)"
       FAILED=1
     fi
   done
 fi
 
-if [ -d "$ROOT_DIR/apps/win/src-tauri/src/core" ]; then
-  mapfile -t WIN_CORE < <(find "$ROOT_DIR/apps/win/src-tauri/src/core" -name "*.rs")
-  check_forbidden "win-core-boundary" "tauri::|tauri_plugin_" "${WIN_CORE[@]}"
+if [ -d "$ROOT_DIR/apps/desktop/src-tauri/src/core" ]; then
+  mapfile -t DESKTOP_CORE < <(find "$ROOT_DIR/apps/desktop/src-tauri/src/core" -name "*.rs")
+  check_forbidden "desktop-core-boundary" "tauri::|tauri_plugin_" "${DESKTOP_CORE[@]}"
 fi
 
-if [ -d "$ROOT_DIR/apps/win/src-tauri/src/commands" ]; then
-  mapfile -t WIN_CMDS < <(find "$ROOT_DIR/apps/win/src-tauri/src/commands" -name "*.rs")
-  check_forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|(^|[^a-zA-Z0-9_])(use client\b|client::)" "${WIN_CMDS[@]}"
+if [ -d "$ROOT_DIR/apps/desktop/src-tauri/src/commands" ]; then
+  mapfile -t DESKTOP_CMDS < <(find "$ROOT_DIR/apps/desktop/src-tauri/src/commands" -name "*.rs")
+  check_forbidden "desktop-commands-boundary" "rusqlite::|keyring::|reqwest::|(^|[^a-zA-Z0-9_])(use client\b|client::)" "${DESKTOP_CMDS[@]}"
 fi
 
 if [ "$FAILED" -ne 0 ]; then

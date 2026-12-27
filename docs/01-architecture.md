@@ -6,7 +6,7 @@
 flowchart LR
   subgraph Clients["客户端（各自独立应用）"]
     WEB["apps/web 前端<br/>浏览器 / iOS Safari / PWA"]
-    WIN["apps/win<br/>Windows 透明浮窗"]
+    WIN["apps/desktop<br/>跨平台桌面端（Win / Linux）"]
     SCRIPT["脚本 / iOS 快捷指令<br/>curl"]
   end
 
@@ -43,7 +43,7 @@ flowchart LR
 
 | # | 原则 | 落实方式 |
 | --- | --- | --- |
-| D1 | **应用间零代码依赖** | `apps/web`、`apps/server`、`apps/win` 互相之间不得出现跨应用 `path = "../..."` 依赖；CI 中用脚本检查 `Cargo.toml` |
+| D1 | **应用间零代码依赖** | `apps/web`、`apps/server`、`apps/desktop` 互相之间不得出现跨应用 `path = "../..."` 依赖；CI 中用脚本检查 `Cargo.toml` |
 | D2 | **只通过 HTTP 协议耦合** | 唯一契约是 `/api/v1` + `api/openapi.json`；任何客户端能做的事，`curl` 都能做 |
 | D3 | **公共组件只向下依赖** | `protocol` ← `client` / `ui` / `quickadd`；`crates/*` 不得依赖任何应用 |
 | D4 | **独立工作区与锁文件** | 每个应用一个 Cargo workspace + 自己的 `Cargo.lock`，独立 CI、独立版本号、独立发布产物 |
@@ -74,7 +74,7 @@ flowchart TB
   W --> CC
   W --> U
   W --> Q
-  N["apps/win"] --> C
+  N["apps/desktop"] --> C
   N --> CC
   N --> U
   N --> Q
@@ -84,7 +84,7 @@ flowchart TB
 ```
 
 > [!IMPORTANT]
-> 服务端**不依赖** `client` 与 `ui`，只依赖 `protocol` 与纯函数的 `quickadd`（用于 `POST /items/quick`）。即使删掉 `apps/web` 与 `apps/win` 两个文件夹，服务端依然可以独立编译、测试、部署。
+> 服务端**不依赖** `client` 与 `ui`，只依赖 `protocol` 与纯函数的 `quickadd`（用于 `POST /items/quick`）。即使删掉 `apps/web` 与 `apps/desktop` 两个文件夹，服务端依然可以独立编译、测试、部署。
 
 ## 3. 仓库顶层文件树
 
@@ -117,7 +117,7 @@ oDoT/
 ├── apps/                         # ★ 独立应用入口（各自独立 Cargo 工作区与 Cargo.lock）
 │   ├── server/                   # 应用一：API 服务 + 提醒调度（二进制：odot-server）
 │   ├── web/                      # 应用二：网页前端 + 静态托管程序（二进制：odot-web-host）
-│   └── win/                      # 应用三：Windows 浮窗客户端（二进制：odot-win）
+│   └── desktop/                  # 应用三：跨平台桌面客户端（二进制：odot-desktop）
 │
 └── scripts/
     ├── check-decoupling.ps1      # 校验应用间无 path 依赖与分层红线（Windows）

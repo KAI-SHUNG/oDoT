@@ -1,0 +1,42 @@
+[package]
+name = "desktop-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "desktop_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "desktop-ui-app"
+path = "src/main.rs"
+
+[dependencies]
+desktop-ipc-types = { path = "../ipc-types" }
+protocol = { path = "../../../crates/protocol" }
+quickadd = { path = "../../../crates/quickadd" }
+client-core = { path = "../../../crates/client-core" }
+ui = { path = "../../../crates/ui" }
+async-trait.workspace = true
+leptos = { version = "0.7", features = ["csr"] }
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlInputElement",
+    "KeyboardEvent",
+    "MouseEvent",
+    "TransitionEvent",
+    "CssStyleDeclaration",
+    "MediaQueryList",
+    "Location",
+] }

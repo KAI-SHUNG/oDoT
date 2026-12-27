@@ -1,6 +1,6 @@
 # crates
 
-`crates/` 是 oDoT 三个独立应用（`apps/server`、`apps/web`、`apps/win`）唯一共享的 Rust 公共库工作区。
+`crates/` 是 oDoT 三个独立应用（`apps/server`、`apps/web`、`apps/desktop`）唯一共享的 Rust 公共库工作区。
 
 ## Crate 说明
 

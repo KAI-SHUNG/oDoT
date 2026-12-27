@@ -30,21 +30,21 @@ function Get-NonTargetFiles {
         ForEach-Object FullName
 }
 
-# 1. apps/server must not reference web, win, crates/client, crates/client-core, or crates/ui
+# 1. apps/server must not reference web, desktop, crates/client, crates/client-core, or crates/ui
 $serverTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\server") "Cargo.toml"
-Test-Forbidden "server" "apps/(web|win)|crates/(client|client-core|ui)|^\s*(client|client-core|ui)\s*=" $serverTomls
+Test-Forbidden "server" "apps/(web|desktop|win)|crates/(client|client-core|ui)|^\s*(client|client-core|ui)\s*=" $serverTomls
 
-# 2. apps/web must not reference apps/server or apps/win
+# 2. apps/web must not reference apps/server or apps/desktop
 $webTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\web") "Cargo.toml"
-Test-Forbidden "web" "apps/(server|win)" $webTomls
+Test-Forbidden "web" "apps/(server|desktop|win)" $webTomls
 
-# 3. apps/win must not reference apps/server or apps/web
-$winTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\win") "Cargo.toml"
-Test-Forbidden "win" "apps/(server|web)" $winTomls
+# 3. apps/desktop must not reference apps/server or apps/web
+$desktopTomls = Get-NonTargetFiles (Join-Path $RootDir "apps\desktop") "Cargo.toml"
+Test-Forbidden "desktop" "apps/(server|web)" $desktopTomls
 
 # 4. crates/ must not reference any app; protocol & quickadd must stay lightweight
 $crateTomls = Get-NonTargetFiles (Join-Path $RootDir "crates") "Cargo.toml"
-Test-Forbidden "crates" "apps/(server|web|win)" $crateTomls
+Test-Forbidden "crates" "apps/(server|web|desktop|win)" $crateTomls
 Test-Forbidden "crates-lightweight" "\b(regex|tokio|sqlx)\b" @(
     (Join-Path $RootDir "crates\protocol\Cargo.toml"),
     (Join-Path $RootDir "crates\quickadd\Cargo.toml"),
@@ -99,48 +99,48 @@ foreach ($sub in @("service", "scheduler", "notify")) {
     }
 }
 
-# 6. apps/win layer boundary checks
-$winIpcTypesToml = Join-Path $RootDir "apps\win\ipc-types\Cargo.toml"
-if (Test-Path $winIpcTypesToml) {
-    Test-Forbidden "win-ipc-types-pure" "crates/client([`"']|$)|^\s*client\s*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" @($winIpcTypesToml)
+# 6. apps/desktop layer boundary checks
+$desktopIpcTypesToml = Join-Path $RootDir "apps\desktop\ipc-types\Cargo.toml"
+if (Test-Path $desktopIpcTypesToml) {
+    Test-Forbidden "desktop-ipc-types-pure" "crates/client([`"']|$)|^\s*client\s*=|\b(tauri|windows|windows-sys|reqwest|rusqlite|keyring|leptos|web-sys|web_sys)\b" @($desktopIpcTypesToml)
 }
 
-$winUiToml = Join-Path $RootDir "apps\win\ui\Cargo.toml"
-if (Test-Path $winUiToml) {
-    Test-Forbidden "win-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($winUiToml)
+$desktopUiToml = Join-Path $RootDir "apps\desktop\ui\Cargo.toml"
+if (Test-Path $desktopUiToml) {
+    Test-Forbidden "desktop-ui-deps" "crates/client([`"']|$)|^\s*client\s*=|\b(reqwest|rusqlite|keyring|tauri)\b" @($desktopUiToml)
 }
 
-$winPureFiles = @(
-    (Join-Path $RootDir "apps\win\src-tauri\src\island\state_machine.rs"),
-    (Join-Path $RootDir "apps\win\src-tauri\src\island\geometry.rs"),
+$desktopPureFiles = @(
+    (Join-Path $RootDir "apps\desktop\src-tauri\src\island\state_machine.rs"),
+    (Join-Path $RootDir "apps\desktop\src-tauri\src\island\geometry.rs"),
     (Join-Path $RootDir "crates\client-core\src\history.rs"),
-    (Join-Path $RootDir "apps\win\ui\src\keymap.rs")
+    (Join-Path $RootDir "apps\desktop\ui\src\keymap.rs")
 )
-Test-Forbidden "win-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" $winPureFiles
+Test-Forbidden "desktop-pure-logic" "tauri::|windows::|winapi::|reqwest::|rusqlite::|keyring::" $desktopPureFiles
 
-$winViewsDir = Join-Path $RootDir "apps\win\ui\src\views"
-if (Test-Path $winViewsDir) {
-    $views = Get-ChildItem $winViewsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
-    Test-Forbidden "win-views-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|reqwest::|local_storage|session_storage|<svg" $views
+$desktopViewsDir = Join-Path $RootDir "apps\desktop\ui\src\views"
+if (Test-Path $desktopViewsDir) {
+    $views = Get-ChildItem $desktopViewsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "desktop-views-boundary" "(^|[^a-zA-Z0-9_])(use client\b|client::)|reqwest::|local_storage|session_storage|<svg" $views
     foreach ($v in $views) {
         $lineCount = (Get-Content -LiteralPath $v).Count
         if ($lineCount -gt 250) {
-            Write-Host "ERROR [win-views-size]: $v has $lineCount lines (limit 250)"
+            Write-Host "ERROR [desktop-views-size]: $v has $lineCount lines (limit 250)"
             $script:Failed = $true
         }
     }
 }
 
-$winCoreDir = Join-Path $RootDir "apps\win\src-tauri\src\core"
-if (Test-Path $winCoreDir) {
-    $coreFiles = Get-ChildItem $winCoreDir -Recurse -Filter "*.rs" | ForEach-Object FullName
-    Test-Forbidden "win-core-boundary" "tauri::|tauri_plugin_" $coreFiles
+$desktopCoreDir = Join-Path $RootDir "apps\desktop\src-tauri\src\core"
+if (Test-Path $desktopCoreDir) {
+    $coreFiles = Get-ChildItem $desktopCoreDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "desktop-core-boundary" "tauri::|tauri_plugin_" $coreFiles
 }
 
-$winCommandsDir = Join-Path $RootDir "apps\win\src-tauri\src\commands"
-if (Test-Path $winCommandsDir) {
-    $cmdFiles = Get-ChildItem $winCommandsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
-    Test-Forbidden "win-commands-boundary" "rusqlite::|keyring::|reqwest::|(^|[^a-zA-Z0-9_])(use client\b|client::)" $cmdFiles
+$desktopCommandsDir = Join-Path $RootDir "apps\desktop\src-tauri\src\commands"
+if (Test-Path $desktopCommandsDir) {
+    $cmdFiles = Get-ChildItem $desktopCommandsDir -Recurse -Filter "*.rs" | ForEach-Object FullName
+    Test-Forbidden "desktop-commands-boundary" "rusqlite::|keyring::|reqwest::|(^|[^a-zA-Z0-9_])(use client\b|client::)" $cmdFiles
 }
 
 if ($script:Failed) {

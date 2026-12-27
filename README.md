@@ -1,8 +1,11 @@
 <div align="center">
+<img src="assets/icons/app/128x128@2x.png" alt="oDoT" width="96" height="96" />
 
-<img src="assets/icons/app/128x128@2x.png" alt="oDoT" width="104" height="104" />
+# oDoT
 
-**only Do on Time**
+<strong>
+  only Do on Time
+</strong>
 
 <p>
   <img src="https://img.shields.io/badge/Version-v1.0.0-1875ea?style=flat-square" alt="Version v1.0.0" />
@@ -11,7 +14,6 @@
   <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%2010%2F11%20%7C%20Web%20%26%20iOS%20PWA-247a4d?style=flat-square" alt="Supported Platforms" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT License" /></a>
 </p>
-
 **oDoT** 是一款轻量、自托管、全栈 Rust 的跨端日程与待办工具：服务端统一存储与提醒调度，提供 Windows 顶部润毛玻璃灵动胶囊、Web / iOS PWA 与多通道实时提醒。
 
 <p>
@@ -99,7 +101,7 @@
 <a id="architecture"></a>
 ## 🏗️ 系统架构
 
-oDoT 遵循**“一个服务、三个独立应用、一套协议”**的解耦原则：`apps/server`、`apps/web`、`apps/win` 各自拥有独立的 Cargo Workspace 与 `Cargo.lock`，彼此**零代码依赖**，仅通过 `/api/v1` 协议协作，公共能力下沉至 `crates/`。
+oDoT 遵循**“一个服务、三个独立应用、一套协议”**的解耦原则：`apps/server`、`apps/web`、`apps/desktop` 各自拥有独立的 Cargo Workspace 与 `Cargo.lock`，彼此**零代码依赖**，仅通过 `/api/v1` 协议协作，公共能力下沉至 `crates/`。
 
 ```text
 oDoT/
@@ -114,7 +116,7 @@ oDoT/
 ├── apps/                   # 三个完全独立的应用工作区
 │   ├── server/             # API 服务 + 提醒调度器 + 多通道投递（odot-server）
 │   ├── web/                # Leptos WASM 前端 + 轻量静态托管服务（odot-web-host）
-│   └── win/                # Tauri 2 Windows 顶部灵动岛 + 托盘主窗口（odot-win）
+│   └── desktop/            # Tauri 2 跨平台桌面端（Windows / Linux，灵动岛 + 托盘主窗口，odot-desktop）
 ├── docs/                   # 完整架构、协议、UI、安全与部署设计文档
 └── scripts/                # 解耦校验、图标生成与服务端更新脚本
 ```
@@ -183,18 +185,18 @@ cargo run --release -- \
 
 ---
 
-### 3. 运行与打包 Windows 客户端（`apps/win`）
+### 3. 运行与打包桌面客户端（`apps/desktop`）
 
 ```powershell
-# 1) 构建 Windows 端 WASM 前端资源（输出到 apps/win/ui/dist）
-cd apps/win/ui
+# 1) 构建桌面端 WASM 前端资源（输出到 apps/desktop/ui/dist）
+cd apps/desktop/ui
 trunk build --release
 
 # 2) 本地运行桌面客户端
 cd ../src-tauri
 cargo run --release
 
-# 或使用 Tauri CLI 打包 NSIS / MSI 安装程序
+# 或使用 Tauri CLI 打包桌面安装程序（Windows NSIS/MSI，Linux AppImage/deb/rpm）
 cargo tauri build
 ```
 
@@ -242,11 +244,11 @@ cargo tauri build
 cargo test --manifest-path crates/Cargo.toml
 cargo test --manifest-path apps/server/Cargo.toml
 cargo test --manifest-path apps/web/Cargo.toml
-cargo test --manifest-path apps/win/Cargo.toml
+cargo test --manifest-path apps/desktop/Cargo.toml
 
 # 校验 WASM 目标编译
 cargo check --target wasm32-unknown-unknown --manifest-path apps/web/app/Cargo.toml
-cargo check --target wasm32-unknown-unknown --manifest-path apps/win/ui/Cargo.toml
+cargo check --target wasm32-unknown-unknown --manifest-path apps/desktop/ui/Cargo.toml
 
 # 架构解耦与分层边界静态检查（Linux / macOS）
 ./scripts/check-decoupling.sh
@@ -268,7 +270,7 @@ pwsh -NoProfile -File scripts/check-decoupling.ps1
 | [`docs/01-architecture.md`](docs/01-architecture.md) | 系统拓扑、解耦原则（D1–D8）与技术选型 |
 | [`docs/02-api.md`](docs/02-api.md) | 统一 `/api/v1` REST 与 SSE 协议规范 |
 | [`docs/03-data-model.md`](docs/03-data-model.md) | 数据模型、日期时间语义与 SQLite 表结构 |
-| [`docs/06-win.md`](docs/06-win.md) | Windows 顶部灵动岛与托盘主窗口设计 |
+| [`docs/06-desktop.md`](docs/06-desktop.md) | 跨平台桌面端（顶部灵动岛与托盘主窗口）设计 |
 | [`docs/07-notifications.md`](docs/07-notifications.md) | 提醒调度、Bark / Web Push / 桌面通知系统 |
 | [`docs/08-ui-design.md`](docs/08-ui-design.md) | 设计令牌、暗色模式与跨端交互规范 |
 | [`docs/09-security.md`](docs/09-security.md) | 纯密码鉴权、令牌机制、CSP 与安全威胁模型 |
