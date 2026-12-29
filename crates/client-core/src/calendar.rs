@@ -147,17 +147,23 @@ impl CalendarContext {
             if item.deleted_at.is_some() || item.status != ItemStatus::Open {
                 continue;
             }
-            let boundary = match (item.kind, &item.schedule) {
-                (ItemKind::Todo, Some(Schedule::Datetime { at, .. })) => Some(*at),
-                (ItemKind::Event, Some(Schedule::TimeRange { end, .. })) => Some(*end),
-                (ItemKind::Event, Some(Schedule::Datetime { at, .. })) => Some(*at),
-                _ => None,
+            let mut consider = |ts: Timestamp| {
+                if ts > eff && ts < earliest {
+                    earliest = ts;
+                }
             };
-            if let Some(ts) = boundary
-                && ts > eff
-                && ts < earliest
-            {
-                earliest = ts;
+            match (item.kind, &item.schedule) {
+                (ItemKind::Todo, Some(Schedule::Datetime { at, .. })) => {
+                    consider(*at);
+                    if let Ok(escalate_at) =
+                        Timestamp::from_millisecond(at.as_millisecond() + protocol::OVERDUE_ESCALATION_MS)
+                    {
+                        consider(escalate_at);
+                    }
+                }
+                (ItemKind::Event, Some(Schedule::TimeRange { end, .. })) => consider(*end),
+                (ItemKind::Event, Some(Schedule::Datetime { at, .. })) => consider(*at),
+                _ => {}
             }
         }
 

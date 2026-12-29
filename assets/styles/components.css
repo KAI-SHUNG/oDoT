@@ -1016,6 +1016,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.clean-row-date.is-overdue-grace {
+  color: var(--text-success);
+  font-weight: 500;
+}
+
 .clean-row-date.is-overdue {
   color: var(--text-danger);
   font-weight: 500;

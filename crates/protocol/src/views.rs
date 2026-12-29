@@ -77,16 +77,50 @@ pub fn schedule_date_span(schedule: &Schedule, active_tz: &TzName) -> (CivilDate
     }
 }
 
-/// Whether a todo item is overdue at `(today, now)`. Events are never overdue.
-pub fn is_overdue(item: &Item, today: CivilDate, now: Timestamp) -> bool {
+/// Grace window (1 hour) after a timed todo becomes due before UI escalates from green to red.
+pub const OVERDUE_ESCALATION_MS: i64 = 60 * 60 * 1000;
+
+/// Visual urgency stage of a todo item at `(today, now)`:
+/// - `None`: not overdue (or done / deleted / event)
+/// - `Grace`: overdue for less than 1 hour (highlight in green)
+/// - `Critical`: overdue for 1 hour or more (highlight in red)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverdueStage {
+    None,
+    Grace,
+    Critical,
+}
+
+/// Compute the visual overdue stage of an item at `(today, now)`. Events are never overdue.
+pub fn overdue_stage(item: &Item, today: CivilDate, now: Timestamp) -> OverdueStage {
     if item.kind != ItemKind::Todo || item.status != ItemStatus::Open || item.deleted_at.is_some() {
-        return false;
+        return OverdueStage::None;
     }
     match &item.schedule {
-        Some(Schedule::Date { date }) => *date < today,
-        Some(Schedule::Datetime { at, .. }) => *at < now,
-        _ => false,
+        Some(Schedule::Date { date }) => {
+            if *date < today {
+                OverdueStage::Critical
+            } else {
+                OverdueStage::None
+            }
+        }
+        Some(Schedule::Datetime { at, .. }) => {
+            let elapsed_ms = now.as_millisecond() - at.as_millisecond();
+            if elapsed_ms <= 0 {
+                OverdueStage::None
+            } else if elapsed_ms < OVERDUE_ESCALATION_MS {
+                OverdueStage::Grace
+            } else {
+                OverdueStage::Critical
+            }
+        }
+        _ => OverdueStage::None,
     }
+}
+
+/// Whether a todo item is overdue at `(today, now)`. Events are never overdue.
+pub fn is_overdue(item: &Item, today: CivilDate, now: Timestamp) -> bool {
+    overdue_stage(item, today, now) != OverdueStage::None
 }
 
 /// Filter items according to a preset view (`today`, `upcoming`, `inbox`, `all`, `done`, `trash`).
@@ -1094,5 +1128,40 @@ mod tests {
         let empty = island_focus_summary(&[future_todo], today, at_1430, &tz);
         assert!(empty.headline_item().is_none());
         assert_eq!(empty.total_count, 0);
+    }
+
+    #[test]
+    fn overdue_stage_transitions_from_grace_green_to_critical_red_after_one_hour() {
+        let today = CivilDate::new(2026, 12, 29).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+        let due: Timestamp = "2026-12-29T15:00:00+08:00".parse().unwrap();
+        let todo = make_item(
+            "交周报",
+            ItemKind::Todo,
+            Some(Schedule::Datetime {
+                at: due,
+                tz: Some(tz),
+            }),
+            "a",
+        );
+
+        assert_eq!(overdue_stage(&todo, today, due), OverdueStage::None);
+        assert_eq!(
+            overdue_stage(&todo, today, "2026-12-29T15:00:01+08:00".parse().unwrap()),
+            OverdueStage::Grace
+        );
+        assert_eq!(
+            overdue_stage(&todo, today, "2026-12-29T15:59:59+08:00".parse().unwrap()),
+            OverdueStage::Grace
+        );
+        assert_eq!(
+            overdue_stage(&todo, today, "2026-12-29T16:00:00+08:00".parse().unwrap()),
+            OverdueStage::Critical
+        );
+        assert!(is_overdue(
+            &todo,
+            today,
+            "2026-12-29T15:30:00+08:00".parse().unwrap()
+        ));
     }
 }

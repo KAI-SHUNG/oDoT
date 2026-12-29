@@ -1,7 +1,9 @@
 use crate::bridge;
 use crate::keymap::FocusZone;
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, ItemKind, MoveTarget, Timestamp, TzName, is_overdue};
+use protocol::{
+    CivilDate, Item, ItemId, ItemKind, MoveTarget, OverdueStage, Timestamp, TzName, overdue_stage,
+};
 use ui::format::{ScheduleFormatContext, format_schedule_in};
 use ui::icons::IconEventCalendar;
 use wasm_bindgen_futures::spawn_local;
@@ -110,7 +112,11 @@ pub fn IslandItemSection(
                     let idx = base + offset;
                     let id = item.id;
                     let is_event = item.kind == ItemKind::Event;
-                    let over = show_time && is_overdue(&item, td, cur_now);
+                    let stage = if show_time {
+                        overdue_stage(&item, td, cur_now)
+                    } else {
+                        OverdueStage::None
+                    };
                     let time_label = if show_time {
                         item.schedule
                             .as_ref()
@@ -228,10 +234,17 @@ pub fn IslandItemSection(
                                     }
                                 }}
                             </span>
-                            {(!time_label.is_empty()).then(|| view! {
-                                <span class=if over { "island-time gi-text is-overdue" } else { "island-time gi-text" }>
-                                    {time_label}
-                                </span>
+                            {(!time_label.is_empty()).then(|| {
+                                let time_cls = match stage {
+                                    OverdueStage::Critical => "island-time gi-text is-overdue",
+                                    OverdueStage::Grace => "island-time gi-text is-overdue-grace",
+                                    OverdueStage::None => "island-time gi-text",
+                                };
+                                view! {
+                                    <span class=time_cls>
+                                        {time_label}
+                                    </span>
+                                }
                             })}
                         </div>
                     }

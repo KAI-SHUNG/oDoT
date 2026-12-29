@@ -1,7 +1,9 @@
 use crate::components::TodoCheck;
 use crate::format::{ScheduleFormatContext, format_schedule_in};
 use crate::icons::{IconBell, IconEventCalendar};
-use protocol::{CivilDate, Item, ItemId, ItemKind, ItemStatus, Timestamp, TzName, is_overdue};
+use protocol::{
+    CivilDate, Item, ItemId, ItemKind, ItemStatus, OverdueStage, Timestamp, TzName, overdue_stage,
+};
 use leptos::prelude::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,7 +25,11 @@ pub fn ItemRow(
     let status_done = item.status == ItemStatus::Done;
     let effective_done = status_done || force_done;
     let is_event = item.kind == ItemKind::Event;
-    let overdue = !effective_done && is_overdue(&item, today, now);
+    let stage = if effective_done {
+        OverdueStage::None
+    } else {
+        overdue_stage(&item, today, now)
+    };
     let has_reminders = !item.reminders.is_empty();
     let schedule_label = item
         .schedule
@@ -116,10 +122,10 @@ pub fn ItemRow(
             <div class="clean-row-body">
                 <div class="clean-row-title">{title}</div>
                 {has_sub.then(|| {
-                    let date_cls = if overdue {
-                        "clean-row-date is-overdue"
-                    } else {
-                        "clean-row-date"
+                    let date_cls = match stage {
+                        OverdueStage::Critical => "clean-row-date is-overdue",
+                        OverdueStage::Grace => "clean-row-date is-overdue-grace",
+                        OverdueStage::None => "clean-row-date",
                     };
                     view! {
                         <div class="clean-row-sub">

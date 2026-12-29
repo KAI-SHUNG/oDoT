@@ -1,7 +1,7 @@
 use crate::keymap::MoveDir;
 use protocol::{
-    CivilDate, IslandFocusSummary, Item, ItemId, MoveTarget, Timestamp, TzName,
-    island_focus_summary, is_overdue,
+    CivilDate, IslandFocusSummary, Item, ItemId, MoveTarget, OverdueStage, Timestamp, TzName,
+    island_focus_summary, overdue_stage,
 };
 
 /// Derived read-model for the Dynamic Island (both collapsed pill and expanded immediate-action list).
@@ -15,7 +15,7 @@ use protocol::{
 pub struct IslandViewModel {
     pub summary: IslandFocusSummary,
     pub headline_title: Option<String>,
-    pub headline_overdue: bool,
+    pub headline_overdue_stage: OverdueStage,
     pub headline_is_timed: bool,
 }
 
@@ -24,12 +24,13 @@ impl IslandViewModel {
         let summary = island_focus_summary(all, today, now, tz);
         let first = summary.headline_item();
         let headline_title = first.map(|i| i.title.clone());
-        let headline_overdue = first.is_some_and(|i| is_overdue(i, today, now));
+        let headline_overdue_stage =
+            first.map_or(OverdueStage::None, |i| overdue_stage(i, today, now));
         let headline_is_timed = summary.is_headline_timed();
         Self {
             summary,
             headline_title,
-            headline_overdue,
+            headline_overdue_stage,
             headline_is_timed,
         }
     }
@@ -145,7 +146,7 @@ mod tests {
         );
         assert_eq!(vm_before.headline_title.as_deref(), Some("整理桌面"));
         assert!(!vm_before.headline_is_timed);
-        assert!(!vm_before.headline_overdue);
+        assert_eq!(vm_before.headline_overdue_stage, OverdueStage::None);
         assert_eq!(vm_before.summary.active_timed.len(), 0);
         assert_eq!(vm_before.summary.untimed.len(), 2);
         assert_eq!(vm_before.untimed_index(0), Some(0));

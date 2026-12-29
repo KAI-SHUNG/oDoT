@@ -1,24 +1,22 @@
 use crate::bridge::ConnStatus;
 use crate::island_model::IslandViewModel;
 use leptos::prelude::*;
+use protocol::OverdueStage;
 
 /// Logical pixel width for the Option A minimal clock pill when no actionable item is shown.
 pub const COMPACT_PILL_WIDTH_LOGICAL: u32 = 96;
 
 /// Pure presentation rule for the collapsed Dynamic Island headline.
 /// - `LoggedOut`: shows `"未登录"` (never leaks a previous session's item).
-/// - Active timed or untimed item present: shows its title (with `"逾期："` prefix when overdue).
+/// - Active timed or untimed item present: shows its title directly (urgency is conveyed by color:
+///   green within 1 hour of due time, red after 1 hour).
 /// - Neither present: returns `None` so the pill narrows into a minimal clock capsule without
 ///   any empty-state text like `"今明已清空"`.
 pub fn format_pill_headline(vm: &IslandViewModel, conn: ConnStatus) -> Option<String> {
     if conn == ConnStatus::LoggedOut {
         return Some("未登录".into());
     }
-    match &vm.headline_title {
-        Some(t) if vm.headline_overdue => Some(format!("逾期：{t}")),
-        Some(t) => Some(t.clone()),
-        None => None,
-    }
+    vm.headline_title.clone()
 }
 
 pub fn is_compact_clock_pill(vm: &IslandViewModel, conn: ConnStatus) -> bool {
@@ -44,7 +42,7 @@ pub fn IslandPill(
             <span class=move || {
                 if matches!(conn.get(), ConnStatus::Offline | ConnStatus::LoggedOut) {
                     "island-dot is-offline"
-                } else if vm.get().headline_overdue {
+                } else if vm.get().headline_overdue_stage == OverdueStage::Critical {
                     "island-dot is-overdue"
                 } else {
                     "island-dot"
@@ -56,14 +54,18 @@ pub fn IslandPill(
                 let status = conn.get();
                 let headline = format_pill_headline(&model, status)?;
                 let count = pill_item_count(&model, status);
-                let overdue = status != ConnStatus::LoggedOut && model.headline_overdue;
+                let headline_cls = if status == ConnStatus::LoggedOut {
+                    "island-headline gi-text"
+                } else {
+                    match model.headline_overdue_stage {
+                        OverdueStage::Critical => "island-headline gi-text is-overdue",
+                        OverdueStage::Grace => "island-headline gi-text is-overdue-grace",
+                        OverdueStage::None => "island-headline gi-text",
+                    }
+                };
                 Some(view! {
                     <span class="island-sep">"·"</span>
-                    <span class=if overdue {
-                        "island-headline gi-text is-overdue"
-                    } else {
-                        "island-headline gi-text"
-                    }>
+                    <span class=headline_cls>
                         {headline}
                     </span>
                     {(count > 0).then(|| view! {
@@ -149,5 +151,26 @@ mod tests {
         assert_eq!(format_pill_headline(&future_only, ConnStatus::Online), None);
         assert!(is_compact_clock_pill(&future_only, ConnStatus::Online));
         assert_eq!(pill_item_count(&future_only, ConnStatus::Online), 0);
+
+        // Overdue timed todo never prepends "逾期：", starts in Grace (green) and turns Critical (red) after 1h.
+        let mut due_item = untimed_item("交周报");
+        due_item.schedule = Some(Schedule::Datetime {
+            at: "2026-12-20T09:30:00+08:00".parse().unwrap(),
+            tz: Some(tz.clone()),
+        });
+        let grace_vm = IslandViewModel::from_items(&[due_item.clone()], today, now, &tz);
+        assert_eq!(
+            format_pill_headline(&grace_vm, ConnStatus::Online).as_deref(),
+            Some("交周报")
+        );
+        assert_eq!(grace_vm.headline_overdue_stage, OverdueStage::Grace);
+
+        let critical_now: Timestamp = "2026-12-20T10:30:00+08:00".parse().unwrap();
+        let critical_vm = IslandViewModel::from_items(&[due_item], today, critical_now, &tz);
+        assert_eq!(
+            format_pill_headline(&critical_vm, ConnStatus::Online).as_deref(),
+            Some("交周报")
+        );
+        assert_eq!(critical_vm.headline_overdue_stage, OverdueStage::Critical);
     }
 }

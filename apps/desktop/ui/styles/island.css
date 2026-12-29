@@ -235,6 +235,11 @@ html, body {
   text-overflow: ellipsis;
 }
 
+.island-headline.is-overdue-grace {
+  color: var(--glass-text-success);
+  font-weight: 600;
+}
+
 .island-headline.is-overdue {
   color: var(--glass-text-danger);
   font-weight: 600;
@@ -407,6 +412,11 @@ html, body {
   color: var(--glass-text-meta);
   font-variant-numeric: tabular-nums;
   flex: none;
+}
+
+.island-time.is-overdue-grace {
+  color: var(--glass-text-success);
+  font-weight: 600;
 }
 
 .island-time.is-overdue {
