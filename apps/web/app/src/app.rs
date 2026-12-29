@@ -129,6 +129,7 @@ fn AuthenticatedShell(
                         on_logout=on_logout
                         on_toggle_item=actions.on_toggle_item
                         on_delete_item=actions.on_delete_item
+                        on_move_item=actions.on_move_item
                     />
                 }
                 .into_any(),
@@ -168,7 +169,7 @@ fn AuthenticatedShell(
                 WebRoute::NewItem => view! {
                     <ItemFormPage
                         item=None
-                        default_date_enabled=true
+                        default_date_enabled=false
                         on_close=Callback::new(move |_| navigate(return_route.get_untracked()))
                     />
                 }

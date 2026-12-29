@@ -80,7 +80,7 @@ pub fn MainItemFormView(
     view! {
         <ItemFormView
             item=item
-            default_date_enabled=true
+            default_date_enabled=false
             today=today
             tz=tz
             week_start=week_start

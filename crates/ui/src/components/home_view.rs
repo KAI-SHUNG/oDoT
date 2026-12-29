@@ -4,12 +4,12 @@ use crate::icons::{IconLogout, IconSettings};
 use crate::IconButton;
 use client_core::compute_home_view_data;
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, Timestamp, TzName};
+use protocol::{CivilDate, Item, ItemId, MoveTarget, Timestamp, TzName};
 
 /// Single-source-of-truth Home screen shared by Web (iOS 16 / desktop) and Windows Main Window.
 ///
-/// Renders header, `QuickAddBar`, Today/Tomorrow grouped card with row dividers, and
-/// Done / All / Trash entry cards using identical spacing and view-model computation.
+/// Renders header, `QuickAddBar`, Untimed ("待办") + Today + Tomorrow grouped card with row
+/// dividers, and Done / All / Trash entry cards using identical spacing and view-model computation.
 #[component]
 pub fn HomeView(
     #[prop(into)] title: String,
@@ -29,6 +29,7 @@ pub fn HomeView(
     on_logout: Callback<()>,
     on_toggle_item: Callback<(ItemId, bool)>,
     on_delete_item: Callback<ItemId>,
+    #[prop(optional)] on_move_item: Option<Callback<(ItemId, MoveTarget)>>,
     #[prop(optional_no_strip)] wrap_row: Option<Callback<(ItemId, AnyView), AnyView>>,
 ) -> impl IntoView {
     let home_data = Memo::new(move |_| {
@@ -59,15 +60,41 @@ pub fn HomeView(
                 today=today
                 tz=tz
                 busy=quick_add_busy
-                placeholder="快速添加… 例如：明天 9点 开会 #工作"
                 on_submit=on_quick_add
             />
 
             <Card class="dtd-day-card">
                 <section class="dtd-day-section">
                     <div class="dtd-day-head">
-                        <h2 class="dtd-day-title">"今天"</h2>
+                        <h2 class="dtd-day-title">"待办"</h2>
                         <ConnDot state=conn />
+                    </div>
+                    {move || {
+                        let td = today.get();
+                        let cur_now = now.get();
+                        let cur_tz = tz.get();
+                        let items = home_data.get().untimed_items;
+                        view! {
+                            <ItemListView
+                                items=items
+                                today=td
+                                now=cur_now
+                                tz=cur_tz
+                                on_toggle_item=on_toggle_item
+                                on_open_edit=on_open_edit
+                                on_delete_item=on_delete_item
+                                on_move_item=on_move_item
+                                wrap_row=wrap_row
+                            />
+                        }
+                    }}
+                </section>
+
+                <div class="dtd-day-divider" role="separator"></div>
+
+                <section class="dtd-day-section">
+                    <div class="dtd-day-head">
+                        <h2 class="dtd-day-title">"今天"</h2>
                     </div>
                     {move || {
                         let td = today.get();

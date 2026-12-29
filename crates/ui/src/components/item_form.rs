@@ -8,7 +8,7 @@ use protocol::{CivilDate, Item, ItemId, NewItem, PatchItem, Priority, TzName};
 #[component]
 pub fn ItemFormView(
     item: Option<Item>,
-    #[prop(default = true)] default_date_enabled: bool,
+    #[prop(default = false)] default_date_enabled: bool,
     #[prop(into)] today: Signal<CivilDate>,
     #[prop(into)] tz: Signal<TzName>,
     #[prop(optional, into)] week_start: Option<Signal<u8>>,
@@ -128,6 +128,7 @@ pub fn ItemFormView(
                     draft=draft
                     set_draft=set_draft
                     today=today
+                    tz=tz
                     week_start=Signal::derive(move || week_start.map_or(1, |s| s.get()))
                 />
 

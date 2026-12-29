@@ -6,7 +6,7 @@ use client_core::{
     resolve_deep_link_open,
 };
 use leptos::prelude::*;
-use protocol::{ItemId, NotificationTarget};
+use protocol::{ItemId, MoveTarget, NotificationTarget, Timestamp};
 use ui::{
     ConnState, FocusZone, Key, KeyChord, QuickAddSubmit, ShortcutCapabilities, ShortcutContext,
     ShortcutOutcome, UiError, resolve_shortcut,
@@ -23,6 +23,7 @@ pub struct ShellActions {
     pub on_toggle_item: Callback<(ItemId, bool)>,
     pub on_delete_item: Callback<ItemId>,
     pub on_restore_item: Callback<ItemId>,
+    pub on_move_item: Callback<(ItemId, MoveTarget)>,
     pub on_undo: Callback<()>,
     pub on_redo: Callback<()>,
 }
@@ -39,7 +40,13 @@ pub fn build_shell_actions(
         if quick_add_busy.get_untracked() {
             return;
         }
-        let input = match sub.into_new_item(Some(store.today.get_untracked())) {
+        let now = store.calendar.get_untracked().effective_now(Timestamp::now());
+        let input = match sub.into_new_item_at(
+            None,
+            store.today.get_untracked(),
+            now,
+            &store.tz.get_untracked(),
+        ) {
             Ok(it) => it,
             Err(msg) => {
                 show_toast.run(msg.into());
@@ -86,6 +93,15 @@ pub fn build_shell_actions(
         });
     });
 
+    let on_move_item = Callback::new(move |(id, target): (ItemId, MoveTarget)| {
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(err) = svc.move_item(id, target).await {
+                show_toast.run(err.to_string());
+            }
+        });
+    });
+
     let on_undo = Callback::new(move |()| {
         if history_busy.get_untracked() {
             return;
@@ -125,6 +141,7 @@ pub fn build_shell_actions(
         on_toggle_item,
         on_delete_item,
         on_restore_item,
+        on_move_item,
         on_undo,
         on_redo,
     }

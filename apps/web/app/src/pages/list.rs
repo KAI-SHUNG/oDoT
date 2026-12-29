@@ -1,7 +1,7 @@
 use crate::components::SwipeToDeleteRow;
 use crate::store::AppStore;
 use leptos::prelude::*;
-use protocol::{Item, ItemId, Timestamp};
+use protocol::{Item, ItemId, MoveTarget, Timestamp};
 use ui::{HomeView, QuickAddSubmit};
 
 #[component]
@@ -17,6 +17,7 @@ pub fn ListPage(
     on_logout: Callback<()>,
     on_toggle_item: Callback<(ItemId, bool)>,
     on_delete_item: Callback<ItemId>,
+    on_move_item: Callback<(ItemId, MoveTarget)>,
 ) -> impl IntoView {
     let store = expect_context::<AppStore>();
     let all_items = Memo::new(move |_| store.items.get().into_values().collect::<Vec<Item>>());
@@ -52,6 +53,7 @@ pub fn ListPage(
             on_logout=on_logout
             on_toggle_item=on_toggle_item
             on_delete_item=on_delete_item
+            on_move_item=on_move_item
             wrap_row=Some(wrap_row)
         />
     }

@@ -1,6 +1,6 @@
 use crate::bridge::ConnStatus;
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, Timestamp, TzName};
+use protocol::{CivilDate, Item, ItemId, MoveTarget, Timestamp, TzName};
 use ui::{ConnState, HomeView, QuickAddSubmit};
 
 #[component]
@@ -21,6 +21,7 @@ pub fn MainHomeView(
     on_logout: Callback<()>,
     on_toggle_item: Callback<(ItemId, bool)>,
     on_delete_item: Callback<ItemId>,
+    on_move_item: Callback<(ItemId, MoveTarget)>,
 ) -> impl IntoView {
     let conn_state = Signal::derive(move || match conn.get() {
         ConnStatus::Online => ConnState::Connected,
@@ -48,6 +49,7 @@ pub fn MainHomeView(
             on_logout=on_logout
             on_toggle_item=on_toggle_item
             on_delete_item=on_delete_item
+            on_move_item=on_move_item
         />
     }
 }

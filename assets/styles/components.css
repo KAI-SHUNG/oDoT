@@ -345,9 +345,65 @@
   align-items: center;
 }
 
-.dtd-row-wrap > .clean-row {
+.dtd-row-wrap > .clean-row,
+.dtd-row-wrap > .dtd-reorder-row {
   flex: 1;
   min-width: 0;
+}
+
+.dtd-reorder-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dtd-reorder-row > .clean-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.dtd-reorder-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding-right: 2px;
+  opacity: 0.45;
+  transition: opacity var(--dur-fast) ease;
+}
+
+.dtd-row-wrap.has-reorder .dtd-reorder-actions {
+  margin-right: 30px;
+}
+
+.dtd-reorder-row:hover .dtd-reorder-actions,
+.dtd-reorder-row:focus-within .dtd-reorder-actions {
+  opacity: 1;
+}
+
+.dtd-reorder-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.dtd-reorder-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.dtd-reorder-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .dtd-row-del {
@@ -1077,6 +1133,11 @@
 
 .ios-switch input:checked + .ios-switch-track::after {
   transform: translateX(18px);
+}
+
+.ios-switch input:disabled + .ios-switch-track {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 /* InlineCalendar */

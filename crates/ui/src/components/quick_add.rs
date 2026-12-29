@@ -1,9 +1,9 @@
 use crate::icons::IconPlus;
 use leptos::prelude::*;
-use protocol::{CivilDate, NewItem, TzName};
+use protocol::{CivilDate, NewItem, Timestamp, TzName};
 use quickadd::{
     DefaultDatePolicy, MatchedSpan, QuickAddInput, QuickAddMode, QuickParseResult, SpanKind,
-    build_quick_add_item,
+    build_quick_add_item, build_quick_add_item_at,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,35 @@ impl QuickAddSubmit {
             policy,
         )
     }
+
+    /// Convert a quick-add submission into a `NewItem`, normalizing date-only todos into the
+    /// earliest unreached default time slot (`09:00` / `15:00` / `20:00`) relative to `now`.
+    pub fn into_new_item_at(
+        self,
+        default_date: Option<CivilDate>,
+        today: CivilDate,
+        now: Timestamp,
+        tz: &TzName,
+    ) -> Result<NewItem, &'static str> {
+        let policy = match default_date {
+            Some(date) => DefaultDatePolicy::Date { date },
+            None => DefaultDatePolicy::None,
+        };
+        let mode = match self.parsed {
+            Some(p) => QuickAddMode::Parsed(p),
+            None => QuickAddMode::Raw,
+        };
+        build_quick_add_item_at(
+            QuickAddInput {
+                raw_text: self.raw_text,
+                mode,
+            },
+            today,
+            now,
+            tz,
+            policy,
+        )
+    }
 }
 
 /// Pure helper returning a short label prefix + text for a parsed quick-add span chip.
@@ -55,7 +84,8 @@ pub fn format_span_chip(span: &MatchedSpan) -> (&'static str, String) {
 pub fn QuickAddBar(
     #[prop(into)] today: Signal<CivilDate>,
     #[prop(into)] tz: Signal<TzName>,
-    #[prop(default = "快速添加… 例如：明天 9点 开会 #工作".to_string(), into)] placeholder: String,
+    #[prop(default = "快速添加待办… 写时间自动定时，如：明天 9点 开会 #工作".to_string(), into)]
+    placeholder: String,
     #[prop(optional, into)] busy: Signal<bool>,
     on_submit: Callback<QuickAddSubmit>,
     #[prop(optional)] on_escape: Option<Callback<()>>,

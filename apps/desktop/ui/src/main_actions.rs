@@ -3,7 +3,7 @@ use crate::bridge::{self, ConnStatus};
 use crate::island_dom::{is_text_input_target, keyboard_event_to_chord};
 use client_core::{DeepLinkOpenContext, DeepLinkOpenDecision, HistoryAction, NavigationAction};
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, NotificationTarget};
+use protocol::{CivilDate, Item, ItemId, MoveTarget, NotificationTarget, Timestamp, TzName};
 use std::collections::BTreeMap;
 use ui::{
     Backend, FocusZone, QuickAddSubmit, ShortcutCapabilities, ShortcutContext, ShortcutOutcome,
@@ -19,12 +19,14 @@ pub struct MainActions {
     pub on_toggle_item: Callback<(ItemId, bool)>,
     pub on_delete_item: Callback<ItemId>,
     pub on_restore_item: Callback<ItemId>,
+    pub on_move_item: Callback<(ItemId, MoveTarget)>,
     pub on_undo: Callback<()>,
     pub on_redo: Callback<()>,
 }
 
 pub fn build_main_actions(
     today: ReadSignal<CivilDate>,
+    tz: ReadSignal<TzName>,
     set_can_undo: WriteSignal<bool>,
     set_can_redo: WriteSignal<bool>,
     show_toast: Callback<String>,
@@ -40,7 +42,12 @@ pub fn build_main_actions(
                 return;
             }
             let backend = backend.clone();
-            let input = match sub.into_new_item(Some(today.get_untracked())) {
+            let input = match sub.into_new_item_at(
+                None,
+                today.get_untracked(),
+                Timestamp::now(),
+                &tz.get_untracked(),
+            ) {
                 Ok(it) => it,
                 Err(msg) => {
                     show_toast.run(msg.into());
@@ -85,12 +92,23 @@ pub fn build_main_actions(
             });
         })
     };
-    let on_restore_item = Callback::new(move |id: ItemId| {
+    let on_restore_item = {
+        let backend = backend.clone();
+        Callback::new(move |id: ItemId| {
+            let backend = backend.clone();
+            spawn_local(async move {
+                match backend.restore_item(id).await {
+                    Ok(_) => show_toast.run("已恢复".into()),
+                    Err(e) => show_toast.run(e.to_string()),
+                }
+            });
+        })
+    };
+    let on_move_item = Callback::new(move |(id, target): (ItemId, MoveTarget)| {
         let backend = backend.clone();
         spawn_local(async move {
-            match backend.restore_item(id).await {
-                Ok(_) => show_toast.run("已恢复".into()),
-                Err(e) => show_toast.run(e.to_string()),
+            if let Err(e) = backend.move_item(id, target).await {
+                show_toast.run(e.to_string());
             }
         });
     });
@@ -140,6 +158,7 @@ pub fn build_main_actions(
         on_toggle_item,
         on_delete_item,
         on_restore_item,
+        on_move_item,
         on_undo,
         on_redo,
     }

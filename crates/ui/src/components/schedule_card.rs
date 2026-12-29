@@ -5,7 +5,7 @@ use crate::format::format_relative_date;
 use crate::forms::ItemFormDraft;
 use crate::icons::{IconBell, IconCalendar, IconClock};
 use leptos::prelude::*;
-use protocol::{CivilDate, ItemKind};
+use protocol::{CivilDate, ItemKind, Timestamp, TzName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveDrawer {
@@ -25,6 +25,7 @@ pub fn ScheduleCard(
     draft: ReadSignal<ItemFormDraft>,
     set_draft: WriteSignal<ItemFormDraft>,
     #[prop(into)] today: Signal<CivilDate>,
+    #[prop(into)] tz: Signal<TzName>,
     #[prop(optional, into)] week_start: Option<Signal<u8>>,
 ) -> impl IntoView {
     let (time_slot, set_time_slot) = signal(TimeSlot::Start);
@@ -34,12 +35,15 @@ pub fn ScheduleCard(
         SegmentedOption::new(ItemKind::Todo, "待办"),
         SegmentedOption::new(ItemKind::Event, "日程"),
     ];
+    let is_event = Signal::derive(move || draft.get().kind == ItemKind::Event);
     let date_on = Signal::derive(move || {
         let d = draft.get();
         d.date_enabled || d.kind == ItemKind::Event
     });
-    let time_on = Signal::derive(move || draft.get().time_enabled);
-    let is_event = Signal::derive(move || draft.get().kind == ItemKind::Event);
+    let time_on = Signal::derive(move || {
+        let d = draft.get();
+        d.time_enabled || d.kind == ItemKind::Event
+    });
 
     view! {
         <section class="dtd-form-card">
@@ -50,12 +54,7 @@ pub fn ScheduleCard(
                     aria_label="条目类型"
                     value=Signal::derive(move || draft.get().kind)
                     on_change=Callback::new(move |k: ItemKind| {
-                        set_draft.update(|d| {
-                            d.kind = k;
-                            if k == ItemKind::Event {
-                                d.date_enabled = true;
-                            }
-                        });
+                        set_draft.update(|d| d.set_kind(k));
                     })
                 />
             </div>
@@ -65,7 +64,7 @@ pub fn ScheduleCard(
             <div
                 class="dtd-form-row dtd-form-row-clickable"
                 on:click=move |_| {
-                    if !draft.get_untracked().date_enabled {
+                    if !date_on.get_untracked() {
                         set_draft.update(|d| d.date_enabled = true);
                         set_drawer.set(Some(ActiveDrawer::Date));
                     } else if drawer.get_untracked() == Some(ActiveDrawer::Date) {
@@ -91,6 +90,9 @@ pub fn ScheduleCard(
                     checked=date_on
                     disabled=is_event
                     on_change=Callback::new(move |on: bool| {
+                        if is_event.get_untracked() {
+                            return;
+                        }
                         set_draft.update(|d| {
                             d.date_enabled = on;
                             if !on {
@@ -118,7 +120,7 @@ pub fn ScheduleCard(
             <div
                 class="dtd-form-row dtd-form-row-clickable"
                 on:click=move |_| {
-                    if !draft.get_untracked().time_enabled {
+                    if !time_on.get_untracked() {
                         set_draft.update(|d| {
                             d.date_enabled = true;
                             d.time_enabled = true;
@@ -136,21 +138,30 @@ pub fn ScheduleCard(
                     <div class="dtd-form-stack">
                         <span class="dtd-form-label">"时间"</span>
                         {move || {
-                            time_on.get().then(|| {
-                                let d = draft.get();
+                            let d = draft.get();
+                            if d.time_enabled || d.kind == ItemKind::Event {
                                 let label = if d.kind == ItemKind::Event {
                                     format!("{}–{}", d.start_time, d.end_time)
                                 } else {
                                     d.start_time
                                 };
-                                view! { <span class="dtd-form-value">{label}</span> }
-                            })
+                                Some(view! { <span class="dtd-form-value">{label}</span> })
+                            } else if d.date_enabled {
+                                let slot = d.default_slot_hm(Timestamp::now(), &tz.get());
+                                Some(view! { <span class="dtd-form-value">{format!("默认 {slot}")}</span> })
+                            } else {
+                                None
+                            }
                         }}
                     </div>
                 </div>
                 <ToggleSwitch
                     checked=time_on
+                    disabled=is_event
                     on_change=Callback::new(move |on: bool| {
+                        if is_event.get_untracked() {
+                            return;
+                        }
                         set_draft.update(|d| {
                             d.time_enabled = on;
                             if on {

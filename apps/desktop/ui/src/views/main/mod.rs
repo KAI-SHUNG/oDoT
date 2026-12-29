@@ -122,7 +122,7 @@ pub fn MainWindowView() -> impl IntoView {
 
     let all_items = Memo::new(move |_| store.items_map.get().into_values().collect::<Vec<Item>>());
     let now = Signal::derive(move || { let _ = store.now_tick.get(); Timestamp::now() });
-    let actions = build_main_actions(store.today, store.set_can_undo, store.set_can_redo, show_toast);
+    let actions = build_main_actions(store.today, store.tz, store.set_can_undo, store.set_can_redo, show_toast);
     let on_logout = Callback::new(move |_| {
         spawn_local(async move {
             if let Err(err) = bridge::logout().await { show_toast.run(err.to_string()); return; }
@@ -213,6 +213,7 @@ pub fn MainWindowView() -> impl IntoView {
                                     })
                                     on_logout=on_logout
                                     on_toggle_item=actions.on_toggle_item on_delete_item=actions.on_delete_item
+                                    on_move_item=actions.on_move_item
                                 />
                             }.into_any(),
                             MainRoute::Collection(kind) => view! {

@@ -8,7 +8,7 @@ use ui::ItemFormView;
 #[component]
 pub fn ItemFormPage(
     item: Option<Item>,
-    #[prop(default = true)] default_date_enabled: bool,
+    #[prop(default = false)] default_date_enabled: bool,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let store = expect_context::<AppStore>();
