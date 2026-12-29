@@ -1,7 +1,7 @@
 use crate::services::WebServices;
 use crate::store::AppStore;
 use leptos::prelude::*;
-use protocol::{Item, ItemId, NewItem, PatchItem};
+use protocol::{Item, ItemId, NewItem, PatchItem, Timestamp};
 use ui::ItemFormView;
 
 /// Thin Web adapter around shared `ui::ItemFormView`.
@@ -16,6 +16,10 @@ pub fn ItemFormPage(
 
     let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(Option::<String>::None);
+    let now = Signal::derive(move || {
+        let _ = store.now_tick.get();
+        store.calendar.get_untracked().effective_now(Timestamp::now())
+    });
 
     let on_create = Callback::new(move |input: NewItem| {
         if submitting.get_untracked() {
@@ -85,6 +89,7 @@ pub fn ItemFormPage(
             item=item
             default_date_enabled=default_date_enabled
             today=Signal::derive(move || store.today.get())
+            now=now
             tz=Signal::derive(move || store.tz.get())
             week_start=Signal::derive(move || store.settings.get().map_or(1, |s| s.week_start))
             submitting=submitting

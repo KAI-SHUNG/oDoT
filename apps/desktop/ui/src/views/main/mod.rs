@@ -222,10 +222,10 @@ pub fn MainWindowView() -> impl IntoView {
                                     on_restore_item=actions.on_restore_item />
                             }.into_any(),
                             MainRoute::NewItem => view! {
-                                <MainItemFormView item=None today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
+                                <MainItemFormView item=None today=store.today now=now tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::EditItem(it) => view! {
-                                <MainItemFormView item=Some(it) today=store.today tz=store.tz week_start=store.week_start on_close=close_form />
+                                <MainItemFormView item=Some(it) today=store.today now=now tz=store.tz week_start=store.week_start on_close=close_form />
                             }.into_any(),
                             MainRoute::Settings => view! {
                                 <MainSettingsView app_mode=app_mode local_item_count=local_item_count settings=settings cached_update=available_update on_back=back_home

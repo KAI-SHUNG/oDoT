@@ -25,6 +25,7 @@ pub fn ScheduleCard(
     draft: ReadSignal<ItemFormDraft>,
     set_draft: WriteSignal<ItemFormDraft>,
     #[prop(into)] today: Signal<CivilDate>,
+    #[prop(into)] now: Signal<Timestamp>,
     #[prop(into)] tz: Signal<TzName>,
     #[prop(optional, into)] week_start: Option<Signal<u8>>,
 ) -> impl IntoView {
@@ -147,7 +148,7 @@ pub fn ScheduleCard(
                                 };
                                 Some(view! { <span class="dtd-form-value">{label}</span> })
                             } else if d.date_enabled {
-                                let slot = d.default_slot_hm(Timestamp::now(), &tz.get());
+                                let slot = d.default_slot_hm(now.get(), &tz.get());
                                 Some(view! { <span class="dtd-form-value">{format!("默认 {slot}")}</span> })
                             } else {
                                 None

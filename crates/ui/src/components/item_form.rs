@@ -1,7 +1,7 @@
 use crate::components::ScheduleCard;
 use crate::forms::ItemFormDraft;
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, NewItem, PatchItem, Priority, TzName};
+use protocol::{CivilDate, Item, ItemId, NewItem, PatchItem, Priority, Timestamp, TzName};
 
 /// Controlled, platform-agnostic Create / Edit item form shared by Web and Windows clients.
 /// Performs pure local validation via `ItemFormDraft` and emits typed callbacks to the host shell.
@@ -10,6 +10,7 @@ pub fn ItemFormView(
     item: Option<Item>,
     #[prop(default = false)] default_date_enabled: bool,
     #[prop(into)] today: Signal<CivilDate>,
+    #[prop(into)] now: Signal<Timestamp>,
     #[prop(into)] tz: Signal<TzName>,
     #[prop(optional, into)] week_start: Option<Signal<u8>>,
     #[prop(into)] submitting: Signal<bool>,
@@ -48,15 +49,16 @@ pub fn ItemFormView(
             return;
         }
         let cur = draft.get_untracked();
+        let cur_now = now.get_untracked();
         let cur_tz = tz.get_untracked();
 
         if let Some((id, ver, orig_kind, orig_schedule)) = edit_meta.get_value() {
-            match cur.to_patch_item(orig_kind, orig_schedule.as_ref(), &cur_tz) {
+            match cur.to_patch_item_at(orig_kind, orig_schedule.as_ref(), cur_now, &cur_tz) {
                 Ok(patch) => on_update.run((id, patch, ver)),
                 Err(msg) => on_validation_error.run(msg),
             }
         } else {
-            match cur.to_new_item(&cur_tz) {
+            match cur.to_new_item_at(cur_now, &cur_tz) {
                 Ok(input) => on_create.run(input),
                 Err(msg) => on_validation_error.run(msg),
             }
@@ -128,6 +130,7 @@ pub fn ItemFormView(
                     draft=draft
                     set_draft=set_draft
                     today=today
+                    now=now
                     tz=tz
                     week_start=Signal::derive(move || week_start.map_or(1, |s| s.get()))
                 />

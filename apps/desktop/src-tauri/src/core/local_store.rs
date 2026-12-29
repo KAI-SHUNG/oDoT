@@ -1,11 +1,12 @@
 use crate::core::error::CoreError;
 use crate::core::store::local_tz;
 use protocol::{
-    DefaultReminders, Item, ItemId, ItemStatus, LifecycleReminderEffect, MoveTarget, NewItem,
-    NewReminder, NotificationId, NotificationPayload, PatchItem, QuietHours, Reminder, ReminderId,
-    ReminderState, Settings, SortKey, Timestamp, Trigger, build_notification_text, compute_fire_at,
-    default_triggers_for_item, key_between, lifecycle_reminder_effect, next_allowed_delivery_time,
-    notification_level_for_item, validate_new_item, validate_patch_item,
+    DefaultReminders, Item, ItemId, ItemKind, ItemStatus, LifecycleReminderEffect, MoveTarget,
+    NewItem, NewReminder, NotificationId, NotificationPayload, PatchItem, QuietHours, Reminder,
+    ReminderId, ReminderState, Settings, SortKey, Timestamp, Trigger, build_notification_text,
+    compute_fire_at, default_triggers_for_item, key_between, lifecycle_reminder_effect,
+    next_allowed_delivery_time, normalize_todo_date_schedule, notification_level_for_item,
+    validate_new_item, validate_patch_item,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -338,9 +339,15 @@ impl LocalStore for SqliteLocalStore {
         let last_key = Self::last_sort_key_tx(&tx)?;
         let sort_key = key_between(last_key.as_deref(), None);
 
+        let schedule = normalize_todo_date_schedule(
+            input.kind,
+            input.schedule.clone(),
+            now,
+            &settings.timezone,
+        );
         let reminders = Self::build_reminders(
             input.kind,
-            input.schedule.as_ref(),
+            schedule.as_ref(),
             input.reminders.as_deref(),
             &settings,
         );
@@ -351,7 +358,7 @@ impl LocalStore for SqliteLocalStore {
             title: input.title.trim().to_string(),
             notes: input.notes.clone(),
             status: ItemStatus::Open,
-            schedule: input.schedule.clone(),
+            schedule,
             reminders,
             priority: input.priority,
             tags: input.tags.clone(),
@@ -398,8 +405,23 @@ impl LocalStore for SqliteLocalStore {
             item.notes = notes.clone();
         }
         let schedule_changed = if let Some(sched_opt) = &patch.schedule {
-            item.schedule = sched_opt.clone();
+            item.schedule = normalize_todo_date_schedule(
+                item.kind,
+                sched_opt.clone(),
+                now,
+                &settings.timezone,
+            );
             true
+        } else if patch.kind == Some(ItemKind::Todo) {
+            let normalized = normalize_todo_date_schedule(
+                item.kind,
+                item.schedule.clone(),
+                now,
+                &settings.timezone,
+            );
+            let changed = normalized != item.schedule;
+            item.schedule = normalized;
+            changed
         } else {
             false
         };

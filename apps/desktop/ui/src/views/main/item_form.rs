@@ -1,6 +1,6 @@
 use crate::backend::TauriBackend;
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, NewItem, PatchItem, TzName};
+use protocol::{CivilDate, Item, ItemId, NewItem, PatchItem, Timestamp, TzName};
 use ui::{Backend, ItemFormView};
 use wasm_bindgen_futures::spawn_local;
 
@@ -9,6 +9,7 @@ use wasm_bindgen_futures::spawn_local;
 pub fn MainItemFormView(
     item: Option<Item>,
     today: ReadSignal<CivilDate>,
+    #[prop(into)] now: Signal<Timestamp>,
     tz: ReadSignal<TzName>,
     week_start: ReadSignal<u8>,
     on_close: Callback<()>,
@@ -82,6 +83,7 @@ pub fn MainItemFormView(
             item=item
             default_date_enabled=false
             today=today
+            now=now
             tz=tz
             week_start=week_start
             submitting=submitting

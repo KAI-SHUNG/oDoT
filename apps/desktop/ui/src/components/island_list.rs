@@ -11,6 +11,7 @@ pub fn IslandExpandedList(
     active_timed: Signal<Vec<Item>>,
     untimed_items: Signal<Vec<Item>>,
     today: ReadSignal<CivilDate>,
+    #[prop(into)] now: Signal<Timestamp>,
     tz: ReadSignal<TzName>,
     focus_zone: ReadSignal<FocusZone>,
     selected_idx: ReadSignal<Option<usize>>,
@@ -31,7 +32,7 @@ pub fn IslandExpandedList(
                 <IslandItemSection
                     title="当前"
                     grouped_day=Signal::derive(move || Some(today.get()))
-                    items=active_timed base_idx=timed_base today=today tz=tz
+                    items=active_timed base_idx=timed_base today=today now=now tz=tz
                     focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                     edit_text=edit_text set_focus_zone=set_focus_zone
                     set_selected_idx=set_selected_idx set_edit_text=set_edit_text
@@ -46,7 +47,7 @@ pub fn IslandExpandedList(
                 <IslandItemSection
                     title="待办"
                     grouped_day=Signal::derive(|| None)
-                    items=untimed_items base_idx=untimed_base today=today tz=tz
+                    items=untimed_items base_idx=untimed_base today=today now=now tz=tz
                     focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
                     edit_text=edit_text set_focus_zone=set_focus_zone
                     set_selected_idx=set_selected_idx set_edit_text=set_edit_text
@@ -70,6 +71,7 @@ pub fn IslandItemSection(
     items: Signal<Vec<Item>>,
     base_idx: Signal<usize>,
     today: ReadSignal<CivilDate>,
+    #[prop(into)] now: Signal<Timestamp>,
     tz: ReadSignal<TzName>,
     focus_zone: ReadSignal<FocusZone>,
     selected_idx: ReadSignal<Option<usize>>,
@@ -100,7 +102,7 @@ pub fn IslandItemSection(
                 .get()
                 .map_or(ScheduleFormatContext::Standalone, ScheduleFormatContext::GroupedDay);
             let base = base_idx.get();
-            let now = Timestamp::now();
+            let cur_now = now.get();
             let ids_order: Vec<ItemId> = list.iter().map(|i| i.id).collect();
             list.into_iter()
                 .enumerate()
@@ -108,7 +110,7 @@ pub fn IslandItemSection(
                     let idx = base + offset;
                     let id = item.id;
                     let is_event = item.kind == ItemKind::Event;
-                    let over = show_time && is_overdue(&item, td, now);
+                    let over = show_time && is_overdue(&item, td, cur_now);
                     let time_label = if show_time {
                         item.schedule
                             .as_ref()

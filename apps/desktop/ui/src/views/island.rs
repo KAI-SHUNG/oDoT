@@ -87,10 +87,10 @@ pub fn IslandView() -> impl IntoView {
         });
     });
 
+    let now = Signal::derive(move || { let _ = store.now_tick.get(); Timestamp::now() });
     let vm = Memo::new(move |_| {
-        let _ = store.now_tick.get();
         let all: Vec<Item> = store.items_map.get().into_values().collect();
-        IslandViewModel::from_items(&all, store.today.get(), Timestamp::now(), &store.tz.get())
+        IslandViewModel::from_items(&all, store.today.get(), now.get(), &store.tz.get())
     });
     let compact_pill = Memo::new(move |_| is_compact_clock_pill(&vm.get(), store.conn.get()));
     let active_timed = Signal::derive(move || vm.get().summary.active_timed);
@@ -226,8 +226,7 @@ pub fn IslandView() -> impl IntoView {
                     <IslandExpandedList
                         active_timed=active_timed
                         untimed_items=untimed_items
-                        today=store.today
-                        tz=store.tz
+                        today=store.today now=now tz=store.tz
                         focus_zone=focus_zone
                         selected_idx=selected_idx
                         editing_id=editing_id

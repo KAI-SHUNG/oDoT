@@ -151,6 +151,9 @@ impl ItemService {
 
         validate_new_item(&input)?;
         let settings = self.settings.get_settings(now).await?;
+        let mut input = input;
+        input.schedule =
+            normalize_todo_date_schedule(input.kind, input.schedule, now, &settings.timezone);
         let record = build_new_item_record(input, &settings, now);
         let item = self.items.insert_item(&record).await?;
 
@@ -425,11 +428,15 @@ fn prepare_update_record(
     let new_notes = patch.notes.unwrap_or_else(|| current.notes.clone());
     let new_status = patch.status.unwrap_or(current.status);
     let new_priority = patch.priority.unwrap_or(current.priority);
-    let schedule_changed = patch.schedule.is_some();
+    let had_patch_schedule = patch.schedule.is_some();
     let new_schedule = match patch.schedule {
-        Some(s) => s,
+        Some(s) => normalize_todo_date_schedule(new_kind, s, now, &settings.timezone),
+        None if patch.kind == Some(ItemKind::Todo) => {
+            normalize_todo_date_schedule(new_kind, current.schedule.clone(), now, &settings.timezone)
+        }
         None => current.schedule.clone(),
     };
+    let schedule_changed = had_patch_schedule || new_schedule != current.schedule;
     let completed_at = match (current.status, new_status) {
         (ItemStatus::Open, ItemStatus::Done) => Some(now),
         (ItemStatus::Done, ItemStatus::Open) => None,

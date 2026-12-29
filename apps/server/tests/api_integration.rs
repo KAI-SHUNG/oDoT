@@ -1740,4 +1740,50 @@ async fn quick_create_assigns_default_slot_and_snooze_syncs_is_snooze_and_rev() 
     )
     .await;
     assert_eq!(sm, StatusCode::BAD_REQUEST);
+
+    // Direct POST /api/v1/items and PATCH /api/v1/items/{id} with date-only Todo also normalize
+    // to the earliest unreached default slot (clock is at 15:00 -> 20:00 for today, 09:00 for tomorrow).
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "直调接口建待办",
+            "schedule": { "type": "date", "date": "2026-12-12" }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let direct_created: Item = serde_json::from_value(vc).unwrap();
+    assert_eq!(
+        direct_created.schedule,
+        Some(Schedule::Datetime {
+            at: "2026-12-12T20:00:00+08:00".parse().unwrap(),
+            tz: Some(TzName::new("Asia/Shanghai").unwrap()),
+        })
+    );
+
+    let (sp, vp) = json_req(
+        &env.app,
+        Method::PATCH,
+        &format!("/api/v1/items/{}", direct_created.id),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "schedule": { "type": "date", "date": "2026-12-13" }
+        })),
+    )
+    .await;
+    assert_eq!(sp, StatusCode::OK);
+    let direct_patched: Item = serde_json::from_value(vp).unwrap();
+    assert_eq!(
+        direct_patched.schedule,
+        Some(Schedule::Datetime {
+            at: "2026-12-13T09:00:00+08:00".parse().unwrap(),
+            tz: Some(TzName::new("Asia/Shanghai").unwrap()),
+        })
+    );
 }
