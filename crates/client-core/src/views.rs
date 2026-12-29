@@ -1,15 +1,16 @@
 use protocol::{
     CivilDate, Item, ItemStatus, Timestamp, TzName, is_event_ended, today_active_items,
-    tomorrow_active_items,
+    tomorrow_active_items, untimed_open_items,
 };
 
 /// Single-pass derived data for the Home view shared by Web and Windows Main Window.
 ///
-/// Sorts only the visible `today_items` and `tomorrow_items` lists while counting
+/// Sorts `untimed_items`, `today_items`, and `tomorrow_items` while counting
 /// `done_count`, `open_count`, and `trash_count` in one linear scan without cloning/sorting
-/// the entire item collection three extra times.
+/// the entire item collection extra times.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeViewData {
+    pub untimed_items: Vec<Item>,
     pub today_items: Vec<Item>,
     pub tomorrow_items: Vec<Item>,
     pub done_count: usize,
@@ -23,6 +24,7 @@ pub fn compute_home_view_data(
     now: Timestamp,
     tz: &TzName,
 ) -> HomeViewData {
+    let untimed_items = untimed_open_items(all);
     let today_items = today_active_items(all, today, now, tz);
     let tomorrow_items = tomorrow_active_items(all, today, now, tz);
 
@@ -41,6 +43,7 @@ pub fn compute_home_view_data(
     }
 
     HomeViewData {
+        untimed_items,
         today_items,
         tomorrow_items,
         done_count,
@@ -115,6 +118,7 @@ mod tests {
         ];
 
         let data = compute_home_view_data(&all, today, now, &tz);
+        assert_eq!(data.untimed_items.len(), 1);
         assert_eq!(data.today_items.len(), 1);
         assert_eq!(data.tomorrow_items.len(), 1);
         assert_eq!(data.done_count, done_items_desc(&all, today, now, &tz).len());

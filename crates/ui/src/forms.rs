@@ -1,7 +1,8 @@
 use crate::format::format_hm;
 use protocol::{
-    CivilDate, Item, ItemKind, NewItem, NewReminder, PatchItem, Priority, Schedule, Trigger,
-    TzName, View, build_timestamp, validate_new_item, validate_patch_item,
+    CivilDate, Item, ItemKind, NewItem, NewReminder, PatchItem, Priority, Schedule, Timestamp,
+    Trigger, TzName, View, build_timestamp, resolve_default_todo_slot,
+    resolve_default_todo_slot_hm, validate_new_item, validate_patch_item,
 };
 
 /// Pure, UI-framework-independent form draft shared by Web and Windows clients
@@ -13,7 +14,7 @@ pub struct ItemFormDraft {
     pub kind: ItemKind,
     pub date_enabled: bool,
     pub selected_date: CivilDate,
-    /// Preserves the inclusive end date when editing an existing `Schedule::DateRange`.
+    /// Preserves the inclusive end date when editing an existing legacy `Schedule::DateRange`.
     pub date_range_end: Option<CivilDate>,
     pub time_enabled: bool,
     pub start_time: String,
@@ -41,18 +42,19 @@ impl ItemFormDraft {
         }
     }
 
-    pub fn for_new_in_view(active_view: View, today: CivilDate) -> Self {
-        Self::for_new(active_view != View::Inbox, today)
+    pub fn for_new_in_view(_active_view: View, today: CivilDate) -> Self {
+        Self::for_new(false, today)
     }
 
     pub fn from_item(item: &Item, today: CivilDate, default_tz: &TzName) -> Self {
+        let is_event = item.kind == ItemKind::Event;
         let (date_enabled, selected_date, date_range_end, time_enabled, start_time, end_time) =
             match &item.schedule {
                 None => (
-                    false,
+                    is_event,
                     today,
                     None,
-                    false,
+                    is_event,
                     "09:00".to_string(),
                     "10:00".to_string(),
                 ),
@@ -60,7 +62,7 @@ impl ItemFormDraft {
                     true,
                     *date,
                     None,
-                    false,
+                    is_event,
                     "09:00".to_string(),
                     "10:00".to_string(),
                 ),
@@ -68,14 +70,14 @@ impl ItemFormDraft {
                     true,
                     *start,
                     Some(*end),
-                    false,
+                    is_event,
                     "09:00".to_string(),
                     "10:00".to_string(),
                 ),
                 Some(Schedule::Datetime { at, tz }) => {
                     let z = tz.as_ref().unwrap_or(default_tz);
                     let hm = format_hm(*at, z);
-                    let end_hm = if item.kind == ItemKind::Event {
+                    let end_hm = if is_event {
                         hm.clone()
                     } else {
                         "10:00".to_string()
@@ -111,6 +113,22 @@ impl ItemFormDraft {
         }
     }
 
+    /// Switch item kind, enforcing that Events always have both date and time enabled.
+    pub fn set_kind(&mut self, next: ItemKind) {
+        self.kind = next;
+        if next == ItemKind::Event {
+            self.date_enabled = true;
+            self.time_enabled = true;
+            if let (Some(s), Some(e)) = (
+                parse_hhmm_minutes(&self.start_time),
+                parse_hhmm_minutes(&self.end_time),
+            ) && s > e
+            {
+                self.end_time = self.start_time.clone();
+            }
+        }
+    }
+
     /// Update the selected date from a single-day picker, clearing any preserved date range end.
     pub fn select_date(&mut self, date: CivilDate) {
         self.selected_date = date;
@@ -132,35 +150,30 @@ impl ItemFormDraft {
         }
     }
 
-    pub fn build_schedule(&self, tz: &TzName) -> Result<Option<Schedule>, String> {
-        let has_date = self.date_enabled || self.kind == ItemKind::Event;
-        if !has_date {
-            return Ok(None);
-        }
-        if !self.time_enabled {
-            if self.kind == ItemKind::Event
-                && let Some(end) = self.date_range_end
-                && end >= self.selected_date
-            {
-                return Ok(Some(Schedule::DateRange {
-                    start: self.selected_date,
-                    end,
-                }));
-            }
-            return Ok(Some(Schedule::Date {
-                date: self.selected_date,
-            }));
-        }
+    /// Preview label (`09:00` / `15:00` / `20:00`) used when a Todo has date enabled without an
+    /// explicit time.
+    pub fn default_slot_hm(&self, now: Timestamp, tz: &TzName) -> &'static str {
+        resolve_default_todo_slot_hm(self.selected_date, now, tz)
+    }
 
-        let start_ts = build_timestamp(self.selected_date, &self.start_time, tz)
-            .ok_or_else(|| "请选择有效开始时间".to_string())?;
+    pub fn build_schedule(&self, tz: &TzName) -> Result<Option<Schedule>, String> {
+        self.build_schedule_at(Timestamp::now(), tz)
+    }
+
+    pub fn build_schedule_at(
+        &self,
+        now: Timestamp,
+        tz: &TzName,
+    ) -> Result<Option<Schedule>, String> {
         if self.kind == ItemKind::Event {
+            let start_ts = build_timestamp(self.selected_date, &self.start_time, tz)
+                .ok_or_else(|| "请选择有效开始时间".to_string())?;
             let end_ts = build_timestamp(self.selected_date, &self.end_time, tz)
                 .ok_or_else(|| "请选择有效结束时间".to_string())?;
             if end_ts < start_ts {
                 return Err("结束时间不能早于开始时间".to_string());
             }
-            if end_ts == start_ts {
+            return if end_ts == start_ts {
                 Ok(Some(Schedule::Datetime {
                     at: start_ts,
                     tz: Some(tz.clone()),
@@ -171,13 +184,28 @@ impl ItemFormDraft {
                     end: end_ts,
                     tz: Some(tz.clone()),
                 }))
-            }
-        } else {
-            Ok(Some(Schedule::Datetime {
-                at: start_ts,
-                tz: Some(tz.clone()),
-            }))
+            };
         }
+
+        if !self.date_enabled {
+            return Ok(None);
+        }
+
+        if !self.time_enabled {
+            let at = resolve_default_todo_slot(self.selected_date, now, tz)
+                .ok_or_else(|| "无法计算默认时间".to_string())?;
+            return Ok(Some(Schedule::Datetime {
+                at,
+                tz: Some(tz.clone()),
+            }));
+        }
+
+        let start_ts = build_timestamp(self.selected_date, &self.start_time, tz)
+            .ok_or_else(|| "请选择有效开始时间".to_string())?;
+        Ok(Some(Schedule::Datetime {
+            at: start_ts,
+            tz: Some(tz.clone()),
+        }))
     }
 
     pub fn to_reminders(&self, has_schedule: bool) -> Option<Vec<NewReminder>> {
@@ -203,7 +231,11 @@ impl ItemFormDraft {
     }
 
     pub fn to_new_item(&self, tz: &TzName) -> Result<NewItem, String> {
-        let schedule = self.build_schedule(tz)?;
+        self.to_new_item_at(Timestamp::now(), tz)
+    }
+
+    pub fn to_new_item_at(&self, now: Timestamp, tz: &TzName) -> Result<NewItem, String> {
+        let schedule = self.build_schedule_at(now, tz)?;
         let reminders = self.to_reminders(schedule.is_some());
         let input = NewItem {
             kind: self.kind,
@@ -224,7 +256,17 @@ impl ItemFormDraft {
         orig_schedule: Option<&Schedule>,
         tz: &TzName,
     ) -> Result<PatchItem, String> {
-        let schedule = self.build_schedule(tz)?;
+        self.to_patch_item_at(orig_kind, orig_schedule, Timestamp::now(), tz)
+    }
+
+    pub fn to_patch_item_at(
+        &self,
+        orig_kind: ItemKind,
+        orig_schedule: Option<&Schedule>,
+        now: Timestamp,
+        tz: &TzName,
+    ) -> Result<PatchItem, String> {
+        let schedule = self.build_schedule_at(now, tz)?;
         let reminders = self.to_reminders(schedule.is_some());
         let schedule_patch = if schedule.as_ref() == orig_schedule {
             None
@@ -286,9 +328,10 @@ mod tests {
     fn creates_valid_event_and_rejects_inverted_time_range() {
         let today = CivilDate::new(2026, 12, 18).unwrap();
         let mut draft = ItemFormDraft::for_new_in_view(View::Today, today);
+        assert!(!draft.date_enabled, "new todo defaults to untimed");
         draft.title = "  团队同步  ".into();
-        draft.kind = ItemKind::Event;
-        draft.time_enabled = true;
+        draft.set_kind(ItemKind::Event);
+        assert!(draft.date_enabled && draft.time_enabled);
         draft.start_time = "14:00".into();
         draft.end_time = "13:00".into();
         draft.tags_text = "#工作， 重要, ".into();
@@ -306,6 +349,39 @@ mod tests {
     }
 
     #[test]
+    fn event_always_forces_date_and_time_even_if_flags_cleared() {
+        let today = CivilDate::new(2026, 12, 18).unwrap();
+        let mut draft = ItemFormDraft::for_new(false, today);
+        draft.title = "评审".into();
+        draft.set_kind(ItemKind::Event);
+        draft.date_enabled = false;
+        draft.time_enabled = false;
+        let created = draft.to_new_item(&tz()).unwrap();
+        assert!(matches!(created.schedule, Some(Schedule::TimeRange { .. })));
+    }
+
+    #[test]
+    fn date_only_todo_resolves_to_earliest_unreached_slot_and_keeps_default_reminders() {
+        let today = CivilDate::new(2026, 12, 29).unwrap();
+        let now_1625: Timestamp = "2026-12-29T16:25:00+08:00".parse().unwrap();
+        let mut draft = ItemFormDraft::for_new(true, today);
+        draft.title = "交周报".into();
+        assert!(!draft.time_enabled);
+        assert_eq!(draft.default_slot_hm(now_1625, &tz()), "20:00");
+
+        let created = draft.to_new_item_at(now_1625, &tz()).unwrap();
+        assert_eq!(
+            created.schedule,
+            Some(Schedule::Datetime {
+                at: "2026-12-29T20:00:00+08:00".parse().unwrap(),
+                tz: Some(tz()),
+            })
+        );
+        // reminder_opt == "default" -> None so backend applies default reminders
+        assert_eq!(created.reminders, None);
+    }
+
+    #[test]
     fn inbox_defaults_disable_date_and_clears_reminders_when_unscheduled() {
         let today = CivilDate::new(2026, 12, 18).unwrap();
         let mut inbox = ItemFormDraft::for_new_in_view(View::Inbox, today);
@@ -318,26 +394,29 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip_from_item_and_preserves_date_range_until_reselected() {
+    fn roundtrip_from_timed_event_omits_unchanged_schedule() {
         let today = CivilDate::new(2026, 12, 18).unwrap();
         let now: Timestamp = "2026-12-18T08:00:00+08:00".parse().unwrap();
-        let start = CivilDate::new(2026, 12, 20).unwrap();
-        let end = CivilDate::new(2026, 12, 23).unwrap();
         let existing = Item {
             id: ItemId::new(),
             kind: ItemKind::Event,
-            title: "年假旅行".into(),
-            notes: "机票酒店".into(),
+            title: "团队周会".into(),
+            notes: "会议室 A".into(),
             status: ItemStatus::Open,
-            schedule: Some(Schedule::DateRange { start, end }),
+            schedule: Some(Schedule::TimeRange {
+                start: "2026-12-20T09:00:00+08:00".parse().unwrap(),
+                end: "2026-12-20T10:30:00+08:00".parse().unwrap(),
+                tz: Some(tz()),
+            }),
             reminders: vec![Reminder {
                 id: ReminderId::new(),
                 trigger: Trigger::Before { minutes: 30 },
                 fire_at: now,
                 state: ReminderState::Pending,
+                is_snooze: false,
             }],
             priority: Priority(2),
-            tags: vec!["生活".into()],
+            tags: vec!["工作".into()],
             sort_key: SortKey::default(),
             completed_at: None,
             deleted_at: None,
@@ -349,24 +428,16 @@ mod tests {
 
         let mut draft = ItemFormDraft::from_item(&existing, today, &tz());
         assert_eq!(draft.reminder_opt, "30");
-        assert_eq!(draft.tags_text, "生活");
+        assert_eq!(draft.tags_text, "工作");
+        assert!(draft.date_enabled && draft.time_enabled);
 
-        draft.title = "年假旅行（已订机票）".into();
+        draft.title = "团队周会（延期）".into();
         let patch = draft
             .to_patch_item(existing.kind, existing.schedule.as_ref(), &tz())
             .unwrap();
-        // Unchanged schedule & kind are omitted in patch
         assert_eq!(patch.kind, None);
         assert_eq!(patch.schedule, None);
-        assert_eq!(patch.title.as_deref(), Some("年假旅行（已订机票）"));
-
-        // Selecting a new single date clears date_range_end and emits a Schedule::Date patch
-        let next_day = CivilDate::new(2026, 12, 21).unwrap();
-        draft.select_date(next_day);
-        let patch2 = draft
-            .to_patch_item(existing.kind, existing.schedule.as_ref(), &tz())
-            .unwrap();
-        assert_eq!(patch2.schedule, Some(Some(Schedule::Date { date: next_day })));
+        assert_eq!(patch.title.as_deref(), Some("团队周会（延期）"));
     }
 
     #[test]
@@ -374,8 +445,7 @@ mod tests {
         let today = CivilDate::new(2026, 12, 18).unwrap();
         let mut draft = ItemFormDraft::for_new(true, today);
         draft.title = "临时会议".into();
-        draft.kind = ItemKind::Event;
-        draft.time_enabled = true;
+        draft.set_kind(ItemKind::Event);
         draft.start_time = "09:00".into();
         draft.end_time = "10:00".into();
 

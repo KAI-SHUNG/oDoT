@@ -220,6 +220,7 @@ mod tests {
                 trigger: Trigger::Before { minutes: 0 },
                 fire_at: "2026-12-18T09:00:00+08:00".parse().unwrap(),
                 state: ReminderState::Pending,
+                is_snooze: false,
             }],
             priority: Priority::NONE,
             tags: vec![],

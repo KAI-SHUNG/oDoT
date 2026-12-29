@@ -224,6 +224,7 @@ impl SqliteLocalStore {
                     trigger,
                     fire_at,
                     state: ReminderState::Pending,
+                    is_snooze: false,
                 })
             })
             .collect()
@@ -734,6 +735,7 @@ impl LocalStore for SqliteLocalStore {
             trigger: Trigger::At { at: fire_at },
             fire_at,
             state: ReminderState::Pending,
+            is_snooze: true,
         });
         item.updated_at = now;
         Self::save_item_tx(&tx, &item)?;

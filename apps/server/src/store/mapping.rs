@@ -223,11 +223,13 @@ pub fn row_to_reminder(row: &sqlx::sqlite::SqliteRow) -> Result<Reminder, AppErr
     let fire_ms: i64 = row.get::<Option<i64>, _>("fire_at").unwrap_or(0);
     let fire_at =
         Timestamp::from_millisecond(fire_ms).map_err(|e| AppError::Internal(e.to_string()))?;
+    let is_snooze = row.try_get::<i64, _>("is_snooze").unwrap_or(0) != 0;
     Ok(Reminder {
         id,
         trigger,
         fire_at,
         state: str_rem_state(row.get::<String, _>("state").as_str()),
+        is_snooze,
     })
 }
 

@@ -28,6 +28,8 @@ pub struct Reminder {
     pub trigger: Trigger,
     pub fire_at: Timestamp,
     pub state: ReminderState,
+    #[serde(default)]
+    pub is_snooze: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

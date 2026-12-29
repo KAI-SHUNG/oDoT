@@ -6,7 +6,8 @@ pub mod tags;
 pub mod time_zh;
 
 pub use submit::{
-    DefaultDatePolicy, QuickAddInput, QuickAddMode, build_quick_add_item, parse_quick_add_item,
+    DefaultDatePolicy, QuickAddInput, QuickAddMode, build_quick_add_item, build_quick_add_item_at,
+    parse_quick_add_item, parse_quick_add_item_at,
 };
 
 #[cfg(test)]

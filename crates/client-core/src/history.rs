@@ -291,6 +291,23 @@ impl HistoryEntry {
         })
     }
 
+    /// Record a manual reorder along with the inverse anchor needed to restore the item's
+    /// previous slot on undo.
+    pub fn from_move(
+        id: ItemId,
+        title: String,
+        ordered_ids_before: &[ItemId],
+        after_target: MoveTarget,
+    ) -> Self {
+        let before_target = compute_before_move_target(ordered_ids_before, id);
+        Self::Move {
+            id,
+            title,
+            before_target,
+            after_target,
+        }
+    }
+
     pub fn item_id(&self) -> ItemId {
         match self {
             Self::Create { id, .. }
@@ -518,5 +535,18 @@ impl HistoryStack {
         self.undo.clear();
         self.redo.clear();
         self.in_flight = None;
+    }
+}
+
+/// Compute the anchor `MoveTarget` that restores `moved_id` back to its original position inside
+/// `ordered_ids` before a reorder is applied.
+pub fn compute_before_move_target(ordered_ids: &[ItemId], moved_id: ItemId) -> Option<MoveTarget> {
+    let pos = ordered_ids.iter().position(|&id| id == moved_id)?;
+    if pos + 1 < ordered_ids.len() {
+        Some(MoveTarget::BeforeId(ordered_ids[pos + 1]))
+    } else if pos > 0 {
+        Some(MoveTarget::AfterId(ordered_ids[pos - 1]))
+    } else {
+        None
     }
 }

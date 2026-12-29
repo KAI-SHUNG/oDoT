@@ -1,5 +1,7 @@
 use crate::{QuickParseResult, parse};
-use protocol::{CivilDate, ItemKind, NewItem, Schedule, TzName};
+use protocol::{
+    CivilDate, ItemKind, NewItem, Schedule, Timestamp, TzName, normalize_todo_date_schedule,
+};
 use serde::{Deserialize, Serialize};
 
 /// Default date policy applied only when the user did not specify an explicit date/time
@@ -85,6 +87,21 @@ pub fn build_quick_add_item(
     Ok(item)
 }
 
+/// Convert a [`QuickAddInput`] into a validated [`NewItem`] without re-parsing, normalizing
+/// date-only `Todo` items into the earliest unreached default time slot (`09:00` / `15:00` /
+/// `20:00`) relative to `now` so they participate in reminders and timed focus rules.
+pub fn build_quick_add_item_at(
+    input: QuickAddInput,
+    today: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+    default_date: DefaultDatePolicy,
+) -> Result<NewItem, &'static str> {
+    let mut item = build_quick_add_item(input, today, default_date)?;
+    item.schedule = normalize_todo_date_schedule(item.kind, item.schedule, now, tz);
+    Ok(item)
+}
+
 /// Single-step helper for callers that receive raw text directly (e.g., native IPC fallback).
 pub fn parse_quick_add_item(
     raw: &str,
@@ -103,6 +120,32 @@ pub fn parse_quick_add_item(
             mode: QuickAddMode::Parsed(parsed),
         },
         today,
+        default_date,
+    )
+}
+
+/// Single-step helper that also resolves date-only todos into the earliest unreached default
+/// time slot (`09:00` / `15:00` / `20:00`) relative to `now`.
+pub fn parse_quick_add_item_at(
+    raw: &str,
+    today: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+    default_date: DefaultDatePolicy,
+) -> Result<NewItem, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("待办内容不能为空");
+    }
+    let parsed = parse(trimmed, today, tz);
+    build_quick_add_item_at(
+        QuickAddInput {
+            raw_text: trimmed.to_string(),
+            mode: QuickAddMode::Parsed(parsed),
+        },
+        today,
+        now,
+        tz,
         default_date,
     )
 }
@@ -166,5 +209,45 @@ mod tests {
         .unwrap();
         assert_eq!(item.title, "明天 买牛奶");
         assert_eq!(item.schedule, None);
+    }
+
+    #[test]
+    fn parse_quick_add_item_at_assigns_earliest_unreached_slot_and_keeps_untimed_none() {
+        let today = CivilDate::new(2026, 12, 29).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+        let now_1030: Timestamp = "2026-12-29T10:30:00+08:00".parse().unwrap();
+
+        // Untimed input stays schedule = None under DefaultDatePolicy::None
+        let untimed =
+            parse_quick_add_item_at("买牛奶", today, now_1030, &tz, DefaultDatePolicy::None)
+                .unwrap();
+        assert_eq!(untimed.title, "买牛奶");
+        assert_eq!(untimed.schedule, None);
+
+        // Date-only "今天" at 10:30 -> resolves to 15:00
+        let today_todo =
+            parse_quick_add_item_at("今天 交周报", today, now_1030, &tz, DefaultDatePolicy::None)
+                .unwrap();
+        assert_eq!(today_todo.title, "交周报");
+        assert_eq!(
+            today_todo.schedule,
+            Some(Schedule::Datetime {
+                at: "2026-12-29T15:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            })
+        );
+
+        // Date-only "明天" -> resolves to 09:00
+        let tmr_todo =
+            parse_quick_add_item_at("明天 取快递", today, now_1030, &tz, DefaultDatePolicy::None)
+                .unwrap();
+        assert_eq!(tmr_todo.title, "取快递");
+        assert_eq!(
+            tmr_todo.schedule,
+            Some(Schedule::Datetime {
+                at: "2026-12-30T09:00:00+08:00".parse().unwrap(),
+                tz: Some(tz),
+            })
+        );
     }
 }

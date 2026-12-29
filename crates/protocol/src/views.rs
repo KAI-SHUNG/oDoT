@@ -1,7 +1,61 @@
 use crate::{
-    CivilDate, Item, ItemKind, ItemStatus, Schedule, Timestamp, TzName, View, build_timestamp,
+    CivilDate, Item, ItemKind, ItemStatus, ReminderState, Schedule, Timestamp, TzName, View,
+    build_timestamp,
 };
 use std::cmp::Ordering;
+
+/// Default time slots assigned to date-only todos (`09:00`, `15:00`, `20:00`).
+pub const DEFAULT_TODO_TIME_SLOTS: [&str; 3] = ["09:00", "15:00", "20:00"];
+
+/// Pick the earliest not-yet-reached default time slot (`09:00`, `15:00`, `20:00`) for a
+/// date-only todo on `date` relative to `now` in `tz`. If all slots have passed, falls back
+/// to `"20:00"`.
+pub fn resolve_default_todo_slot_hm(
+    date: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+) -> &'static str {
+    for hm in DEFAULT_TODO_TIME_SLOTS {
+        if let Some(ts) = build_timestamp(date, hm, tz)
+            && ts > now
+        {
+            return hm;
+        }
+    }
+    DEFAULT_TODO_TIME_SLOTS[DEFAULT_TODO_TIME_SLOTS.len() - 1]
+}
+
+/// Resolve a date-only todo's concrete timestamp using [`resolve_default_todo_slot_hm`].
+pub fn resolve_default_todo_slot(
+    date: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+) -> Option<Timestamp> {
+    let hm = resolve_default_todo_slot_hm(date, now, tz);
+    build_timestamp(date, hm, tz)
+}
+
+/// Normalize a date-only `Todo` schedule (`Schedule::Date`) into a concrete `Schedule::Datetime`
+/// using [`resolve_default_todo_slot`] so it participates in reminders and timed focus rules.
+pub fn normalize_todo_date_schedule(
+    kind: ItemKind,
+    schedule: Option<Schedule>,
+    now: Timestamp,
+    tz: &TzName,
+) -> Option<Schedule> {
+    match (kind, schedule) {
+        (ItemKind::Todo, Some(Schedule::Date { date })) => {
+            match resolve_default_todo_slot(date, now, tz) {
+                Some(at) => Some(Schedule::Datetime {
+                    at,
+                    tz: Some(tz.clone()),
+                }),
+                None => Some(Schedule::Date { date }),
+            }
+        }
+        (_, other) => other,
+    }
+}
 
 /// Compute the inclusive local date span `(start_date, end_date)` of an item's schedule
 /// projected into the active business timezone `active_tz`.
@@ -334,7 +388,7 @@ pub fn trash_items_desc(all: &[Item]) -> Vec<Item> {
     result
 }
 
-/// Summary of Today + Tomorrow items for compact surfaces (e.g. Windows Dynamic Island pill).
+/// Summary of Today + Tomorrow items for compact surfaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TodayTomorrowSummary {
     pub today: Vec<Item>,
@@ -343,7 +397,7 @@ pub struct TodayTomorrowSummary {
     pub total_count: usize,
 }
 
-/// Compute Today and Tomorrow active lists together with counts for the Dynamic Island & Home card.
+/// Compute Today and Tomorrow active lists together with counts.
 pub fn today_tomorrow_summary(
     all: &[Item],
     today: CivilDate,
@@ -360,6 +414,151 @@ pub fn today_tomorrow_summary(
     TodayTomorrowSummary {
         today: today_list,
         tomorrow: tomorrow_list,
+        overdue_count,
+        total_count,
+    }
+}
+
+/// Unfinished, non-deleted untimed todos (`schedule == None`), sorted by manual `sort_key`
+/// (which defaults to creation order) and then `created_at`.
+pub fn untimed_open_items(all: &[Item]) -> Vec<Item> {
+    let mut result: Vec<Item> = all
+        .iter()
+        .filter(|item| {
+            item.deleted_at.is_none()
+                && item.status == ItemStatus::Open
+                && item.kind == ItemKind::Todo
+                && item.schedule.is_none()
+        })
+        .cloned()
+        .collect();
+    result.sort_by(|a, b| {
+        a.sort_key
+            .cmp(&b.sort_key)
+            .then_with(|| a.created_at.cmp(&b.created_at))
+    });
+    result
+}
+
+/// Whether an item currently has a pending user-requested snooze hiding it until `fire_at`.
+pub fn is_item_snoozed(item: &Item, now: Timestamp) -> bool {
+    item.reminders
+        .iter()
+        .any(|r| r.is_snooze && r.state == ReminderState::Pending && r.fire_at > now)
+}
+
+/// Earliest instant at which a timed item should enter the floating focus surface:
+/// `min(earliest non-cancelled non-snooze reminder fire_at, schedule start/due timestamp)`.
+/// Returns `None` for untimed items (`schedule == None`).
+pub fn timed_activation_time(item: &Item, tz: &TzName) -> Option<Timestamp> {
+    let schedule = item.schedule.as_ref()?;
+    let schedule_start = match schedule {
+        Schedule::Datetime { at, .. } => Some(*at),
+        Schedule::TimeRange { start, .. } => Some(*start),
+        Schedule::Date { date } | Schedule::DateRange { start: date, .. } => {
+            build_timestamp(*date, DEFAULT_TODO_TIME_SLOTS[0], tz)
+        }
+    };
+    let earliest_reminder = item
+        .reminders
+        .iter()
+        .filter(|r| !r.is_snooze && r.state != ReminderState::Cancelled)
+        .map(|r| r.fire_at)
+        .min();
+    match (schedule_start, earliest_reminder) {
+        (Some(s), Some(r)) => Some(s.min(r)),
+        (Some(s), None) => Some(s),
+        (None, Some(r)) => Some(r),
+        (None, None) => None,
+    }
+}
+
+/// Whether a timed item has entered its active window and should be surfaced on the floating island.
+pub fn is_timed_active(item: &Item, today: CivilDate, now: Timestamp, tz: &TzName) -> bool {
+    if item.deleted_at.is_some() || item.status != ItemStatus::Open || item.schedule.is_none() {
+        return false;
+    }
+    if is_event_ended(item, today, now) || is_item_snoozed(item, now) {
+        return false;
+    }
+    timed_activation_time(item, tz).is_some_and(|t| now >= t)
+}
+
+/// Active timed items currently eligible to appear on the floating surface.
+///
+/// Ordering: overdue / already-started items first, then items in their pre-start reminder
+/// window; within each tier sorted chronologically.
+pub fn active_timed_items(
+    all: &[Item],
+    today: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+) -> Vec<Item> {
+    let mut result: Vec<Item> = all
+        .iter()
+        .filter(|item| is_timed_active(item, today, now, tz))
+        .cloned()
+        .collect();
+    result.sort_by(|a, b| {
+        let tier = |item: &Item| -> u8 {
+            if is_overdue(item, today, now) {
+                return 0;
+            }
+            let started = item
+                .schedule
+                .as_ref()
+                .and_then(schedule_start_time)
+                .is_some_and(|start| now >= start);
+            if started { 0 } else { 1 }
+        };
+        tier(a)
+            .cmp(&tier(b))
+            .then_with(|| compare_chronological(a, b, tz))
+    });
+    result
+}
+
+/// Focused read-model for the floating Dynamic Island:
+/// - `active_timed`: timed items that have reached their reminder/start window and are not snoozed.
+/// - `untimed`: untimed todos in manual/creation order (`sort_key`, `created_at`).
+///
+/// Headline priority: first `active_timed` overrides `untimed`; otherwise first `untimed`;
+/// if both are empty, `headline_item()` returns `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandFocusSummary {
+    pub active_timed: Vec<Item>,
+    pub untimed: Vec<Item>,
+    pub overdue_count: usize,
+    pub total_count: usize,
+}
+
+impl IslandFocusSummary {
+    pub fn headline_item(&self) -> Option<&Item> {
+        self.active_timed.first().or_else(|| self.untimed.first())
+    }
+
+    pub fn is_headline_timed(&self) -> bool {
+        !self.active_timed.is_empty()
+    }
+}
+
+/// Compute the immediate-action focus summary for the Dynamic Island.
+pub fn island_focus_summary(
+    all: &[Item],
+    today: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+) -> IslandFocusSummary {
+    let active_timed = active_timed_items(all, today, now, tz);
+    let untimed = untimed_open_items(all);
+    let overdue_count = active_timed
+        .iter()
+        .filter(|item| is_overdue(item, today, now))
+        .count();
+    let total_count = active_timed.len() + untimed.len();
+    IslandFocusSummary {
+        active_timed,
+        untimed,
         overdue_count,
         total_count,
     }
@@ -766,5 +965,134 @@ mod tests {
         let trashed = trash_items_desc(&all);
         assert_eq!(trashed.len(), 1);
         assert_eq!(trashed[0].title, "已删除");
+    }
+
+    #[test]
+    fn default_todo_slot_picks_earliest_unreached_or_caps_at_2000() {
+        let today = CivilDate::new(2026, 12, 29).unwrap();
+        let tomorrow = CivilDate::new(2026, 12, 30).unwrap();
+        let yesterday = CivilDate::new(2026, 12, 28).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+
+        let t0830: Timestamp = "2026-12-29T08:30:00+08:00".parse().unwrap();
+        let t0900: Timestamp = "2026-12-29T09:00:00+08:00".parse().unwrap();
+        let t1459: Timestamp = "2026-12-29T14:59:00+08:00".parse().unwrap();
+        let t1500: Timestamp = "2026-12-29T15:00:00+08:00".parse().unwrap();
+        let t2000: Timestamp = "2026-12-29T20:00:00+08:00".parse().unwrap();
+        let t2230: Timestamp = "2026-12-29T22:30:00+08:00".parse().unwrap();
+
+        assert_eq!(resolve_default_todo_slot_hm(today, t0830, &tz), "09:00");
+        assert_eq!(resolve_default_todo_slot_hm(today, t0900, &tz), "15:00");
+        assert_eq!(resolve_default_todo_slot_hm(today, t1459, &tz), "15:00");
+        assert_eq!(resolve_default_todo_slot_hm(today, t1500, &tz), "20:00");
+        assert_eq!(resolve_default_todo_slot_hm(today, t2000, &tz), "20:00");
+        assert_eq!(resolve_default_todo_slot_hm(today, t2230, &tz), "20:00");
+        assert_eq!(resolve_default_todo_slot_hm(tomorrow, t2230, &tz), "09:00");
+        assert_eq!(resolve_default_todo_slot_hm(yesterday, t0830, &tz), "20:00");
+
+        let normalized = normalize_todo_date_schedule(
+            ItemKind::Todo,
+            Some(Schedule::Date { date: today }),
+            t1500,
+            &tz,
+        );
+        assert_eq!(
+            normalized,
+            Some(Schedule::Datetime {
+                at: "2026-12-29T20:00:00+08:00".parse().unwrap(),
+                tz: Some(tz),
+            })
+        );
+    }
+
+    #[test]
+    fn island_focus_prioritizes_active_timed_over_untimed_and_hides_future_or_snoozed() {
+        use crate::{Reminder, ReminderId, Trigger};
+
+        let today = CivilDate::new(2026, 12, 29).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+
+        let untimed_1 = make_item("无时间第一条", ItemKind::Todo, None, "a");
+        let untimed_2 = make_item("无时间第二条", ItemKind::Todo, None, "b");
+
+        let mut meeting = make_item(
+            "下午评审",
+            ItemKind::Event,
+            Some(Schedule::TimeRange {
+                start: "2026-12-29T15:00:00+08:00".parse().unwrap(),
+                end: "2026-12-29T16:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            "c",
+        );
+        meeting.reminders.push(Reminder {
+            id: ReminderId::new(),
+            trigger: Trigger::Before { minutes: 15 },
+            fire_at: "2026-12-29T14:45:00+08:00".parse().unwrap(),
+            state: ReminderState::Pending,
+            is_snooze: false,
+        });
+
+        let future_todo = make_item(
+            "晚间任务",
+            ItemKind::Todo,
+            Some(Schedule::Datetime {
+                at: "2026-12-29T20:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            "d",
+        );
+
+        let all = vec![untimed_2.clone(), untimed_1.clone(), meeting.clone(), future_todo.clone()];
+
+        // 14:30: neither timed item has entered its activation window -> untimed first wins.
+        let at_1430: Timestamp = "2026-12-29T14:30:00+08:00".parse().unwrap();
+        let s1 = island_focus_summary(&all, today, at_1430, &tz);
+        assert!(s1.active_timed.is_empty());
+        assert_eq!(s1.headline_item().map(|i| i.title.as_str()), Some("无时间第一条"));
+        assert!(!s1.is_headline_timed());
+        assert_eq!(s1.total_count, 2);
+
+        // 14:45: meeting enters reminder window -> overrides untimed.
+        let at_1445: Timestamp = "2026-12-29T14:45:00+08:00".parse().unwrap();
+        let s2 = island_focus_summary(&all, today, at_1445, &tz);
+        assert_eq!(s2.active_timed.len(), 1);
+        assert_eq!(s2.headline_item().map(|i| i.title.as_str()), Some("下午评审"));
+        assert!(s2.is_headline_timed());
+        assert_eq!(s2.total_count, 3);
+
+        // 14:46: user snoozes meeting until 14:56 -> meeting hidden, falls back to untimed first.
+        let mut snoozed_meeting = meeting.clone();
+        snoozed_meeting.reminders[0].state = ReminderState::Fired;
+        snoozed_meeting.reminders.push(Reminder {
+            id: ReminderId::new(),
+            trigger: Trigger::At {
+                at: "2026-12-29T14:56:00+08:00".parse().unwrap(),
+            },
+            fire_at: "2026-12-29T14:56:00+08:00".parse().unwrap(),
+            state: ReminderState::Pending,
+            is_snooze: true,
+        });
+        let all_snoozed = vec![untimed_2.clone(), untimed_1.clone(), snoozed_meeting.clone(), future_todo.clone()];
+        let at_1446: Timestamp = "2026-12-29T14:46:00+08:00".parse().unwrap();
+        let s3 = island_focus_summary(&all_snoozed, today, at_1446, &tz);
+        assert!(s3.active_timed.is_empty());
+        assert_eq!(s3.headline_item().map(|i| i.title.as_str()), Some("无时间第一条"));
+
+        // 14:56: snooze expires -> meeting resurfaces immediately!
+        let at_1456: Timestamp = "2026-12-29T14:56:00+08:00".parse().unwrap();
+        let s4 = island_focus_summary(&all_snoozed, today, at_1456, &tz);
+        assert_eq!(s4.headline_item().map(|i| i.title.as_str()), Some("下午评审"));
+
+        // 16:00: meeting ended -> falls back to untimed first.
+        let at_1600: Timestamp = "2026-12-29T16:00:00+08:00".parse().unwrap();
+        let s5 = island_focus_summary(&all_snoozed, today, at_1600, &tz);
+        assert!(s5.active_timed.is_empty());
+        assert_eq!(s5.headline_item().map(|i| i.title.as_str()), Some("无时间第一条"));
+
+        // Empty list -> headline_item is None.
+        let empty = island_focus_summary(&[future_todo], today, at_1430, &tz);
+        assert!(empty.headline_item().is_none());
+        assert_eq!(empty.total_count, 0);
     }
 }

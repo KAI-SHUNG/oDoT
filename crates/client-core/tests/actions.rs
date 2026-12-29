@@ -1,6 +1,6 @@
 use client_core::{
     HistoryDirection, HistoryEntry, HistoryStack, HistoryStepError, ItemAction, ItemFieldDiff,
-    MAX_HISTORY_ENTRIES,
+    MAX_HISTORY_ENTRIES, compute_before_move_target,
 };
 use protocol::{
     CivilDate, Item, ItemId, ItemKind, ItemStatus, MoveTarget, Priority, Reminder, ReminderId,
@@ -23,6 +23,7 @@ fn sample_item(title: &str) -> Item {
             trigger: Trigger::Before { minutes: 10 },
             fire_at: now,
             state: ReminderState::Pending,
+            is_snooze: false,
         }],
         priority: Priority::LOW,
         tags: vec!["work".into()],
@@ -163,4 +164,29 @@ fn enforces_capacity_and_handles_move_anchor_and_empty_diff() {
         });
     }
     assert_eq!(stack.undo_len(), MAX_HISTORY_ENTRIES);
+
+    let a = ItemId::new();
+    let b = ItemId::new();
+    let c = ItemId::new();
+    let order = [a, b, c];
+    assert_eq!(compute_before_move_target(&order, a), Some(MoveTarget::BeforeId(b)));
+    assert_eq!(compute_before_move_target(&order, b), Some(MoveTarget::BeforeId(c)));
+    assert_eq!(compute_before_move_target(&order, c), Some(MoveTarget::AfterId(b)));
+    assert_eq!(compute_before_move_target(&[a], a), None);
+
+    let entry = HistoryEntry::from_move(c, "C".into(), &order, MoveTarget::BeforeId(a));
+    assert_eq!(
+        entry.plan_action(HistoryDirection::Undo, None),
+        Ok(ItemAction::Move {
+            id: c,
+            target: MoveTarget::AfterId(b),
+        })
+    );
+    assert_eq!(
+        entry.plan_action(HistoryDirection::Redo, None),
+        Ok(ItemAction::Move {
+            id: c,
+            target: MoveTarget::BeforeId(a),
+        })
+    );
 }
