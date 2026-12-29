@@ -105,6 +105,10 @@ html, body {
   cursor: pointer;
 }
 
+.island-surface.collapsed.is-compact {
+  width: var(--island-pill-compact-w, 96px);
+}
+
 .island-surface.collapsed.unlocked {
   cursor: grab;
 }
@@ -357,6 +361,10 @@ html, body {
 .island-row.is-selected {
   background: rgba(24, 117, 234, 0.20);
   box-shadow: inset 0 0 0 1.5px rgba(24, 117, 234, 0.85);
+}
+
+.island-row.is-drag-over {
+  box-shadow: inset 0 2px 0 rgba(24, 117, 234, 0.88);
 }
 
 .island-cb {

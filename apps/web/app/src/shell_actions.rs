@@ -259,6 +259,7 @@ pub fn handle_shell_keydown(
                 can_inline_edit: false,
                 can_open_new: matches!(cur_route, WebRoute::List),
                 can_undo_redo,
+                can_reorder: false,
             },
         },
         chord,

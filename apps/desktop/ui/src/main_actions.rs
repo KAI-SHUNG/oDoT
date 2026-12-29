@@ -231,6 +231,7 @@ pub fn handle_main_keydown(
                 can_inline_edit: false,
                 can_open_new: !is_subpage,
                 can_undo_redo,
+                can_reorder: false,
             },
         },
         chord,

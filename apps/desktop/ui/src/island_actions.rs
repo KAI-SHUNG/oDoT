@@ -1,9 +1,10 @@
 use crate::bridge;
 use crate::island_dom::{focus_element_by_id, focus_input_by_id, set_timeout_ms};
+use crate::island_model::{IslandViewModel, plan_untimed_reorder};
 use crate::keymap::{FocusZone, IslandIntent, MoveDir};
 use leptos::prelude::*;
-use protocol::{CivilDate, Item, ItemId, PatchItem, TzName};
-use quickadd::{DefaultDatePolicy, parse_quick_add_item};
+use protocol::{CivilDate, ItemId, PatchItem, Timestamp, TzName};
+use quickadd::{DefaultDatePolicy, parse_quick_add_item_at};
 use wasm_bindgen_futures::spawn_local;
 
 pub struct IslandActionCtx {
@@ -22,17 +23,23 @@ pub struct IslandActionCtx {
 }
 
 /// Dispatch a resolved keyboard intent inside the expanded Dynamic Island.
-pub fn dispatch_island_intent(intent: IslandIntent, flat: &[&Item], ctx: &IslandActionCtx) {
+pub fn dispatch_island_intent(
+    intent: IslandIntent,
+    model: &IslandViewModel,
+    ctx: &IslandActionCtx,
+) {
+    let flat = model.flat_items();
     let on_toast = ctx.on_toast;
     match intent {
         IslandIntent::Collapse => spawn_local(bridge::island_collapse()),
         IslandIntent::SubmitInput => {
             let text = ctx.draft.get_untracked();
-            let input = match parse_quick_add_item(
+            let input = match parse_quick_add_item_at(
                 &text,
                 ctx.today.get_untracked(),
+                Timestamp::now(),
                 &ctx.tz.get_untracked(),
-                DefaultDatePolicy::Today,
+                DefaultDatePolicy::None,
             ) {
                 Ok(it) => it,
                 Err(_) if text.trim().is_empty() => return,
@@ -78,6 +85,34 @@ pub fn dispatch_island_intent(intent: IslandIntent, flat: &[&Item], ctx: &Island
                 MoveDir::Last => flat.len() - 1,
             };
             ctx.set_selected_idx.set(Some(next));
+        }
+        IslandIntent::ReorderSelected(dir) => {
+            let Some(flat_idx) = ctx.selected_idx.get_untracked() else {
+                return;
+            };
+            let Some(u_idx) = model.untimed_index(flat_idx) else {
+                return;
+            };
+            let Some((moved_id, target, next_u_idx)) =
+                plan_untimed_reorder(&model.summary.untimed, u_idx, dir)
+            else {
+                return;
+            };
+            let next_flat_idx = model.summary.active_timed.len() + next_u_idx;
+            let set_selected_idx = ctx.set_selected_idx;
+            let label = match dir {
+                MoveDir::First => "已置顶 · Ctrl+Z 撤销",
+                _ => "已调整顺序 · Ctrl+Z 撤销",
+            };
+            spawn_local(async move {
+                match bridge::item_move(moved_id, target).await {
+                    Ok(_) => {
+                        set_selected_idx.set(Some(next_flat_idx));
+                        on_toast.run(label.into());
+                    }
+                    Err(err) => on_toast.run(err.to_string()),
+                }
+            });
         }
         IslandIntent::ToggleComplete => {
             if let Some(item) = ctx.selected_idx.get_untracked().and_then(|i| flat.get(i)) {

@@ -104,6 +104,7 @@ pub struct ShortcutCapabilities {
     pub can_inline_edit: bool,
     pub can_open_new: bool,
     pub can_undo_redo: bool,
+    pub can_reorder: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +125,7 @@ pub enum LocalShortcutAction {
     EnterList,
     BackToInput,
     MoveSelection(MoveDir),
+    ReorderItem(MoveDir),
     StartInlineEdit,
     CommitInlineEdit,
     CancelInlineEdit,
@@ -221,6 +223,36 @@ pub fn resolve_shortcut(ctx: ShortcutContext, chord: KeyChord) -> ShortcutOutcom
                 if is_redo(&chord) {
                     return ShortcutOutcome::History(HistoryAction::Redo);
                 }
+            }
+            if ctx.zone == FocusZone::List
+                && ctx.capabilities.can_reorder
+                && ctx.selected_idx.is_some()
+                && chord.alt
+                && !chord.ctrl
+                && !chord.meta
+                && !chord.repeat
+            {
+                return match chord.key {
+                    Key::ArrowUp if chord.shift => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::First))
+                    }
+                    Key::ArrowDown if chord.shift => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Last))
+                    }
+                    Key::ArrowUp => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Up))
+                    }
+                    Key::ArrowDown => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Down))
+                    }
+                    Key::Home => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::First))
+                    }
+                    Key::End => {
+                        ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Last))
+                    }
+                    _ => ShortcutOutcome::Unhandled,
+                };
             }
             if chord.ctrl || chord.alt || chord.meta {
                 return ShortcutOutcome::Unhandled;
@@ -328,6 +360,7 @@ mod tests {
                 can_inline_edit: false,
                 can_open_new: true,
                 can_undo_redo: true,
+                can_reorder: false,
             },
         }
     }
@@ -404,6 +437,48 @@ mod tests {
         );
         assert_eq!(
             resolve_shortcut(page_ctx(FocusZone::Page, true), KeyChord::plain(Key::Char('n'))),
+            ShortcutOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn alt_arrow_and_home_end_reorder_selected_list_item_when_capable() {
+        let mut ctx = page_ctx(FocusZone::List, false);
+        ctx.selected_idx = Some(1);
+        ctx.capabilities.can_reorder = true;
+
+        let alt_key = |key, shift| KeyChord {
+            key,
+            ctrl: false,
+            shift,
+            alt: true,
+            meta: false,
+            repeat: false,
+        };
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::ArrowUp, false)),
+            ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Up))
+        );
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::ArrowDown, false)),
+            ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Down))
+        );
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::Home, false)),
+            ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::First))
+        );
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::ArrowUp, true)),
+            ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::First))
+        );
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::End, false)),
+            ShortcutOutcome::Local(LocalShortcutAction::ReorderItem(MoveDir::Last))
+        );
+
+        ctx.capabilities.can_reorder = false;
+        assert_eq!(
+            resolve_shortcut(ctx, alt_key(Key::ArrowUp, false)),
             ShortcutOutcome::Unhandled
         );
     }

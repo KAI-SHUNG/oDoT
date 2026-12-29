@@ -3,7 +3,9 @@ use crate::bridge::{
     WindowStoreSignals,
 };
 use crate::components::island_list::IslandItemSection;
-use crate::components::island_pill::IslandPill;
+use crate::components::island_pill::{
+    COMPACT_PILL_WIDTH_LOGICAL, IslandPill, is_compact_clock_pill,
+};
 use crate::island_actions::{IslandActionCtx, dispatch_island_intent};
 use crate::island_dom::{
     current_local_hm, focus_input_by_id, keyboard_event_to_chord, listen_window_blur,
@@ -13,7 +15,7 @@ use crate::island_drag::IslandDragController;
 use crate::island_model::IslandViewModel;
 use crate::keymap::{FocusZone, resolve_island_key};
 use leptos::prelude::*;
-use protocol::{Item, ItemId, Timestamp};
+use protocol::{Item, ItemId, MoveTarget, Timestamp};
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
@@ -90,10 +92,16 @@ pub fn IslandView() -> impl IntoView {
         let all: Vec<Item> = store.items_map.get().into_values().collect();
         IslandViewModel::from_items(&all, store.today.get(), Timestamp::now(), &store.tz.get())
     });
-    let today_items = Signal::derive(move || vm.get().summary.today);
-    let tomorrow_items = Signal::derive(move || vm.get().summary.tomorrow);
-    let today_base = Signal::derive(|| 0usize);
-    let tomorrow_base = Signal::derive(move || vm.get().summary.today.len());
+    let compact_pill = Memo::new(move |_| is_compact_clock_pill(&vm.get(), store.conn.get()));
+    let active_timed = Signal::derive(move || vm.get().summary.active_timed);
+    let untimed_items = Signal::derive(move || vm.get().summary.untimed);
+    let timed_base = Signal::derive(|| 0usize);
+    let untimed_base = Signal::derive(move || vm.get().summary.active_timed.len());
+
+    Effect::new(move |_| {
+        let width = compact_pill.get().then_some(COMPACT_PILL_WIDTH_LOGICAL);
+        spawn_local(bridge::island_set_pill_width(width));
+    });
 
     Effect::new(move |_| {
         let _ = vm.get();
@@ -101,6 +109,15 @@ pub fn IslandView() -> impl IntoView {
         if expanded.get() {
             set_timeout_ms(0, sync_island_expanded_height);
         }
+    });
+
+    let on_reorder_untimed = Callback::new(move |(id, target): (ItemId, MoveTarget)| {
+        spawn_local(async move {
+            match bridge::item_move(id, target).await {
+                Ok(_) => on_toast.run("已调整顺序 · Ctrl+Z 撤销".into()),
+                Err(err) => on_toast.run(err.to_string()),
+            }
+        });
     });
 
     let parse_chip = Memo::new(move |_| {
@@ -125,12 +142,12 @@ pub fn IslandView() -> impl IntoView {
             return;
         };
         let model = vm.get_untracked();
-        let flat = model.flat_items();
+        let list_len = model.flat_items().len();
         let Some(intent) = resolve_island_key(
             focus_zone.get_untracked(),
             chord,
             !draft.get_untracked().is_empty(),
-            flat.len(),
+            list_len,
             selected_idx.get_untracked(),
             is_comp,
         ) else {
@@ -151,7 +168,7 @@ pub fn IslandView() -> impl IntoView {
             set_edit_text,
             on_toast,
         };
-        dispatch_island_intent(intent, &flat, &ctx);
+        dispatch_island_intent(intent, &model, &ctx);
     };
 
     view! {
@@ -163,8 +180,9 @@ pub fn IslandView() -> impl IntoView {
                 id="island-surface"
                 tabindex="-1"
                 class=move || format!(
-                    "island-surface {}{}{}{}",
+                    "island-surface {}{}{}{}{}",
                     if expanded.get() { "expanded" } else { "collapsed" },
+                    if !expanded.get() && compact_pill.get() { " is-compact" } else { "" },
                     if !locked.get() { " unlocked" } else { "" },
                     if drag.is_dragging() { " is-dragging" } else { "" },
                     if drag.is_snapped() { " is-snapped" } else { "" }
@@ -188,7 +206,7 @@ pub fn IslandView() -> impl IntoView {
                         <input
                             id="island-quick-input"
                             class="island-input"
-                            placeholder="快速添加今日/明日待办，回车保存…"
+                            placeholder="快速添加待办，写时间自动定时，回车保存…"
                             prop:value=move || draft.get()
                             on:input=move |ev| set_draft.set(event_target_value(&ev))
                             on:focus=move |_| {
@@ -208,25 +226,38 @@ pub fn IslandView() -> impl IntoView {
                     </div>
 
                     <div class="island-list">
-                        <IslandItemSection
-                            title="今天"
-                            grouped_day=Signal::derive(move || Some(store.today.get()))
-                            items=today_items base_idx=today_base today=store.today tz=store.tz
-                            focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
-                            edit_text=edit_text set_focus_zone=set_focus_zone
-                            set_selected_idx=set_selected_idx set_edit_text=set_edit_text
-                            set_composing=set_composing on_toast=on_toast
-                        />
-                        <div class="island-divider"></div>
-                        <IslandItemSection
-                            title="明天"
-                            grouped_day=Signal::derive(move || store.today.get().tomorrow().ok())
-                            items=tomorrow_items base_idx=tomorrow_base today=store.today tz=store.tz
-                            focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
-                            edit_text=edit_text set_focus_zone=set_focus_zone
-                            set_selected_idx=set_selected_idx set_edit_text=set_edit_text
-                            set_composing=set_composing on_toast=on_toast
-                        />
+                        <Show when=move || !active_timed.get().is_empty()>
+                            <IslandItemSection
+                                title="当前"
+                                grouped_day=Signal::derive(move || Some(store.today.get()))
+                                items=active_timed base_idx=timed_base today=store.today tz=store.tz
+                                focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
+                                edit_text=edit_text set_focus_zone=set_focus_zone
+                                set_selected_idx=set_selected_idx set_edit_text=set_edit_text
+                                set_composing=set_composing on_toast=on_toast
+                                show_time=true
+                            />
+                        </Show>
+                        <Show when=move || !active_timed.get().is_empty() && !untimed_items.get().is_empty()>
+                            <div class="island-divider"></div>
+                        </Show>
+                        <Show when=move || !untimed_items.get().is_empty()>
+                            <IslandItemSection
+                                title="待办"
+                                grouped_day=Signal::derive(|| None)
+                                items=untimed_items base_idx=untimed_base today=store.today tz=store.tz
+                                focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
+                                edit_text=edit_text set_focus_zone=set_focus_zone
+                                set_selected_idx=set_selected_idx set_edit_text=set_edit_text
+                                set_composing=set_composing on_toast=on_toast
+                                show_time=false
+                                reorderable=true
+                                on_reorder=on_reorder_untimed
+                            />
+                        </Show>
+                        <Show when=move || active_timed.get().is_empty() && untimed_items.get().is_empty()>
+                            <div class="island-empty gi-text">"暂无待办"</div>
+                        </Show>
                     </div>
 
                     {move || toast.get().map(|m| view! { <div class="island-toast gi-text">{m}</div> })}

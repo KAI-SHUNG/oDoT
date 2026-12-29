@@ -1,9 +1,9 @@
 use crate::bridge;
 use crate::keymap::FocusZone;
-use protocol::{CivilDate, Item, ItemId, ItemKind, Timestamp, TzName, is_overdue};
+use leptos::prelude::*;
+use protocol::{CivilDate, Item, ItemId, ItemKind, MoveTarget, Timestamp, TzName, is_overdue};
 use ui::format::{ScheduleFormatContext, format_schedule_in};
 use ui::icons::IconEventCalendar;
-use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
@@ -23,7 +23,13 @@ pub fn IslandItemSection(
     set_edit_text: WriteSignal<String>,
     set_composing: WriteSignal<bool>,
     on_toast: Callback<String>,
+    #[prop(default = true)] show_time: bool,
+    #[prop(default = false)] reorderable: bool,
+    #[prop(optional)] on_reorder: Option<Callback<(ItemId, MoveTarget)>>,
 ) -> impl IntoView {
+    let (dragging_id, set_dragging_id) = signal(Option::<ItemId>::None);
+    let (drag_over_id, set_drag_over_id) = signal(Option::<ItemId>::None);
+
     view! {
         <div class="island-group gi-text">{title}</div>
         {move || {
@@ -38,28 +44,78 @@ pub fn IslandItemSection(
                 .map_or(ScheduleFormatContext::Standalone, ScheduleFormatContext::GroupedDay);
             let base = base_idx.get();
             let now = Timestamp::now();
+            let ids_order: Vec<ItemId> = list.iter().map(|i| i.id).collect();
             list.into_iter()
                 .enumerate()
                 .map(move |(offset, item)| {
                     let idx = base + offset;
                     let id = item.id;
                     let is_event = item.kind == ItemKind::Event;
-                    let over = is_overdue(&item, td, now);
-                    let time_label = item
-                        .schedule
-                        .as_ref()
-                        .map(|s| format_schedule_in(s, td, &zone, sched_ctx))
-                        .unwrap_or_default();
+                    let over = show_time && is_overdue(&item, td, now);
+                    let time_label = if show_time {
+                        item.schedule
+                            .as_ref()
+                            .map(|s| format_schedule_in(s, td, &zone, sched_ctx))
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
                     let title_str = item.title.clone();
                     let done_title = item.title.clone();
+                    let order_for_drop = ids_order.clone();
                     view! {
                         <div
                             class=move || {
-                                if focus_zone.get() == FocusZone::List && selected_idx.get() == Some(idx) {
-                                    "island-row is-selected"
-                                } else {
-                                    "island-row"
+                                let selected = focus_zone.get() == FocusZone::List
+                                    && selected_idx.get() == Some(idx);
+                                let drag_over = reorderable && drag_over_id.get() == Some(id);
+                                match (selected, drag_over) {
+                                    (true, true) => "island-row is-selected is-drag-over",
+                                    (true, false) => "island-row is-selected",
+                                    (false, true) => "island-row is-drag-over",
+                                    (false, false) => "island-row",
                                 }
+                            }
+                            draggable=move || if reorderable && editing_id.get() != Some(id) { "true" } else { "false" }
+                            on:dragstart=move |_| {
+                                if reorderable {
+                                    set_dragging_id.set(Some(id));
+                                }
+                            }
+                            on:dragover=move |ev: web_sys::DragEvent| {
+                                if reorderable && dragging_id.get_untracked().is_some_and(|src| src != id) {
+                                    ev.prevent_default();
+                                    set_drag_over_id.set(Some(id));
+                                }
+                            }
+                            on:dragleave=move |_| {
+                                if drag_over_id.get_untracked() == Some(id) {
+                                    set_drag_over_id.set(None);
+                                }
+                            }
+                            on:drop=move |ev: web_sys::DragEvent| {
+                                if !reorderable {
+                                    return;
+                                }
+                                ev.prevent_default();
+                                let src_opt = dragging_id.get_untracked();
+                                set_dragging_id.set(None);
+                                set_drag_over_id.set(None);
+                                if let (Some(src), Some(cb)) = (src_opt, on_reorder)
+                                    && src != id
+                                {
+                                    let src_pos = order_for_drop.iter().position(|&x| x == src);
+                                    let dst_pos = order_for_drop.iter().position(|&x| x == id);
+                                    let target = match (src_pos, dst_pos) {
+                                        (Some(s), Some(d)) if s < d => MoveTarget::AfterId(id),
+                                        _ => MoveTarget::BeforeId(id),
+                                    };
+                                    cb.run((src, target));
+                                }
+                            }
+                            on:dragend=move |_| {
+                                set_dragging_id.set(None);
+                                set_drag_over_id.set(None);
                             }
                             on:click=move |_| {
                                 set_focus_zone.set(FocusZone::List);
@@ -113,9 +169,11 @@ pub fn IslandItemSection(
                                     }
                                 }}
                             </span>
-                            <span class=if over { "island-time gi-text is-overdue" } else { "island-time gi-text" }>
-                                {time_label}
-                            </span>
+                            {(!time_label.is_empty()).then(|| view! {
+                                <span class=if over { "island-time gi-text is-overdue" } else { "island-time gi-text" }>
+                                    {time_label}
+                                </span>
+                            })}
                         </div>
                     }
                 })
