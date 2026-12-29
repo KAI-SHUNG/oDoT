@@ -535,6 +535,9 @@ impl LocalStore for SqliteLocalStore {
 
         let new_key: SortKey = match target {
             MoveTarget::AfterId(anchor_id) => {
+                if id == *anchor_id {
+                    return Err(CoreError::Validation("不能相对于自身移动".into()));
+                }
                 let anchor = Self::load_item_tx(&tx, *anchor_id)?.ok_or(CoreError::NotFound)?;
                 let next_key: Option<String> = tx
                     .query_row(
@@ -547,6 +550,9 @@ impl LocalStore for SqliteLocalStore {
                 key_between(Some(anchor.sort_key.as_str()), next_key.as_deref())
             }
             MoveTarget::BeforeId(anchor_id) => {
+                if id == *anchor_id {
+                    return Err(CoreError::Validation("不能相对于自身移动".into()));
+                }
                 let anchor = Self::load_item_tx(&tx, *anchor_id)?.ok_or(CoreError::NotFound)?;
                 let prev_key: Option<String> = tx
                     .query_row(
@@ -650,7 +656,7 @@ impl LocalStore for SqliteLocalStore {
                 item_dirty = true;
 
                 let delayed = lag_ms >= LOCAL_DELAYED_TAG_MS;
-                let is_snooze = matches!(r.trigger, Trigger::At { .. });
+                let is_snooze = r.is_snooze;
                 let (title, body) = build_notification_text(
                     &snapshot_item,
                     &r.trigger,
@@ -737,6 +743,8 @@ impl LocalStore for SqliteLocalStore {
             state: ReminderState::Pending,
             is_snooze: true,
         });
+        item.version += 1;
+        item.rev = Self::next_rev_tx(&tx)?;
         item.updated_at = now;
         Self::save_item_tx(&tx, &item)?;
         tx.commit().map_err(|e| CoreError::Storage(e.to_string()))?;

@@ -13,24 +13,26 @@ use sqlx::Row;
 use std::collections::HashMap;
 use uuid::Uuid;
 
-async fn insert_snooze_reminder(
-    pool: &sqlx::SqlitePool,
+async fn insert_at_reminder_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     item_id: &str,
     fire_at: Timestamp,
     now: Timestamp,
+    is_snooze: bool,
 ) -> Result<(), AppError> {
     let fire_ms = fire_at.as_millisecond();
     let rid = ReminderId::new();
     sqlx::query(
         "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \
-         VALUES (?, ?, 'at', ?, ?, 'pending', 1, ?)",
+         VALUES (?, ?, 'at', ?, ?, 'pending', ?, ?)",
     )
     .bind(rid.to_string())
     .bind(item_id)
     .bind(fire_ms)
     .bind(fire_ms)
+    .bind(if is_snooze { 1i64 } else { 0i64 })
     .bind(now.as_millisecond())
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
     Ok(())
 }
@@ -412,17 +414,33 @@ impl NotificationRepo for SqliteStore {
         id: NotificationId,
         fire_at: Timestamp,
         now: Timestamp,
-    ) -> Result<(), AppError> {
+    ) -> Result<(ItemId, u64), AppError> {
+        let mut tx = self.pool.begin().await?;
         let item_id_str: Option<String> =
             sqlx::query_scalar("SELECT item_id FROM notifications WHERE id = ?")
                 .bind(id.to_string())
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *tx)
                 .await?
                 .flatten();
         let Some(item_id_str) = item_id_str else {
             return Err(AppError::NotFound("通知或其关联条目不存在".into()));
         };
-        insert_snooze_reminder(&self.pool, &item_id_str, fire_at, now).await
+        let item_id: ItemId = item_id_str
+            .parse()
+            .map_err(|e| AppError::Internal(format!("invalid item_id: {e}")))?;
+
+        insert_at_reminder_tx(&mut tx, &item_id_str, fire_at, now, true).await?;
+        let rev = SqliteStore::next_rev_tx(&mut tx).await?;
+        sqlx::query(
+            "UPDATE items SET updated_at = ?, version = version + 1, rev = ? WHERE id = ?",
+        )
+        .bind(now.as_millisecond())
+        .bind(rev as i64)
+        .bind(&item_id_str)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok((item_id, rev))
     }
 
     async fn schedule_followup_reminder(
@@ -431,6 +449,9 @@ impl NotificationRepo for SqliteStore {
         fire_at: Timestamp,
         now: Timestamp,
     ) -> Result<(), AppError> {
-        insert_snooze_reminder(&self.pool, &item_id.to_string(), fire_at, now).await
+        let mut tx = self.pool.begin().await?;
+        insert_at_reminder_tx(&mut tx, &item_id.to_string(), fire_at, now, false).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }

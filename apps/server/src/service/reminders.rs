@@ -3,12 +3,13 @@ use crate::domain::{
     build_notification_text, next_allowed_delivery_time, notification_level_for_item,
 };
 use crate::error::AppError;
+use crate::events::EventHub;
 use crate::store::traits::{
     ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use protocol::{
     AckRequest, ItemId, ItemKind, ItemStatus, Notification, NotificationId, ReminderState,
-    SessionId, Timestamp,
+    SessionId, SseEvent, Timestamp,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ pub struct ReminderService {
     channels: Arc<dyn ChannelRepo>,
     settings: Arc<dyn SettingsRepo>,
     clock: Arc<dyn Clock>,
+    hub: Arc<EventHub>,
     scheduler_wake: Arc<Notify>,
 }
 
@@ -30,6 +32,7 @@ impl ReminderService {
         channels: Arc<dyn ChannelRepo>,
         settings: Arc<dyn SettingsRepo>,
         clock: Arc<dyn Clock>,
+        hub: Arc<EventHub>,
         scheduler_wake: Arc<Notify>,
     ) -> Self {
         Self {
@@ -38,6 +41,7 @@ impl ReminderService {
             channels,
             settings,
             clock,
+            hub,
             scheduler_wake,
         }
     }
@@ -189,7 +193,12 @@ impl ReminderService {
         let fire_ms = now.as_millisecond() + (minutes.clamp(1, 1440) as i64) * 60_000;
         let fire_at = Timestamp::from_millisecond(fire_ms)
             .map_err(|e| AppError::Internal(e.to_string()))?;
-        self.notifications.snooze_notification(id, fire_at, now).await?;
+        let (item_id, rev) = self.notifications.snooze_notification(id, fire_at, now).await?;
+        self.hub.publish_all(SseEvent::Changed {
+            rev,
+            item_ids: vec![item_id],
+            origin_session: None,
+        });
         self.scheduler_wake.notify_one();
         Ok(())
     }

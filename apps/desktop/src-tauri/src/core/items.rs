@@ -91,8 +91,9 @@ impl ItemService {
         } else {
             quickadd::DefaultDatePolicy::None
         };
-        let new_item = quickadd::parse_quick_add_item(&text, today, &tz, policy)
-            .map_err(|msg| CoreError::Validation(msg.into()))?;
+        let new_item =
+            quickadd::parse_quick_add_item_at(&text, today, protocol::Timestamp::now(), &tz, policy)
+                .map_err(|msg| CoreError::Validation(msg.into()))?;
         self.item_create(new_item).await
     }
 
@@ -208,12 +209,21 @@ impl ItemService {
     }
 
     pub async fn item_move(&self, id: ItemId, target: MoveTarget) -> Result<Item, CoreError> {
+        let ordered_before: Vec<ItemId> = {
+            let store = self.store.lock().unwrap();
+            let all = store.all_items();
+            protocol::untimed_open_items(&all)
+                .into_iter()
+                .map(|i| i.id)
+                .collect()
+        };
         let moved = if self.is_local() {
             self.local_store.move_item(id, &target)?
         } else {
             self.api.move_item(id, &target).await?
         };
-        self.commit_item_change(moved.clone(), None)?;
+        let history = HistoryEntry::from_move(id, moved.title.clone(), &ordered_before, target);
+        self.commit_item_change(moved.clone(), Some(history))?;
         Ok(moved)
     }
 
@@ -735,5 +745,55 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, CoreError::Storage(_)));
+    }
+
+    #[tokio::test]
+    async fn local_move_item_records_undo_and_redo_history() {
+        let api = Arc::new(MockItemsApi::new(""));
+        let cache = Arc::new(SpyCache::new());
+        let local = Arc::new(SqliteLocalStore::open_in_memory().unwrap());
+        let store = Arc::new(Mutex::new(MemoryStore::default()));
+        let sink = Arc::new(DeltaRecorder::default());
+        let local_wake = Arc::new(Notify::new());
+        let session = Arc::new(SessionService::new(
+            api.clone(),
+            Arc::new(MemoryCredentialStore::default()),
+            cache.clone(),
+            local.clone(),
+            store.clone(),
+            sink.clone(),
+            Arc::new(Notify::new()),
+            local_wake.clone(),
+        ));
+        session.enter_local_mode().unwrap();
+
+        let svc = ItemService::new(api, cache, local, session, store.clone(), sink, local_wake);
+        let a = svc.item_quick("第一条".into(), false).await.unwrap();
+        let b = svc.item_quick("第二条".into(), false).await.unwrap();
+        let c = svc.item_quick("第三条".into(), false).await.unwrap();
+        assert!(a.schedule.is_none() && b.schedule.is_none() && c.schedule.is_none());
+
+        let order = || {
+            let all = store.lock().unwrap().all_items();
+            protocol::untimed_open_items(&all)
+                .into_iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(), vec![a.id, b.id, c.id]);
+
+        // Move C to top (before A)
+        svc.item_move(c.id, MoveTarget::BeforeId(a.id)).await.unwrap();
+        assert_eq!(order(), vec![c.id, a.id, b.id]);
+
+        // Undo restores [A, B, C]
+        let undone = svc.history_undo().await.unwrap();
+        assert!(undone.applied);
+        assert_eq!(order(), vec![a.id, b.id, c.id]);
+
+        // Redo re-applies [C, A, B]
+        let redone = svc.history_redo().await.unwrap();
+        assert!(redone.applied);
+        assert_eq!(order(), vec![c.id, a.id, b.id]);
     }
 }

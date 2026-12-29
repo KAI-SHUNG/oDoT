@@ -33,7 +33,7 @@ async fn load_reminders_for_item(
     item_id: &str,
 ) -> Result<Vec<Reminder>, AppError> {
     let rows = sqlx::query(
-        "SELECT id, trigger_type, minutes, at, fire_at, state \
+        "SELECT id, trigger_type, minutes, at, fire_at, state, is_snooze \
          FROM reminders WHERE item_id = ? ORDER BY created_at ASC",
     )
     .bind(item_id)
@@ -408,7 +408,7 @@ async fn hydrate_item_rows_tx(
     }
 
     let mut rem_qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
-        "SELECT id, item_id, trigger_type, minutes, at, fire_at, state \
+        "SELECT id, item_id, trigger_type, minutes, at, fire_at, state, is_snooze \
          FROM reminders WHERE item_id IN (",
     );
     let mut sep = rem_qb.separated(", ");
@@ -666,8 +666,12 @@ impl ItemRepo for SqliteStore {
     ) -> Result<Item, AppError> {
         let mut tx = self.pool.begin().await?;
         let _ = get_item_tx(&mut tx, id).await?;
+        let id_str = id.to_string();
         let new_key = match target {
             MoveTarget::AfterId(anchor_id) => {
+                if anchor_id == id {
+                    return Err(AppError::BadRequest("不能相对于自身移动".into()));
+                }
                 let anchor_key: String =
                     sqlx::query_scalar("SELECT sort_key FROM items WHERE id = ?")
                         .bind(anchor_id.to_string())
@@ -675,14 +679,18 @@ impl ItemRepo for SqliteStore {
                         .await?
                         .ok_or_else(|| AppError::NotFound("目标条目不存在".into()))?;
                 let next_key: Option<String> = sqlx::query_scalar(
-                    "SELECT sort_key FROM items WHERE sort_key > ? ORDER BY sort_key ASC LIMIT 1",
+                    "SELECT sort_key FROM items WHERE sort_key > ? AND id != ? ORDER BY sort_key ASC LIMIT 1",
                 )
                 .bind(&anchor_key)
+                .bind(&id_str)
                 .fetch_optional(&mut *tx)
                 .await?;
                 key_between(Some(&anchor_key), next_key.as_deref())
             }
             MoveTarget::BeforeId(anchor_id) => {
+                if anchor_id == id {
+                    return Err(AppError::BadRequest("不能相对于自身移动".into()));
+                }
                 let anchor_key: String =
                     sqlx::query_scalar("SELECT sort_key FROM items WHERE id = ?")
                         .bind(anchor_id.to_string())
@@ -690,9 +698,10 @@ impl ItemRepo for SqliteStore {
                         .await?
                         .ok_or_else(|| AppError::NotFound("目标条目不存在".into()))?;
                 let prev_key: Option<String> = sqlx::query_scalar(
-                    "SELECT sort_key FROM items WHERE sort_key < ? ORDER BY sort_key DESC LIMIT 1",
+                    "SELECT sort_key FROM items WHERE sort_key < ? AND id != ? ORDER BY sort_key DESC LIMIT 1",
                 )
                 .bind(&anchor_key)
+                .bind(&id_str)
                 .fetch_optional(&mut *tx)
                 .await?;
                 key_between(prev_key.as_deref(), Some(&anchor_key))

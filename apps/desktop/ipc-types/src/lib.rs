@@ -477,14 +477,10 @@ pub struct SnapshotArgs {
     pub view: Option<View>,
 }
 
-fn default_true() -> bool {
-    true
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuickArgs {
     pub text: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub default_today: bool,
 }
 
@@ -531,6 +527,11 @@ pub struct ComposingArgs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpandedHeightArgs {
     pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PillWidthArgs {
+    pub width: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

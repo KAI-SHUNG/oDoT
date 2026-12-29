@@ -4,7 +4,9 @@ use client_core::{
     plan_item_action,
 };
 use leptos::prelude::{GetUntracked, Update};
-use protocol::{Item, ItemId, ItemStatus, NewItem, PatchItem, Timestamp};
+use protocol::{
+    Item, ItemId, ItemStatus, MoveTarget, NewItem, PatchItem, Timestamp, untimed_open_items,
+};
 use std::sync::Arc;
 use ui::{Backend, UiError};
 
@@ -127,6 +129,22 @@ impl ItemService {
         Ok(restored)
     }
 
+    pub async fn move_item(&self, id: ItemId, target: MoveTarget) -> Result<Item, UiError> {
+        let all: Vec<Item> = self.store.items.get_untracked().into_values().collect();
+        let ordered_before: Vec<ItemId> = untimed_open_items(&all).into_iter().map(|i| i.id).collect();
+        let moved = self.backend.move_item(id, target.clone()).await?;
+        self.store.upsert_item(moved.clone());
+        self.store.history.update(|h| {
+            h.record(HistoryEntry::from_move(
+                id,
+                moved.title.clone(),
+                &ordered_before,
+                target,
+            ))
+        });
+        Ok(moved)
+    }
+
     pub async fn undo(&self) -> Result<bool, UiError> {
         self.run_history_step(HistoryDirection::Undo).await
     }
@@ -192,7 +210,12 @@ impl ItemService {
                 self.store.upsert_item(updated);
                 Ok(())
             }
-            ItemAction::Create { .. } | ItemAction::Move { .. } => Ok(()),
+            ItemAction::Move { id, target } => {
+                let moved = self.backend.move_item(id, target).await?;
+                self.store.upsert_item(moved);
+                Ok(())
+            }
+            ItemAction::Create { .. } => Ok(()),
         }
     }
 
@@ -339,6 +362,35 @@ mod tests {
             assert!(!store.history.get_untracked().can_redo());
             assert!(store.history.get_untracked().can_undo());
             assert!(store.items.get_untracked().get(&id).unwrap().deleted_at.is_some());
+        });
+    }
+
+    #[test]
+    fn move_item_records_history_and_undoes_and_redoes() {
+        let owner = Owner::new();
+        owner.with(|| {
+            let id_a = ItemId::new();
+            let id_b = ItemId::new();
+            let mut a = sample_item(id_a);
+            a.sort_key = SortKey::from("A");
+            let mut b = sample_item(id_b);
+            b.sort_key = SortKey::from("B");
+
+            let backend = Arc::new(FailOnceDeleteBackend {
+                item: b.clone(),
+                delete_calls: AtomicUsize::new(0),
+                fail_on_call: 99,
+            });
+            let store = AppStore::new();
+            store.upsert_item(a);
+            store.upsert_item(b);
+            let svc = ItemService::new(backend, store);
+
+            block_on(svc.move_item(id_b, MoveTarget::BeforeId(id_a))).unwrap();
+            assert!(store.history.get_untracked().can_undo());
+            assert!(block_on(svc.undo()).unwrap());
+            assert!(store.history.get_untracked().can_redo());
+            assert!(block_on(svc.redo()).unwrap());
         });
     }
 }

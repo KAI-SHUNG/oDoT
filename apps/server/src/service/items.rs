@@ -11,8 +11,8 @@ use protocol::{
     BatchRequest, BatchResponse, CivilDate, Item, ItemId, ItemKind, ItemStatus,
     ListItemsResponse, MoveTarget, NewItem, NewReminder, PatchItem, QuickCreateResponse,
     QuickParsedSummary, ReminderId, ReminderState, Schedule, SessionId, Settings, SortKey,
-    SseEvent, SyncResponse, Timestamp, View, filter_view, sort_items, validate_new_item,
-    validate_patch_item,
+    SseEvent, SyncResponse, Timestamp, View, filter_view, normalize_todo_date_schedule,
+    sort_items, validate_new_item, validate_patch_item,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -183,7 +183,13 @@ impl ItemService {
             matched: parsed.spans.iter().map(|s| s.text.clone()).collect(),
         };
 
-        let new_item = parsed.into_new_item();
+        let mut new_item = parsed.into_new_item();
+        new_item.schedule = normalize_todo_date_schedule(
+            new_item.kind,
+            new_item.schedule,
+            now,
+            &settings.timezone,
+        );
         validate_new_item(&new_item)?;
 
         if dry_run {

@@ -357,7 +357,7 @@ pub trait NotificationRepo: Send + Sync {
         id: NotificationId,
         fire_at: Timestamp,
         now: Timestamp,
-    ) -> Result<(), AppError>;
+    ) -> Result<(ItemId, u64), AppError>;
     async fn schedule_followup_reminder(
         &self,
         item_id: ItemId,

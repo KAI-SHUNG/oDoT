@@ -5,7 +5,9 @@ use crate::island::state_machine::IslandInput;
 use crate::state::AppState;
 use crate::windows::{open_main_settings, toggle_main_window};
 use tauri::{AppHandle, State};
-pub use desktop_ipc_types::{ComposingArgs, DragOffsetPayload, ExpandedHeightArgs, OpenWebArgs};
+pub use desktop_ipc_types::{
+    ComposingArgs, DragOffsetPayload, ExpandedHeightArgs, OpenWebArgs, PillWidthArgs,
+};
 
 #[tauri::command]
 pub fn island_expand(app: AppHandle, state: State<'_, AppState>) {
@@ -46,6 +48,11 @@ pub fn island_set_expanded_height(
     state
         .island()
         .sync_expanded_height(&app, &cfg, args.height);
+}
+
+#[tauri::command]
+pub fn island_set_pill_width(state: State<'_, AppState>, args: PillWidthArgs) {
+    state.island().set_pill_width_override(args.width);
 }
 
 #[tauri::command]

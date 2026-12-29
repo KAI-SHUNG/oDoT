@@ -10,7 +10,7 @@ pub use invoke::{
     fetch_settings, fetch_snapshot, fetch_snapshot_with_retry, history_redo, history_undo,
     hotkey_record_test, import_local_backup, invoke, invoke_unit, island_blur, island_collapse,
     island_collapsed, island_drag_end, island_drag_move, island_expand, island_set_composing,
-    island_set_expanded_height, item_complete, item_create, item_delete, item_get, item_move,
+    island_set_expanded_height, island_set_pill_width, item_complete, item_create, item_delete, item_get, item_move,
     item_quick, item_reopen, item_restore, item_update, login, logout, save_settings,
 };
 pub use theme::apply_theme_and_glass;

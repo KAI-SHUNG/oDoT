@@ -46,7 +46,9 @@ pub async fn run_fullscreen_watcher<R: Runtime>(
             let want_click_through =
                 if cur_state == IslandState::Collapsed && !state.island().is_dragging() {
                     let cursor = win32::cursor_pos();
-                    let pill = collapsed_pill_hit_rect(&app, &cfg);
+                    let mut hit_cfg = cfg.clone();
+                    hit_cfg.collapsed_width = state.island().effective_collapsed_width(&cfg);
+                    let pill = collapsed_pill_hit_rect(&app, &hit_cfg);
                     let over_pill = matches!(
                         (cursor, pill),
                         (Some((cx, cy)), Some(rect)) if rect.contains_point(cx, cy)

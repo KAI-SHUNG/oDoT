@@ -10,7 +10,7 @@ use crate::island::geometry::{
 };
 use crate::island::state_machine::{IslandConfig, IslandEffect, IslandInput, IslandState, step};
 use crate::settings::{IslandSettings, LocalSettings};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime};
@@ -27,6 +27,7 @@ pub struct IslandController {
     prev_foreground_hwnd: Arc<Mutex<Option<isize>>>,
     anim_gen: Arc<AtomicU64>,
     dragging: Arc<AtomicBool>,
+    pill_width_override: Arc<AtomicU32>,
 }
 
 impl Default for IslandController {
@@ -42,6 +43,24 @@ impl IslandController {
             prev_foreground_hwnd: Arc::new(Mutex::new(None)),
             anim_gen: Arc::new(AtomicU64::new(0)),
             dragging: Arc::new(AtomicBool::new(false)),
+            pill_width_override: Arc::new(AtomicU32::new(0)),
+        }
+    }
+
+    /// Override the collapsed pill's hit-test width (logical px, e.g. compact clock mode when
+    /// no actionable items exist). Passing `None` restores `settings.collapsed_width`.
+    pub fn set_pill_width_override(&self, width: Option<u32>) {
+        self.pill_width_override
+            .store(width.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    /// Effective collapsed pill width in logical pixels for hit-testing and drag clamping.
+    pub fn effective_collapsed_width(&self, settings: &IslandSettings) -> u32 {
+        let ov = self.pill_width_override.load(Ordering::SeqCst);
+        if ov == 0 {
+            settings.collapsed_width
+        } else {
+            ov.clamp(72, settings.collapsed_width.max(72))
         }
     }
 

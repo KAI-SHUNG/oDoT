@@ -7,8 +7,8 @@ use desktop_ipc_types::{
     AuthStatus, ComposingArgs, ConnectServerArgs, ConnectServerResult, DragOffsetPayload,
     ExpandedHeightArgs, HistoryActionResult, HotkeyAction, HotkeyTestArgs, HotkeyTestResult,
     IdArgs, IgnoreUpdateArgs, ImportBackupArgs, ImportBackupResult, IpcError, LocalMigrationMode,
-    LocalSettings, LoginArgs, MoveArgs, OpenUrlArgs, PlatformCapabilities, QuickArgs,
-    StoreSnapshot, UpdateArgs, UpdateCheckResult,
+    LocalSettings, LoginArgs, MoveArgs, OpenUrlArgs, PillWidthArgs, PlatformCapabilities,
+    QuickArgs, StoreSnapshot, UpdateArgs, UpdateCheckResult,
 };
 
 pub(crate) fn get_prop(obj: &JsValue, key: &str) -> Result<JsValue, UiError> {
@@ -334,6 +334,16 @@ pub async fn island_set_expanded_height(height: u32) {
         "island_set_expanded_height",
         &ArgsWrap {
             args: ExpandedHeightArgs { height },
+        },
+    )
+    .await;
+}
+
+pub async fn island_set_pill_width(width: Option<u32>) {
+    let _ = invoke_unit(
+        "island_set_pill_width",
+        &ArgsWrap {
+            args: PillWidthArgs { width },
         },
     )
     .await;

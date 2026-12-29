@@ -1632,3 +1632,112 @@ async fn web_push_concurrent_registration_deduplicates_and_migration_0004_backfi
             .unwrap();
     assert_eq!(deliv_count, 1, "existing delivery FK row must be preserved");
 }
+
+#[tokio::test]
+async fn quick_create_assigns_default_slot_and_snooze_syncs_is_snooze_and_rev() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+    let mut sse_rx = env.state.hub.subscribe();
+
+    // Clock starts at 2026-12-12T10:00:00+08:00 -> date-only "今天" resolves to 15:00.
+    let (sq, vq) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items/quick",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "text": "今天 交周报" })),
+    )
+    .await;
+    assert_eq!(sq, StatusCode::CREATED);
+    let quick: QuickCreateResponse = serde_json::from_value(vq).unwrap();
+    assert_eq!(
+        quick.item.schedule,
+        Some(Schedule::Datetime {
+            at: "2026-12-12T15:00:00+08:00".parse().unwrap(),
+            tz: Some(TzName::new("Asia/Shanghai").unwrap()),
+        })
+    );
+    assert_eq!(quick.item.reminders.len(), 1);
+    assert!(!quick.item.reminders[0].is_snooze);
+    let rev_before_snooze = quick.item.rev;
+
+    // Drain initial Changed event.
+    let _ = sse_rx.try_recv();
+
+    // Advance to 15:00 so reminder fires and creates a notification + non-snooze 1h followup.
+    env.clock
+        .set("2026-12-12T15:00:00+08:00".parse().unwrap());
+    let created_notifs = env.state.reminders.claim_due_reminders(60, 10).await.unwrap();
+    assert_eq!(created_notifs.len(), 1);
+
+    // Fetch item right after auto-followup: followup reminder must NOT mark is_snooze = true.
+    let (sg0, vg0) = json_req(
+        &env.app,
+        Method::GET,
+        &format!("/api/v1/items/{}", quick.item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sg0, StatusCode::OK);
+    let after_fire: Item = serde_json::from_value(vg0).unwrap();
+    assert!(
+        !is_item_snoozed(&after_fire, "2026-12-12T15:01:00+08:00".parse().unwrap()),
+        "automatic hourly follow-up must not hide item as user snooze"
+    );
+
+    // Explicit user snooze -> creates is_snooze=true reminder, bumps item rev, broadcasts Changed.
+    let (sn, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/notifications/{}/snooze", created_notifs[0]),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "minutes": 10 })),
+    )
+    .await;
+    assert_eq!(sn, StatusCode::NO_CONTENT);
+
+    let (sg1, vg1) = json_req(
+        &env.app,
+        Method::GET,
+        &format!("/api/v1/items/{}", quick.item.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sg1, StatusCode::OK);
+    let snoozed: Item = serde_json::from_value(vg1).unwrap();
+    assert!(snoozed.rev > rev_before_snooze);
+    assert!(is_item_snoozed(
+        &snoozed,
+        "2026-12-12T15:05:00+08:00".parse().unwrap()
+    ));
+    assert!(!is_item_snoozed(
+        &snoozed,
+        "2026-12-12T15:10:00+08:00".parse().unwrap()
+    ));
+    let broadcasted = sse_rx.try_recv().expect("snooze must publish SSE Changed");
+    match broadcasted.event {
+        SseEvent::Changed { rev, item_ids, .. } => {
+            assert_eq!(rev, snoozed.rev);
+            assert_eq!(item_ids, vec![quick.item.id]);
+        }
+        other => panic!("expected Changed event, got {other:?}"),
+    }
+
+    // Self-anchor move is rejected cleanly with 400.
+    let (sm, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/move", quick.item.id),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "before_id": quick.item.id })),
+    )
+    .await;
+    assert_eq!(sm, StatusCode::BAD_REQUEST);
+}

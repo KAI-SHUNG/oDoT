@@ -91,6 +91,7 @@ impl AppState {
             channel_repo.clone(),
             settings_repo.clone(),
             clock.clone(),
+            hub.clone(),
             scheduler_wake.clone(),
         ));
 

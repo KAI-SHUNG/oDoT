@@ -2069,6 +2069,9 @@
           "id": {
             "$ref": "#/components/schemas/ReminderId"
           },
+          "is_snooze": {
+            "type": "boolean"
+          },
           "state": {
             "$ref": "#/components/schemas/ReminderState"
           },
