@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>oDoT</title>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -46,6 +46,12 @@
             navigator.serviceWorker.register("/sw.js").catch(function () {});
           });
         }
+        var preventZoom = function (e) { e.preventDefault(); };
+        document.addEventListener("gesturestart", preventZoom, { passive: false });
+        document.addEventListener("gesturechange", preventZoom, { passive: false });
+        document.addEventListener("touchmove", function (e) {
+          if (e.touches && e.touches.length > 1) e.preventDefault();
+        }, { passive: false });
       } catch (_) {}
     })();
   </script>

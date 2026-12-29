@@ -12,11 +12,18 @@ html, body {
   color: var(--text-body);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 
-@media (max-width: 540px) {
-  .dtd-input, select, textarea, input {
+@media (max-width: 1024px), (pointer: coarse) {
+  .dtd-input,
+  .dtd-inline-input,
+  .dtd-inline-select,
+  .dtd-plain-input,
+  .dtd-plain-textarea,
+  select,
+  textarea,
+  input {
     font-size: 16px;
   }
 }
