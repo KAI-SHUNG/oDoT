@@ -7,6 +7,63 @@ use ui::icons::IconEventCalendar;
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
+pub fn IslandExpandedList(
+    active_timed: Signal<Vec<Item>>,
+    untimed_items: Signal<Vec<Item>>,
+    today: ReadSignal<CivilDate>,
+    tz: ReadSignal<TzName>,
+    focus_zone: ReadSignal<FocusZone>,
+    selected_idx: ReadSignal<Option<usize>>,
+    editing_id: ReadSignal<Option<ItemId>>,
+    edit_text: ReadSignal<String>,
+    set_focus_zone: WriteSignal<FocusZone>,
+    set_selected_idx: WriteSignal<Option<usize>>,
+    set_edit_text: WriteSignal<String>,
+    set_composing: WriteSignal<bool>,
+    on_toast: Callback<String>,
+    on_reorder_untimed: Callback<(ItemId, MoveTarget)>,
+) -> impl IntoView {
+    let timed_base = Signal::derive(|| 0usize);
+    let untimed_base = Signal::derive(move || active_timed.get().len());
+    view! {
+        <div class="island-list">
+            <Show when=move || !active_timed.get().is_empty()>
+                <IslandItemSection
+                    title="当前"
+                    grouped_day=Signal::derive(move || Some(today.get()))
+                    items=active_timed base_idx=timed_base today=today tz=tz
+                    focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
+                    edit_text=edit_text set_focus_zone=set_focus_zone
+                    set_selected_idx=set_selected_idx set_edit_text=set_edit_text
+                    set_composing=set_composing on_toast=on_toast
+                    show_time=true
+                />
+            </Show>
+            <Show when=move || !active_timed.get().is_empty() && !untimed_items.get().is_empty()>
+                <div class="island-divider"></div>
+            </Show>
+            <Show when=move || !untimed_items.get().is_empty()>
+                <IslandItemSection
+                    title="待办"
+                    grouped_day=Signal::derive(|| None)
+                    items=untimed_items base_idx=untimed_base today=today tz=tz
+                    focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
+                    edit_text=edit_text set_focus_zone=set_focus_zone
+                    set_selected_idx=set_selected_idx set_edit_text=set_edit_text
+                    set_composing=set_composing on_toast=on_toast
+                    show_time=false
+                    reorderable=true
+                    on_reorder=on_reorder_untimed
+                />
+            </Show>
+            <Show when=move || active_timed.get().is_empty() && untimed_items.get().is_empty()>
+                <div class="island-empty gi-text">"暂无待办"</div>
+            </Show>
+        </div>
+    }
+}
+
+#[component]
 pub fn IslandItemSection(
     title: &'static str,
     #[prop(into)] grouped_day: Signal<Option<CivilDate>>,

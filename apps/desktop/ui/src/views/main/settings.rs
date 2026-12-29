@@ -69,7 +69,7 @@ pub fn MainSettingsView(
     let on_probe_feedback = Callback::new(move |msg: (bool, String)| set_feedback.set(Some(msg)));
 
     view! {
-        <main class="dtd-main-stack">
+        <main class="dtd-main-stack dtd-settings-page">
             <SubpageHeader title="设置" on_back=on_back>
                 <button
                     type="button"
@@ -109,11 +109,10 @@ pub fn MainSettingsView(
                 let hk_main = Signal::derive(move || draft.get().map(|d| d.hotkeys.main_toggle).unwrap_or_default());
 
                 view! {
-                    <div class="win-sec-title">"全局快捷键（点击录制并自动检测冲突）"</div>
+                    <h3 class="dtd-settings-title">"全局快捷键"</h3>
                     <section class="dtd-form-card">
                         <HotkeyRecorderRow
-                            label="展开/收起顶部灵动岛"
-                            hint="默认 Alt+/"
+                            label="展开/收起灵动岛"
                             action=HotkeyAction::IslandToggle
                             value=hk_island
                             on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.hotkeys.island_toggle = v; }))
@@ -122,7 +121,6 @@ pub fn MainSettingsView(
                         <div class="dtd-form-divider"></div>
                         <HotkeyRecorderRow
                             label="显示/隐藏主窗口"
-                            hint="默认 Alt+Shift+/"
                             action=HotkeyAction::MainToggle
                             value=hk_main
                             on_change=Callback::new(move |v| set_draft.update(|d| if let Some(s) = d { s.hotkeys.main_toggle = v; }))
@@ -130,7 +128,7 @@ pub fn MainSettingsView(
                         />
                     </section>
 
-                    <div class="win-sec-title">"顶部灵动岛外观与行为"</div>
+                    <h3 class="dtd-settings-title">"顶部灵动岛"</h3>
                     {move || caps.get().and_then(|c| c.island_reason).map(|reason| {
                         view! { <div class="dtd-status-msg">{reason}</div> }
                     })}
@@ -167,29 +165,26 @@ pub fn MainSettingsView(
                         </div>
                         <div class="dtd-form-divider"></div>
                         <div class="dtd-form-row">
-                            <div class="dtd-form-stack">
-                                <span class="dtd-form-label">"锁定顶部位置"</span>
-                                <span class="dtd-form-sub">"解锁后按住胶囊左右拖动，靠近居中自动吸附"</span>
-                            </div>
+                            <span class="dtd-form-label">"锁定顶部位置"</span>
                             <ToggleSwitch checked=locked on_change=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.island.position_locked = on; })) />
                         </div>
                         <div class="dtd-form-divider"></div>
                         <div class="dtd-form-row">
-                            <span class="dtd-form-label">"全屏游戏/视频时自动隐藏"</span>
+                            <span class="dtd-form-label">"全屏自动隐藏"</span>
                             <ToggleSwitch checked=hide_fs on_change=Callback::new(move |on| set_draft.update(|d| if let Some(s) = d { s.island.hide_on_fullscreen = on; })) />
                         </div>
                         <div class="dtd-form-divider"></div>
                         <div class="dtd-form-row">
-                            <span class="dtd-form-label">"恢复顶部居中位置"</span>
+                            <span class="dtd-form-label">"顶部居中位置"</span>
                             <Button on_click=Callback::new(move |_| set_draft.update(|d| if let Some(s) = d { s.island.offset_x = 0; }))>"重置居中"</Button>
                         </div>
                     </section>
                     </Show>
 
-                    <div class="win-sec-title">"主题、通知与启动"</div>
+                    <h3 class="dtd-settings-title">"主题、通知与启动"</h3>
                     <section class="dtd-form-card">
-                        <div class="dtd-form-row">
-                            <span class="dtd-form-label">"界面主题"</span>
+                        <div class="dtd-form-row dtd-theme-row">
+                            <span class="dtd-form-label">"外观主题"</span>
                             <SegmentedControl
                                 options=vec![
                                     SegmentedOption::new("system".to_string(), "跟随系统"),
@@ -230,7 +225,7 @@ pub fn MainSettingsView(
 
                     <section class="dtd-form-card">
                         <Button variant=ButtonVariant::Danger class="dtd-danger-btn" on_click=on_logout>
-                            {move || if app_mode.get() == AppMode::Local { "切换运行模式（返回入口页）" } else { "退出登录" }}
+                            {move || if app_mode.get() == AppMode::Local { "切换运行模式" } else { "退出登录" }}
                         </Button>
                     </section>
                 }

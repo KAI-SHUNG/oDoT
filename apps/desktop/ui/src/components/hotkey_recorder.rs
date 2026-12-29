@@ -7,7 +7,6 @@ use wasm_bindgen_futures::spawn_local;
 #[component]
 pub fn HotkeyRecorderRow(
     label: &'static str,
-    hint: &'static str,
     action: HotkeyAction,
     #[prop(into)] value: Signal<String>,
     on_change: Callback<String>,
@@ -59,10 +58,7 @@ pub fn HotkeyRecorderRow(
 
     view! {
         <div class="dtd-form-row">
-            <div class="dtd-form-stack">
-                <span class="dtd-form-label">{label}</span>
-                <span class="dtd-form-sub">{hint}</span>
-            </div>
+            <span class="dtd-form-label">{label}</span>
             <div class="win-hotkey-rec">
                 <button
                     type="button"

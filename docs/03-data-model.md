@@ -128,11 +128,16 @@ pub fn validate_new_item(input: &NewItem) -> Result<(), ValidationError>;
 
 | schedule | todo | event | 列表中显示 | 归属日期 |
 | --- | :---: | :---: | --- | --- |
-| `null`（不指定） | ✅ | ❌ | “无日期”，进收件箱 | 无 |
-| `date` | ✅ 截止日 | ✅ 全天 | `12月18日` / `全天` | `date` |
-| `date_range` | ❌ | ✅ | `12月24日–26日` | `start..=end` 每一天 |
-| `datetime` | ✅ 截止时刻 | ✅ 时间点 | `15:00` | `at` 在 `tz` 中的日期 |
-| `time_range` | ❌ | ✅ | `14:00–15:00` | `start..=end` 覆盖的日期 |
+| `null`（不指定，Untimed） | ✅ | ❌ | 不显示时间，进入主页「待办」与浮窗待办队列 | 无 |
+| `date`（有日期无时间） | ✅ 默认归位至 `09:00`/`15:00`/`20:00` 未到达最早时段（再晚归 `20:00`）并转为 `datetime` 参与提醒 | 兼容历史数据（表单新建/编辑日程强制要求日期+时间） | 归位后按 `datetime` 显示 | `date` |
+| `date_range` | ❌ | 兼容历史多天全天日程（`end` 含当天） | `12月24日–26日` | `start..=end` 每一天 |
+| `datetime` | ✅ 定时待办（Timed） | ✅ 时间点日程 | `15:00` | `at` 在 `tz` 中的日期 |
+| `time_range` | ❌ | ✅ 起止时间日程 | `14:00–15:00` | `start..=end` 覆盖的日期 |
+
+**Timed 与 Untimed 焦点激活规则（`protocol::views::island_focus_summary`）**：
+
+- **Timed（`schedule != None`）**：未到达激活时刻 `min(最早非取消非稍后提醒 fire_at, schedule 开始/截止时刻)` 前不进入浮窗；若存在未到期的用户稍后提醒（`Reminder.is_snooze == true && state == Pending && fire_at > now`）则临时隐藏，到期后自动恢复；日程结束后自动退出。
+- **Untimed（`Todo` 且 `schedule == None`）**：按 `(sort_key ASC, created_at ASC)` 排序，默认保持创建顺序并支持通过 `POST /items/{id}/move` 调整顺序；无激活 Timed 时由队首条目在浮窗兜底展示，不显示时间。
 
 ### 3.2 时区规则
 

@@ -43,19 +43,10 @@ pub fn UpdateSection(
     });
 
     view! {
-        <div class="win-sec-title">"版本与更新"</div>
+        <h3 class="dtd-settings-title">"版本与更新"</h3>
         <section class="dtd-form-card">
             <div class="dtd-form-row">
-                <div class="dtd-form-stack">
-                    <span class="dtd-form-label">{format!("oDoT 桌面端 v{}", env!("CARGO_PKG_VERSION"))}</span>
-                    <span class="dtd-form-sub">
-                        {move || match effective_result.get() {
-                            Some(ref info) if info.has_update => format!("可升级至 v{}", info.latest_version),
-                            Some(_) => "已是最新版本".into(),
-                            None => "每 24 小时静默检查新版本，也可手动检查".into(),
-                        }}
-                    </span>
-                </div>
+                <span class="dtd-form-label">{format!("当前版本 v{}", env!("CARGO_PKG_VERSION"))}</span>
                 <Button disabled=checking on_click=on_check>
                     {move || if checking.get() { "检查中…" } else { "检查更新" }}
                 </Button>
@@ -63,10 +54,7 @@ pub fn UpdateSection(
 
             <div class="dtd-form-divider"></div>
             <div class="dtd-form-row">
-                <div class="dtd-form-stack">
-                    <span class="dtd-form-label">"启动时自动检查更新"</span>
-                    <span class="dtd-form-sub">"仅拉取静态版本清单，关闭后不发起更新请求"</span>
-                </div>
+                <span class="dtd-form-label">"自动检查更新"</span>
                 <ToggleSwitch checked=auto_check on_change=on_toggle_auto_check />
             </div>
 
@@ -74,14 +62,10 @@ pub fn UpdateSection(
                 let target_url = info.download_url.clone().unwrap_or_else(|| info.release_url.clone());
                 let release_url = info.release_url.clone();
                 let ver_to_ignore = info.latest_version.clone();
-                let hint = info.upgrade_hint.clone();
                 view! {
                     <div class="dtd-form-divider"></div>
                     <div class="dtd-form-row">
-                        <div class="dtd-form-stack">
-                            <span class="dtd-form-label">{format!("v{} 已发布", info.latest_version)}</span>
-                            {hint.map(|cmd| view! { <span class="dtd-form-sub">{cmd}</span> })}
-                        </div>
+                        <span class="dtd-form-label">{format!("新版本 v{}", info.latest_version)}</span>
                         <div class="desktop-inline-actions">
                             <Button
                                 variant=ButtonVariant::Primary

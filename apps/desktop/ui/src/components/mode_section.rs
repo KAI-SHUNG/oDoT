@@ -107,17 +107,11 @@ pub fn ModeAndServerSection(
         {move || {
             let cur = draft.get()?;
             if app_mode.get() == AppMode::Local {
-                let count = local_item_count.get();
                 return Some(view! {
-                    <div class="win-sec-title">"运行模式（本地独立运行）"</div>
+                    <h3 class="dtd-settings-title">"运行模式"</h3>
                     <section class="dtd-form-card">
                         <div class="dtd-form-row">
-                            <div class="dtd-form-stack">
-                                <span class="dtd-form-label">"独立本机数据库"</span>
-                                <span class="dtd-form-sub">
-                                    {format!("当前有 {count} 条本机待办，仅本地存储与托盘到点提醒")}
-                                </span>
-                            </div>
+                            <span class="dtd-form-label">"本地模式"</span>
                             <Button on_click=Callback::new(move |_| set_show_connect.update(|v| *v = !*v))>
                                 {move || if show_connect.get() { "收起" } else { "连接服务器" }}
                             </Button>
@@ -146,10 +140,7 @@ pub fn ModeAndServerSection(
                                 <Show when=move || { local_item_count.get() > 0 }>
                                     <div class="dtd-form-divider"></div>
                                     <div class="dtd-form-row">
-                                        <div class="dtd-form-stack">
-                                            <span class="dtd-form-label">"导入本机待办到服务器"</span>
-                                            <span class="dtd-form-sub">"关闭则保留本机库不上传，以后可随时切回"</span>
-                                        </div>
+                                        <span class="dtd-form-label">"导入本机待办"</span>
                                         <ToggleSwitch
                                             checked=Signal::derive(move || import_local.get())
                                             on_change=Callback::new(move |on| set_import_local.set(on))
@@ -162,7 +153,7 @@ pub fn ModeAndServerSection(
                                         button_type="submit"
                                         disabled=connecting
                                     >
-                                        {move || if connecting.get() { "连接并迁移中…" } else { "登录并切换为远端" }}
+                                        {move || if connecting.get() { "连接中…" } else { "登录并连接" }}
                                     </Button>
                                 </div>
                             </form>
@@ -170,7 +161,7 @@ pub fn ModeAndServerSection(
 
                         <div class="dtd-form-divider"></div>
                         <div class="dtd-form-row">
-                            <span class="dtd-form-label">"本地数据备份 (JSON)"</span>
+                            <span class="dtd-form-label">"本地数据备份"</span>
                             <div class="desktop-inline-actions">
                                 <Button disabled=backup_busy on_click=on_export>"导出"</Button>
                                 <Button on_click=Callback::new(move |_| set_show_backup.update(|v| *v = !*v))>
@@ -184,12 +175,12 @@ pub fn ModeAndServerSection(
                                 <textarea
                                     class="desktop-backup-textarea"
                                     rows="5"
-                                    placeholder="粘贴导出的 JSON 备份内容…"
+                                    placeholder="粘贴 JSON 备份内容"
                                     prop:value=move || backup_text.get()
                                     on:input=move |ev| set_backup_text.set(event_target_value(&ev))
                                 />
                                 <Button variant=ButtonVariant::Primary disabled=backup_busy on_click=on_import>
-                                    "确认导入到本地库"
+                                    "确认导入"
                                 </Button>
                             </div>
                         </Show>
@@ -198,7 +189,7 @@ pub fn ModeAndServerSection(
             }
 
             Some(view! {
-                <div class="win-sec-title">"服务器与连接（支持自定义端口）"</div>
+                <h3 class="dtd-settings-title">"服务器与连接"</h3>
                 <section class="dtd-form-card">
                     <div class="dtd-form-row">
                         <span class="dtd-form-label">"服务器地址"</span>
@@ -210,7 +201,7 @@ pub fn ModeAndServerSection(
                     </div>
                     <div class="dtd-form-divider"></div>
                     <div class="dtd-form-row">
-                        <span class="dtd-form-label">"Web 地址（可选）"</span>
+                        <span class="dtd-form-label">"Web 地址"</span>
                         <input class="dtd-inline-input win-inline-wide" type="url"
                             placeholder="留空则沿用服务器地址"
                             prop:value=cur.web_base_url.clone().unwrap_or_default()
@@ -224,6 +215,7 @@ pub fn ModeAndServerSection(
                     <div class="dtd-form-row">
                         <span class="dtd-form-label">"设备名称"</span>
                         <input class="dtd-inline-input win-inline-wide" type="text"
+                            placeholder="输入设备名称"
                             prop:value=cur.device_name.clone()
                             on:input=move |ev| set_draft.update(|d| if let Some(s) = d { s.device_name = event_target_value(&ev); })
                         />

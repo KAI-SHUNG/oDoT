@@ -211,9 +211,8 @@ pub fn MainWindowView() -> impl IntoView {
                                         });
                                         set_route.set(MainRoute::Settings);
                                     })
-                                    on_logout=on_logout
-                                    on_toggle_item=actions.on_toggle_item on_delete_item=actions.on_delete_item
-                                    on_move_item=actions.on_move_item
+                                    on_logout=on_logout on_toggle_item=actions.on_toggle_item
+                                    on_delete_item=actions.on_delete_item on_move_item=actions.on_move_item
                                 />
                             }.into_any(),
                             MainRoute::Collection(kind) => view! {

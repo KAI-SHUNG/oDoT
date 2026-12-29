@@ -2,7 +2,7 @@ use crate::bridge::{
     self, EVENT_ISLAND_COLLAPSE, EVENT_ISLAND_EXPAND, EVENT_SETTINGS_CHANGED, LocalSettings,
     WindowStoreSignals,
 };
-use crate::components::island_list::IslandItemSection;
+use crate::components::island_list::IslandExpandedList;
 use crate::components::island_pill::{
     COMPACT_PILL_WIDTH_LOGICAL, IslandPill, is_compact_clock_pill,
 };
@@ -95,8 +95,6 @@ pub fn IslandView() -> impl IntoView {
     let compact_pill = Memo::new(move |_| is_compact_clock_pill(&vm.get(), store.conn.get()));
     let active_timed = Signal::derive(move || vm.get().summary.active_timed);
     let untimed_items = Signal::derive(move || vm.get().summary.untimed);
-    let timed_base = Signal::derive(|| 0usize);
-    let untimed_base = Signal::derive(move || vm.get().summary.active_timed.len());
 
     Effect::new(move |_| {
         let width = compact_pill.get().then_some(COMPACT_PILL_WIDTH_LOGICAL);
@@ -225,40 +223,22 @@ pub fn IslandView() -> impl IntoView {
                         {move || parse_chip.get().map(|c| view! { <span class="island-chip">{c}</span> })}
                     </div>
 
-                    <div class="island-list">
-                        <Show when=move || !active_timed.get().is_empty()>
-                            <IslandItemSection
-                                title="当前"
-                                grouped_day=Signal::derive(move || Some(store.today.get()))
-                                items=active_timed base_idx=timed_base today=store.today tz=store.tz
-                                focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
-                                edit_text=edit_text set_focus_zone=set_focus_zone
-                                set_selected_idx=set_selected_idx set_edit_text=set_edit_text
-                                set_composing=set_composing on_toast=on_toast
-                                show_time=true
-                            />
-                        </Show>
-                        <Show when=move || !active_timed.get().is_empty() && !untimed_items.get().is_empty()>
-                            <div class="island-divider"></div>
-                        </Show>
-                        <Show when=move || !untimed_items.get().is_empty()>
-                            <IslandItemSection
-                                title="待办"
-                                grouped_day=Signal::derive(|| None)
-                                items=untimed_items base_idx=untimed_base today=store.today tz=store.tz
-                                focus_zone=focus_zone selected_idx=selected_idx editing_id=editing_id
-                                edit_text=edit_text set_focus_zone=set_focus_zone
-                                set_selected_idx=set_selected_idx set_edit_text=set_edit_text
-                                set_composing=set_composing on_toast=on_toast
-                                show_time=false
-                                reorderable=true
-                                on_reorder=on_reorder_untimed
-                            />
-                        </Show>
-                        <Show when=move || active_timed.get().is_empty() && untimed_items.get().is_empty()>
-                            <div class="island-empty gi-text">"暂无待办"</div>
-                        </Show>
-                    </div>
+                    <IslandExpandedList
+                        active_timed=active_timed
+                        untimed_items=untimed_items
+                        today=store.today
+                        tz=store.tz
+                        focus_zone=focus_zone
+                        selected_idx=selected_idx
+                        editing_id=editing_id
+                        edit_text=edit_text
+                        set_focus_zone=set_focus_zone
+                        set_selected_idx=set_selected_idx
+                        set_edit_text=set_edit_text
+                        set_composing=set_composing
+                        on_toast=on_toast
+                        on_reorder_untimed=on_reorder_untimed
+                    />
 
                     {move || toast.get().map(|m| view! { <div class="island-toast gi-text">{m}</div> })}
                 </div>

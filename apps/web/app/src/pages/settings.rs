@@ -177,20 +177,22 @@ pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
     ];
 
     view! {
-        <main class="dtd-main-stack">
+        <main class="dtd-main-stack dtd-settings-page">
             <SubpageHeader title="设置" on_back=on_back />
 
             <Card>
-                <h3 class="settings-section-title">"外观主题"</h3>
-                <SegmentedControl
-                    options=theme_options
-                    aria_label="外观主题"
-                    value=Signal::derive(move || theme.get())
-                    on_change=Callback::new(move |pref: ThemePreference| {
-                        set_theme.set(pref);
-                        apply_and_save_theme(pref);
-                    })
-                />
+                <div class="dtd-theme-row">
+                    <h3 class="dtd-settings-title">"外观主题"</h3>
+                    <SegmentedControl
+                        options=theme_options
+                        aria_label="外观主题"
+                        value=Signal::derive(move || theme.get())
+                        on_change=Callback::new(move |pref: ThemePreference| {
+                            set_theme.set(pref);
+                            apply_and_save_theme(pref);
+                        })
+                    />
+                </div>
             </Card>
 
             <WebPushCard

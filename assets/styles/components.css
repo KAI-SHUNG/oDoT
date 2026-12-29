@@ -775,15 +775,47 @@
   flex-shrink: 0;
 }
 
-.dtd-form-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
 .dtd-form-value {
   font-size: var(--form-value-size);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
+}
+
+/* Shared Settings page typography & single-row theme layout (matches Home "今天" title size) */
+.dtd-settings-title {
+  margin: 0;
+  font-size: var(--day-title-size);
+  font-weight: var(--day-title-weight);
+  letter-spacing: 0.01em;
+  color: var(--day-title-color);
+}
+
+.dtd-settings-page .dtd-card > .dtd-settings-title {
+  margin-bottom: var(--space-3);
+}
+
+.dtd-settings-page .dtd-form-label {
+  font-size: var(--day-title-size);
+}
+
+.dtd-settings-page .dtd-field {
+  gap: var(--space-2);
+  font-size: var(--day-title-size);
+  color: var(--text-primary);
+}
+
+.dtd-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+}
+
+.dtd-theme-row .dtd-settings-title,
+.dtd-theme-row .dtd-form-label {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dtd-time-drawer {
@@ -1066,6 +1098,8 @@
 /* SegmentedControl */
 .segmented {
   display: inline-flex;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
   background: var(--bg-subtle);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
@@ -1079,8 +1113,9 @@
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 500;
-  padding: 6px 14px;
+  padding: 6px 12px;
   border-radius: 6px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1441,6 +1476,10 @@
 
   .dtd-bottom-dock {
     padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .segmented-item {
+    padding: 6px 9px;
   }
 }
 

@@ -137,6 +137,7 @@ pub fn evaluate_disable_push(
     }
 }
 
+#[cfg(test)]
 pub fn endpoint_host(endpoint: &str) -> &str {
     let rest = endpoint
         .strip_prefix("https://")

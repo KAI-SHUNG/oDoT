@@ -16,14 +16,7 @@
   display: none;
 }
 
-/* 桌面端设置页专属控件（分组标题、宽输入框、透明度滑块、快捷键录制器） */
-.win-sec-title {
-  margin: 4px 0 0 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
+/* 桌面端设置页专属控件（宽输入框、透明度滑块、快捷键录制器） */
 .win-inline-wide {
   flex: 0 0 auto;
   width: 178px;
