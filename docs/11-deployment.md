@@ -112,6 +112,7 @@ WantedBy=multi-user.target
 ```bash
 ODOT_WEB_BIND=127.0.0.1
 ODOT_WEB_PORT=8080
+ODOT_WEB_DIST=/var/www/odot
 ODOT_WEB_API_BASE=https://api.todo.example.com/api/v1
 ```
 

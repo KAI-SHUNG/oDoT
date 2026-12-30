@@ -36,8 +36,8 @@ flowchart LR
 要点：
 
 - **网页端口与 API 端口分离**：`odot-web-host` 只发静态文件和一个运行时 `config.json`；`odot-server` 只提供 `/api/v1/*`。两个进程可单独重启、单独升级、甚至部署在不同机器。
-- **服务端是唯一事实来源（Single Source of Truth）**：数据、提醒调度、通知投递全部在服务端完成；客户端是“无状态视图 + 缓存”。
-- **提醒由服务端触发**，客户端不各自计时——避免多端重复提醒、关机漏提醒。Windows 端仅作为一个“通知接收通道”。
+- **联机模式以服务端为唯一事实来源（Single Source of Truth）**：联机时数据、提醒调度、通知投递全部在服务端完成，避免多端重复提醒或关机漏提醒；客户端作为视图与缓存接收推送。
+- **桌面端支持免部署单机模式**：`apps/desktop` 亦可在不连接服务器的情况下运行本地 SQLite 库与本机提醒调度器，并随时一键迁移上云。
 
 ## 2. 解耦原则（硬性约束）
 
@@ -143,7 +143,7 @@ oDoT/
 | 密码哈希 | `argon2`（Argon2id） | OWASP 推荐 |
 | 出站 HTTP | `reqwest`（rustls） | 调用 Bark |
 | 配置 | `figment`（TOML + 环境变量） | 分层覆盖 |
-| CLI | `clap` | `serve` / `hash-password` / `migrate` / `backup` 子命令 |
+| CLI | `clap` | `serve` / `hash-password` / `migrate` / `openapi` / `check-config` / `rotate-password` 子命令 |
 | 日志追踪 | `tracing` + `tracing-subscriber` | 结构化日志，JSON 输出可选 |
 | API 文档 | `utoipa` | 由代码生成 OpenAPI，导出到 shared 作为契约 |
 | ID | UUIDv7（`uuid`） | 时间有序，适合索引与游标分页 |
@@ -154,21 +154,21 @@ oDoT/
 | --- | --- | --- |
 | UI 框架 | `Leptos`（CSR 模式） | Rust 编写、细粒度响应式、产物小；可与 Windows 端共享组件 |
 | 构建 | `Trunk` | 一条命令产出 `dist/`（wasm + js glue + css + 资源哈希） |
-| 路由 | `leptos_router` | Hash 或 History 路由（默认 History，host 做 SPA 回退） |
+| 路由 | `router.rs`（轻量路径路由 + `protocol::DeepLinkRoute`） | History API + `odot-web-host` SPA 回退，覆盖 `/`、`/all`、`/done`、`/trash`、`/new`、`/item/:id`、`/settings` |
 | HTTP | `client`（wasm 下基于 `fetch`） | 与 Windows 端同一套客户端 |
 | 静态托管 | `odot-web-host`（axum + `tower-http::ServeDir`） | 独立进程监听网页端口；下发 `config.json`、安全响应头、可选 API 反代 |
 | PWA | Web App Manifest + 最小 Service Worker | iOS“添加到主屏幕”、壳缓存 |
 
-### 4.3 Windows 端 apps/win
+### 4.3 桌面端 apps/desktop（Windows / Linux）
 
 | 组件 | 选型 | 理由 |
 | --- | --- | --- |
-| 外壳 | `Tauri 2` | 透明/无边框/置顶窗口、托盘、全局快捷键、自启、单实例均有官方插件；安装包 < 10MB |
-| 前端 | Leptos（复用 `ui`） | 与网页一致的视觉与交互 |
-| 原生能力 | `windows` crate | 光标位置轮询（悬停热区）、全屏应用检测、亚克力效果 |
-| 通知 | `tauri-plugin-notification` + `tauri-winrt-notification` | 普通 Toast + 带按钮的交互式 Toast |
-| 凭据 | `keyring`（Windows Credential Manager） | 令牌不落明文文件 |
-| 本地缓存 | `rusqlite` 或 JSON 文件 | 离线时仍可查看最近数据 |
+| 外壳 | `Tauri 2` | 透明/无边框/置顶窗口、托盘、全局快捷键、单实例与跨平台打包；安装包体积小 |
+| 前端 | Leptos（复用 `ui`） | 与网页一致的视觉与交互（全透明大圆角 CSS 毛玻璃） |
+| 原生能力 | Windows `windows` crate / Linux `wlr-layer-shell` + XDG | 前台窗口焦点归还、全屏应用检测、多屏 DPI 几何定位与自启 |
+| 通知 | Windows WinRT Toast / Linux `notify-rust`（D-Bus） | 带“完成 / 稍后提醒”按钮的原生交互式系统通知 |
+| 凭据 | `keyring`（系统凭据管理器） | 令牌不落明文文件 |
+| 本地存储 | `rusqlite`（本地快照缓存 + 单机本地库） | 联机模式提供快照缓存，单机模式独立持久化与本地提醒调度 |
 | 实时 | `reqwest-eventsource` | SSE 长连接，自动重连 |
 
 ### 4.4 为什么不是 Go / Python / C++

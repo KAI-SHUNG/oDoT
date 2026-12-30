@@ -25,43 +25,33 @@ apps/web/
 │   │   ├── sw.js                 # Service Worker：仅缓存应用壳，不缓存 API
 │   │   └── config.example.json   # 本地开发用的运行时配置示例
 │   ├── styles/
-│   │   ├── app.css               # @import 共享令牌与组件样式，追加页面布局
+│   │   ├── layout.css            # 页面壳、视口锁缩放与 16px 输入防放大
+│   │   ├── swipe.css             # 左滑两段删除手势样式
 │   │   └── pages.css             # 页面级样式（登录、设置）
 │   └── src/
 │       ├── main.rs               # 入口：panic hook、mount_to_body(App)
-│       ├── app.rs                # <App/>：上下文注入（Config/Backend/Store）、路由
+│       ├── app.rs                # <App/>：上下文注入（AppStore / WebServices）、页面壳与生命周期
 │       ├── config.rs             # 启动时 fetch("/config.json") → RuntimeConfig { api_base, … }
-│       ├── routes.rs             # 路由表
-│       ├── auth/
-│       │   ├── mod.rs
-│       │   ├── credential.rs     # 凭据读写（localStorage / sessionStorage）
-│       │   └── guard.rs          # <RequireAuth/>：无有效会话则跳转 /login
-│       ├── backend/
-│       │   ├── mod.rs
-│       │   └── http.rs           # HttpBackend：实现 ui::Backend，内部用 client
-│       ├── store/
-│       │   ├── mod.rs            # AppStore：items、rev、settings、连接状态等信号
-│       │   ├── optimistic.rs     # 乐观更新与失败回滚
-│       │   └── snapshot.rs       # 本地快照（加速首屏，最多 500 条）
-│       ├── sync/
-│       │   ├── mod.rs            # 同步协调：首次全量、增量、410 全量重拉
-│       │   ├── sse.rs            # 票据 + EventSource + 指数退避重连
-│       │   └── lifecycle.rs      # visibilitychange / online / pageshow → 立即补同步
-│       ├── pages/
-│       │   ├── login.rs          # 登录卡片
-│       │   ├── list.rs           # 今天/即将到来/收件箱/全部/已完成/回收站（同一页面，参数化视图）
-│       │   ├── new_item.rs       # 移动端“新提醒事项”单页弹层（日期/时间/提醒同页平铺）
-│       │   ├── item_detail.rs    # 条目详情（桌面为右侧抽屉，手机为底部弹层）
-│       │   ├── settings/
-│       │   │   ├── mod.rs        # 设置页框架与分区导航
-│       │   │   ├── general.rs    # 时区、一周起始、全天提醒时间、默认提醒、静默时段
-│       │   │   ├── notifications.rs # 通道列表、添加 Bark、测试发送、通知记录
-│       │   │   ├── devices.rs    # 已登录设备列表、重命名、吊销
-│       │   │   └── tokens.rs     # API 令牌（创建后一次性展示）
-│       │   └── not_found.rs
-│       ├── shortcuts.rs          # 桌面浏览器键盘快捷键
+│       ├── router.rs             # 轻量路径路由 + protocol::DeepLinkRoute 深链解析
+│       ├── auth.rs               # 凭据读写（通过 storage.rs）
+│       ├── storage.rs            # 浏览器 localStorage / sessionStorage 唯一出口
+│       ├── backend.rs            # HttpBackend：唯一适配 OdotClient<WasmTransport> 并实现 ui::Backend
+│       ├── store.rs              # AppStore：items、sync_cursor、calendar、settings、conn、历史状态
+│       ├── sync.rs               # SyncController：全量/增量同步、SSE 票据与退避重连、生命周期补拉
+│       ├── shell_actions.rs      # 跨页共享的用户动作提交与错误处理
+│       ├── sw_update.rs          # Service Worker 新版本检测与 Toast 一键刷新
 │       ├── theme.rs              # 主题切换（跟随系统/浅色/深色）、同步 html[data-theme] 与 theme-color
-│       └── pwa.rs                # 注册 SW、standalone 检测、beforeinstallprompt 与 iOS 添加到主屏幕引导
+│       ├── push/                 # Web Push 能力探测、SW 注册与浏览器订阅管理
+│       ├── services/             # 用例协调（auth / items / channels / push_subscription / settings）
+│       ├── components/           # Web 专属交互壳（swipe_row / web_push_card / channel_cards）
+│       └── pages/
+│           ├── login.rs          # 登录卡片
+│           ├── list.rs           # 首页（复用 ui::HomeView：待办 / 今天 / 明天 + 入口卡片）
+│           ├── all.rs            # 全部页（复用 ui::CollectionView）
+│           ├── done.rs           # 已完成页（复用 ui::CollectionView）
+│           ├── trash.rs          # 回收站页（复用 ui::CollectionView + TrashList）
+│           ├── new_item.rs       # 新建/编辑事项单页表单（复用 ui::ItemFormView）
+│           └── settings.rs       # 设置页（外观主题、本机 Web Push、通道列表、Bark）
 │
 ├── host/                         # —— 静态托管程序 odot-web-host（native）——
 │   ├── Cargo.toml
@@ -123,7 +113,7 @@ flowchart TD
 ## 3. 状态管理与同步
 
 - **AppStore**（Leptos `RwSignal` 集合）：`items: HashMap<ItemId, Item>`、`rev`、`today`、`settings`、`conn: Online | Syncing | Offline`。
-- 视图（今天/即将到来/…）是对 `items` 的 `Memo` 派生，筛选与排序规则来自 `protocol::views`（与服务端同一份纯函数），切换视图不需要请求网络。
+- 首页与集合视图均是对 `items` 的 `Memo` 派生，筛选与排序规则统一来自 `protocol::views` 与 `client_core::compute_home_view_data`，切换页面不需要请求网络。
 - **写操作 = 乐观更新**：立即修改本地 `items`，同时发请求；失败回滚并显示错误；成功后以服务端返回的条目覆盖（获取权威 `version`、`fire_at`）。
 - **增量同步**：收到 SSE `changed{rev}` 且 `rev > store.rev` → `GET /sync?since=store.rev`。同一时刻只运行一个同步任务，期间到达的事件合并。
 - **iOS 后台限制**：Safari 在页面进入后台后会断开 SSE。`visibilitychange(visible)`、`pageshow`、`online` 事件触发立即补同步并重建 SSE。
@@ -133,27 +123,27 @@ flowchart TD
 
 | 路由 | 页面 | 说明 |
 | --- | --- | --- |
-| `/login` | 登录 | music-player 同款登录卡片 |
-| `/` | 今天 | 默认页：逾期 + 今天 + 今天已完成 |
-| `/upcoming` | 即将到来 | 未来 7 天，按日分组 |
-| `/inbox` | 收件箱 | 无日期待办，可拖拽排序 |
+| `/` | 首页 | 顶栏 + 快速添加 + 主卡片（「待办」无时间排序队列 / 「今天」含逾期 / 「明天」）+ 完成/全部/回收站入口 |
 | `/all` | 全部 | 仅显示未完成事项（不含已完成、已删除与已结束日程） |
 | `/done` | 已完成 | 已完成事项与已结束日程，可取消完成 |
 | `/trash` | 回收站 | 恢复 / 彻底删除 |
-| `/item/:id` | 条目详情 | 深链（Bark 通知点击跳转到此） |
-| `/settings/*` | 设置 | 通用 / 通知 / 设备 / API 令牌 |
+| `/new` | 新建事项 | 单页平铺新建表单（待办默认无日期，日程强制锁定日期+时间） |
+| `/item/:id` | 条目编辑 | 深链（Bark / Web Push 通知点击直达此页） |
+| `/settings` | 设置 | 外观主题、本机 Web Push 订阅、通道管理与新增 Bark |
 
 页面视觉、线框与组件规格见 [08-ui-design](08-ui-design.md)。
 
-### 4.1 新建事项交互（桌面端 vs 移动端）
+### 4.1 录入与列表交互
 
-- **桌面端（`≥ 640px`）**：列表顶部常驻快速添加栏，单行输入框 + 类型切换（待办 / 日程）+ 日期按钮。
-  - 日期按钮弹出：`无日期`、`今天`、`明天`、`下周一`、`选择日期…`（原生 `<input type="date">`）、`添加时间`（原生 `<input type="time">`）。日程额外提供“结束时间”。
-  - 输入时由 `quickadd` 实时解析，识别到的日期片段以蓝色底高亮，并在输入框下方预览“📅 明天 15:00 · 提前 10 分钟提醒”；按 `Esc` 可撤销识别（视为纯文本）。
-  - 回车保存；保存后输入框清空并保持焦点，便于连续添加。当前视图决定默认日期：在“今天”中添加默认今天，在“收件箱”中默认无日期。
-- **移动端（`< 640px`）**：主界面顶部仅保留 `oDoT` 标题，不常驻快速添加栏；底部固定展示 **“⊕ 新提醒事项”** 按钮（不设“添加列表”）。
-  - 点击后弹出单页新建表单（`new_item.rs`），**不嵌套二级“详细信息”页**：标题、备注、类型、日期开关与选择器、时间开关与选择器、提醒、优先级全部平铺在同页中，不含“位置”与“列表”项（线框见 [08-ui-design §3.3](08-ui-design.md)）。
-  - 主界面条目列表仿照 iOS 提醒事项：点击左侧圆形复选框直接完成，**左滑露出红色「删除」按钮（点击或二段续滑直接删除，带撤销提示）**，点击正文打开详情编辑；标题与时间副行拉开字号与颜色层次。
+- **快速添加栏（`ui::QuickAddBar`）**：首页顶部提供单行快速添加栏，经 `quickadd` 实时解析日期/时间与标签：
+  - 不含时间词时默认直出无时间待办（进入首页「待办」区块与桌面浮窗待办队列）；
+  - 仅指定日期而不填时间时，自动归位至 `09:00` / `15:00` / `20:00` 中未到达的最早时段并参与提醒；
+  - 识别到的日期片段高亮预览，按 `Esc` 可取消解析按纯文本保存；回车保存后清空并保持焦点。
+- **新建/编辑表单（`ui::ItemFormView`）**：点击底栏 **“⊕ 新提醒事项”** 或列表条目打开单页平铺表单（**不嵌套二级“详细信息”页**），标题、备注、类型、日期/时间/提醒、优先级、标签同页平铺；待办默认关闭日期开关，切换为日程时日期与时间开关强制开启并锁定。
+- **列表交互**：
+  - 首页「待办」区块支持置顶与上下移按钮调整顺序（写入 `Move` 撤销栈，兼容触屏且不干扰左滑删除）；
+  - 点击左侧圆形复选框进入 3 秒待完成状态（期间可撤销，3 秒后提交）；左滑露出红色「删除」按钮（一段点击、二段续滑直删，底部 `ToastPill` 支持撤销）；
+  - 定时待办逾期 1 小时内绿色温和提示，满 1 小时升级红色警示。
 
 ### 4.2 键盘快捷键（桌面浏览器）
 
@@ -177,9 +167,9 @@ flowchart TD
 | 安装引导 | ① iOS Safari 非 standalone 时，设置页展示分步图文引导（“点底部分享按钮 → 添加到主屏幕”）；<br>② Android / 桌面 Chrome/Edge 捕获 `beforeinstallprompt`，设置页提供一键“安装到主屏幕 / 桌面”按钮；<br>③ 已处于 `standalone` 模式后自动隐藏引导，外链统一 `target="_blank"` 防止跳离独立窗口 |
 | 暗色模式 | 支持 `跟随系统（默认）` / `浅色` / `深色` 三档，存 `localStorage["odot.ui.v1"]`；`index.html` `<head>` 放极小同步初始化脚本提前写入 `data-theme`，彻底消除暗色首屏闪白；监听 `matchMedia("(prefers-color-scheme: dark)")` 随系统实时切换 |
 | 刘海 / 底部条 | `viewport-fit=cover` + `padding: env(safe-area-inset-*)`，底部“⊕ 新提醒事项”栏自动避让 Home Indicator |
-| 输入框缩放 | 所有输入控件 `font-size ≥ 16px`，避免 Safari 聚焦自动放大 |
-| 日期时间选择 | 使用原生 `type="date"` / `type="time"`，调用 iOS 原生滚轮 |
-| 触控 | 点击目标 ≥ 44×44；仿 iOS 提醒事项点击左侧圆形复选框完成、两段式左滑删除（一段露按钮点击，二段续滑直删）；底部固定“⊕ 新提醒事项”按钮；`touch-action: manipulation` 去除双击缩放延迟 |
+| 输入框与视口防缩放 | `viewport` 锁定 `maximum-scale=1, user-scalable=no`，阻止 Safari `gesturestart`/`gesturechange` 与双指缩放；`(max-width: 1024px), (pointer: coarse)` 下输入控件统一 `font-size: 16px` 避免聚焦自动放大 |
+| 日期时间选择 | 共享内联月历（`InlineCalendar`）与滚轮时间选择器（`IosTimeWheel`），两端体验统一 |
+| 触控 | 点击目标 ≥ 44×44；仿 iOS 提醒事项点击左侧圆形复选框完成、两段式左滑删除（一段露按钮点击，二段续滑直删）；底部固定“⊕ 新提醒事项”按钮；`touch-action: pan-x pan-y` 禁用捏合缩放并保持流畅滚动 |
 | 离线 | SW 缓存应用壳与图标；离线时显示快照只读并提示，避免主屏幕打开白屏 |
 | 通知 | 支持 PWA Web Push（iOS 16.4+ 添加到主屏幕后直出系统原生通知，零第三方 App）并与 Bark 共存；`sw.js` 接收 `push` 弹窗并在点击时跳转 `/item/:id` |
 

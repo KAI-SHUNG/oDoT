@@ -6,8 +6,8 @@
 
 | 规则 | 说明 |
 | --- | --- |
-| **单向依赖** | `apps/*` → `crates/*`；`crates/*` 永远不得引用 `apps/server` / `apps/web` / `apps/win` |
-| **最小暴露** | `apps/server` 只引入 `protocol` + `quickadd`（不引入 `client` / `client-core` / `ui`）；`apps/web` 与 `apps/win` 按需引入全部五个 crate |
+| **单向依赖** | `apps/*` → `crates/*`；`crates/*` 永远不得引用 `apps/server` / `apps/web` / `apps/desktop` |
+| **最小暴露** | `apps/server` 只引入 `protocol` + `quickadd`（不引入 `client` / `client-core` / `ui`）；`apps/web` 与 `apps/desktop` 按需引入全部五个 crate |
 | **目标无关** | `protocol`、`quickadd` 与 `client-core` 为纯计算 crate，零 IO，可在 native 与 `wasm32-unknown-unknown` 上无缝编译 |
 | **轻依赖** | 为控制前端 WASM 体积，`protocol`、`quickadd` 与 `client-core` 禁止引入 `regex`、`tokio`、`sqlx`、`leptos`、`tauri`、`reqwest`、`rusqlite` 等重依赖 |
 | **独立版本** | `crates/` 自身作为一个测试用工作区（可独立跑 `cargo test`），各应用通过相对路径 `../../crates/...` 或 `../../../crates/...` 引用 |
@@ -48,7 +48,7 @@ crates/
             ├── checkbox.rs
             ├── collection_view.rs # <CollectionView/>（双端统一完成/全部/回收站列表页）
             ├── conn_dot.rs
-            ├── home_view.rs       # <HomeView/>（双端统一首页：顶栏、快速添加、今明分组、入口卡片）
+            ├── home_view.rs       # <HomeView/>（双端统一首页：顶栏、快速添加、待办/今天/明天分组与排序、入口卡片）
             ├── inline_calendar.rs
             ├── item_form.rs       # <ItemFormView/>（Web 与 Win 共用的完整新建/编辑表单）
             ├── item_list.rs       # <ItemListView/>（双端统一列表与同日分隔线，支持 Web 左滑/桌面悬停删除插槽）
@@ -64,7 +64,7 @@ crates/
 
 ## 3. 核心抽象：`ui::Backend`
 
-为了让 `apps/web` 和 `apps/win` 共用同一套业务组件，而又不把 HTTP 或 Tauri IPC 写死进 UI 组件，定义一个窄接口：
+为了让 `apps/web` 和 `apps/desktop` 共用同一套业务组件，而又不把 HTTP 或 Tauri IPC 写死进 UI 组件，定义一个窄接口：
 
 ```rust
 // crates/ui/src/backend.rs
@@ -81,8 +81,8 @@ pub trait Backend: Clone + 'static {
 }
 ```
 
-- **Web 端实现**（`apps/web/app/src/backend/http.rs`）：调用 `client` 直接发 HTTPS 请求。
-- **Win 端实现**（`apps/win/ui/src/backend.rs`）：调用 Tauri `invoke(...)` 委托给 Rust 核心（核心再去调 `client`）。
+- **Web 端实现**（`apps/web/app/src/backend.rs`）：调用 `client` 直接发 HTTPS 请求。
+- **桌面端实现**（`apps/desktop/ui/src/backend.rs`）：调用 Tauri `invoke(...)` 委托给 Rust 核心（核心再按模式走 `client` 或本地库）。
 - **组件测试实现**：内存 `MockBackend`，可在不启服务的情况下完整验证 UI 交互。
 
 ## 4. `quickadd` 语法规范
@@ -99,7 +99,7 @@ pub trait Backend: Clone + 'static {
 | 提醒 | `@准时`、`@提前10分钟`、`@提前1小时` | `Trigger::Before` |
 | 标签 | `#工作`、`#生活` | `tags` |
 | 优先级 | `!高` / `!!!`、`!中` / `!!`、`!低` / `!` | `priority = 3 / 2 / 1` |
-| 无日期 | 不含任何日期片段（如 `买牛奶`） | `schedule = None`（收件箱待办） |
+| 无日期 | 不含任何日期片段（如 `买牛奶`） | `schedule = None`（进入主页「待办」与浮窗待办队列） |
 
 返回值包含 `spans: Vec<MatchedSpan>`（字节起止位置 + 类别），前端据此渲染淡蓝下划线并允许用户按 `Esc` 放弃本次解析（把原文作为纯标题保存）。
 
@@ -107,8 +107,8 @@ pub trait Backend: Clone + 'static {
 
 每次 PR 自动校验：
 
-1. `apps/server/Cargo.toml` 不得出现 `apps/web`、`apps/win`、`client`、`ui`。
-2. `apps/web/**/Cargo.toml` 不得出现 `apps/server`、`apps/win`。
-3. `apps/win/**/Cargo.toml` 不得出现 `apps/server`、`apps/web`。
-4. `crates/**/Cargo.toml` 不得出现任何 `apps/server` / `apps/web` / `apps/win`。
+1. `apps/server/Cargo.toml` 不得出现 `apps/web`、`apps/desktop`、`client`、`client-core`、`ui`。
+2. `apps/web/**/Cargo.toml` 不得出现 `apps/server`、`apps/desktop`。
+3. `apps/desktop/**/Cargo.toml` 不得出现 `apps/server`、`apps/web`。
+4. `crates/**/Cargo.toml` 不得出现任何 `apps/server` / `apps/web` / `apps/desktop`。
 5. `odot-server openapi` 输出与 `api/openapi.json` diff 为空。

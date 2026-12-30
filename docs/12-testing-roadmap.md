@@ -13,7 +13,7 @@
 | **解耦检查** | `scripts/check-decoupling.sh` 扫描全部 `Cargo.toml` 依赖图 | CI 强制门禁 |
 | **前端组件 & E2E** | `ui` 借助 `MockBackend` 做逻辑测试；`apps/web` 启本地测试 server + host，验证登录、缓存恢复、创建五种日期、iOS 视口 | `wasm-bindgen-test` + Playwright/WebDriver |
 | **Windows 端单测** | `island/state_machine.rs`（Collapsed ⇄ Expanded、FullscreenHidden、Esc/Hotkey 归还焦点 vs 点击外部失焦不抢焦点）、`island/geometry.rs`（多屏、DPI 100%/125%/150%/200%、胶囊/展开包络矩形、居中吸附）、`core/history.rs`（操作撤销/重做栈）、`ui/src/keymap.rs`（输入框/列表焦点 × `Ctrl+Z`/`Ctrl+Y`/`Esc` × IME 组字） | `cargo test`（纯 Rust，无需 GUI） |
-| **Windows 真机清单** | 透明亚克力渲染、快捷键冲突提示、全屏游戏/视频屏蔽、睡眠唤醒 SSE 重连、WinRT Toast 按钮回调、安装与卸载 | `apps/win/tests/README.md` 发布前逐项勾选 |
+| **桌面真机清单** | 透明大圆角毛玻璃渲染、快捷键冲突提示、全屏游戏/视频屏蔽、睡眠唤醒 SSE 重连、系统原生通知按钮回调、安装与卸载 | `apps/desktop/tests/README.md` 发布前逐项勾选 |
 
 ## 2. 开发里程碑
 
@@ -32,15 +32,15 @@
 - 实现 `apps/web`（Leptos app + `odot-web-host`）：登录与凭据缓存、五视图、快速添加、详情编辑、Bark 通道配置与测试、iOS PWA 适配。
 - **验收**：部署到测试服务器，iPhone Safari 添加到主屏幕，创建一条 2 分钟后提醒的日程并收到 Bark 推送，点击推送直达条目详情。
 
-### M3 · Windows 透明浮窗客户端（第 5–6 周）
+### M3 · 桌面透明浮窗客户端（第 5–6 周）
 
-- 实现 `apps/win`（Tauri 2 核心 + Leptos UI，复用 `ui`）：
-  - 登录与 Windows 凭据管理器、桌面通道自动注册、SSE + 本地快照缓存；
-  - 顶部常驻灵动岛微胶囊（极透润毛玻璃 + 可锁定位置）、`Win+/` 弹性形变展开为圆角矩形（仅输入框 + 今日/明日待办、零多余按钮）、全屏自动避让与多屏 DPI；
-  - 全局快捷键（`Win+/` 灵动岛、`Win+Shift+/` 托盘静默主体）与全键盘操作（`keymap.rs` + `core/history.rs`，含光标选中时 `Ctrl+Z`/`Ctrl+Y`、IME 组字保护与焦点归还）、参考手机端的主体窗口、静默托盘与开机自启；
-  - 前置：今明视图筛选纯函数从 `apps/web/app/src/view_model.rs` 下沉到 `protocol::views`（见 [06-win §14](06-win.md)）；
-  - WinRT 交互式 Toast（完成 / 稍后 10 分钟 / 点击在主体定位条目）。
-- **验收**：电脑按 `Win+/` 顶部胶囊弹性展开，光标直接输入新增待办，iPhone 网页 1 秒内同步；列表选中项可 `Space` 完成并 `Ctrl+Z`/`Ctrl+Y` 撤销重做，`Esc` 收折回胶囊；平时托盘静默，按 `Win+Shift+/` 显示手机端风格主体；到点时 iPhone Bark 与 Windows Toast 同时送达。
+- 实现 `apps/desktop`（Tauri 2 核心 + Leptos UI，复用 `ui`）：
+  - 登录与系统凭据管理器、桌面通道自动注册、SSE + 本地快照缓存（及单机本地 SQLite 模式）；
+  - 顶部常驻灵动岛微胶囊（通透毛玻璃 + 可锁定位置 + 空态极简时钟）、`Alt+/` 弹性形变展开为圆角矩形（仅输入框 + 「当前 / 待办」、零多余按钮）、全屏自动避让与多屏 DPI；
+  - 全局快捷键（`Alt+/` 灵动岛、`Alt+Shift+/` 托盘静默主体）与全键盘操作（`keymap.rs` + `client-core/history.rs`，含 `Ctrl+Z`/`Ctrl+Y`、`Alt+方向键` 调序、IME 组字保护与焦点归还）、参考手机端的主体窗口、静默托盘与开机自启；
+  - 视图筛选与即时焦点纯函数统一沉淀在 `protocol::views`（见 [06-desktop](06-desktop.md)）；
+  - 原生交互式系统通知（完成 / 稍后 10 分钟 / 点击在主体定位条目）。
+- **验收**：电脑按 `Alt+/` 顶部胶囊弹性展开，光标直接输入新增待办，iPhone 网页 1 秒内同步；列表选中项可 `Space` 完成并 `Ctrl+Z`/`Ctrl+Y` 撤销重做，`Esc` 收折回胶囊；平时托盘静默，按 `Alt+Shift+/` 显示手机端风格主体；到点时 iPhone Bark / Web Push 与桌面原生通知同时送达。
 
 ### M4 · 打磨与发布 v1.0（第 7 周）
 
@@ -91,8 +91,8 @@
 | 风险 | 影响 | 缓解方案 |
 | --- | --- | --- |
 | Leptos WASM 体积超标导致移动端首屏偏慢 | iOS 4G 下加载慢 | 严格限制前端依赖（禁 `regex`/重时间库）、`wasm-opt -Oz` + brotli 压缩 + SW 壳缓存 + 本地快照秒开 |
-| Windows WebView2 透明与亚克力在部分显卡驱动上闪烁或黑边 | 浮窗观感下降 | 关闭系统窗口阴影改用 CSS 阴影；设置中提供 `backdrop = none`（纯半透明白底）一键降级 |
+| 桌面 WebView 透明毛玻璃在不同显卡驱动/合成器下表现差异 | 浮窗观感下降 | 关闭系统窗口阴影改用全透明大圆角 CSS 阴影与可调通透度/白蒙版（已移除易闪烁的原生亚克力材质） |
 | iOS Safari 后台挂起断开 SSE | 切回页面数据滞后 | 监听 `visibilitychange`/`pageshow`/`online` 立即补拉 `/sync` 并重建 SSE |
 | Bark 公共服务偶尔延迟或限流 | iPhone 提醒晚到 | 指数退避重试 + 支持用户配置自建 Bark 地址 |
-| 全局快捷键 `Win+/` 或 `Win+Shift+/` 被其他软件占用 | 无法唤起灵动岛或主体 | 注册失败时设置页红色提示并保留旧值；支持录制自定义组合键或单独禁用 |
+| 全局快捷键 `Alt+/` 或 `Alt+Shift+/` 被其他软件占用 | 无法唤起灵动岛或主体 | 注册失败时设置页红色提示并保留旧值；支持录制自定义组合键或单独禁用 |
 | 三个独立仓库/工作区导致协议漂移 | 客户端与服务端不兼容 | 共享 `protocol` + OpenAPI 契约测试 + `/api/v1/meta` 最低版本握手 |

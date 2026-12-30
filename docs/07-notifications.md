@@ -25,7 +25,7 @@ flowchart LR
     WORKER --> BARK["BarkNotifier<br/>HTTP POST /push"]
     WORKER --> WEBPUSH["WebPushNotifier<br/>RFC 8291/8292 VAPID"]
     WORKER --> DESK["DesktopNotifier<br/>EventHub → SSE"]
-    WORKER --> HOOK["WebhookNotifier<br/>HMAC POST（预留）"]
+    WORKER --> HOOK["WebhookNotifier<br/>HTTP POST"]
   end
 
   BARK --> IOS["iPhone 1 / iPhone 2<br/>Bark App"]
@@ -162,11 +162,11 @@ Content-Type: application/json; charset=utf-8
 - **过期自动清理**：上游推送服务返回 HTTP `404` 或 `410 Gone` 时视为订阅失效，标记本次投递失败并自动禁用该通道（`enabled = 0`），引导用户在设置页重新开启。
 - **点击深链**：`sw.js` 收到 `push` 后必须展示可见通知（满足 iOS Safari 规范），点击通知后聚焦已有窗口或打开 `/item/{id}`。
 
-## 5. Windows 桌面通道（`DesktopNotifier`）
+## 5. 桌面通知通道（`DesktopNotifier`）
 
 ### 5.1 生命周期与绑定
 
-1. `apps/win` 登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`）。
+1. `apps/desktop` 登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`）。
 2. 服务端将其与当前 `session_id` 唯一绑定（`idx_channels_desktop_session`）；同一会话重复注册幂等返回原通道。
 3. 会话被吊销或过期清理时，绑定的 desktop 通道自动置 `enabled = 0`。
 
@@ -206,7 +206,7 @@ Content-Type: application/json; charset=utf-8
 | **退避策略** | 最多 5 次：`10s → 30s → 90s → 270s → 810s`（×3 并加 ±15% 随机抖动），累计约 20 分钟 |
 | **永久错误** | 如 Bark 400、无效配置，立即 `failed`，不浪费重试 |
 | **单通道连续失败告警** | 某通道连续失败 ≥ 10 次后，通道状态在 `GET /channels` 中标记 `last_delivery.ok = false` 并在网页/Win 设置页高亮红点提示；不自动删除配置 |
-| **三重去重** | ① `notifications.reminder_id UNIQUE`（一次提醒只建一条通知）<br>② `deliveries (notification_id, channel_id) UNIQUE`（一通知对一通道只投递一条记录）<br>③ `apps/win` 本地 `cache.db` 记录最近 500 个已展示 `notification_id` |
+| **三重去重** | ① `notifications.reminder_id UNIQUE`（一次提醒只建一条通知）<br>② `deliveries (notification_id, channel_id) UNIQUE`（一通知对一通道只投递一条记录）<br>③ `apps/desktop` 本地 `cache.db` 记录最近 500 个已展示 `notification_id` |
 | **并发保护** | 投递工作池限制最大并发 8、出站 HTTP 超时 10s，防止慢上游拖垮服务端 |
 
 ## 9. 可观测性

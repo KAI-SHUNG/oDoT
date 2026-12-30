@@ -57,7 +57,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `apps/web`（默认） | `localStorage["odot.auth.v1"]` | 90 天滑动续期，直至退出或吊销 | 严格 CSP（无 `unsafe-inline`）防 XSS 窃取；绑定 `api_base`；退出与 401 立即清除 |
 | `apps/web`（勾选“公共设备”） | `sessionStorage["odot.auth.v1"]` | 关闭标签页即清除 | 同样受 CSP 保护，且不写入本地快照 |
-| `apps/win` | Windows 凭据管理器（`keyring`） | 90 天滑动续期 | 仅 Rust 核心访问，WebView 前端永不接触明文令牌 |
+| `apps/desktop` | 系统凭据管理器（`keyring`） | 90 天滑动续期 | 仅 Rust 核心访问，WebView 前端永不接触明文令牌 |
 | CLI / 快捷指令 | 用户自行管理（API 令牌） | 可随时在网页“设置 → API 令牌”单独吊销 | 权限隔离，不能修改设置或管理其他设备 |
 
 > [!TIP]

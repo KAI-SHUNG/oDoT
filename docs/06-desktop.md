@@ -1,11 +1,11 @@
-# 06 · apps/win 设计（Windows 灵动岛浮窗 + 托盘静默主体）
+# 06 · apps/desktop 设计（跨平台灵动岛浮窗 + 托盘静默主体）
 
-`apps/win` 是一个**静默常驻系统托盘**的 Windows 客户端，由两部分组成：
+`apps/desktop` 是一个**静默常驻系统托盘**的跨平台桌面客户端（支持 **Windows 10/11** 与 **Linux**，既可连接自托管服务端同步，也支持免部署单机本机运行），由两部分组成：
 
-1. **顶部灵动岛（`island`）**：屏幕顶部始终显示一条**很透很润的毛玻璃微胶囊**；按下全局快捷键 **`Win+/`** 时，以灵动岛风格的弹性过渡动画，从胶囊平滑扩展为圆角弧度一致的矩形，光标直接进入顶部输入框，下方仅列出**今日与明日**所有待办（**无任何多余按钮**），全程键盘完成添加、完成、撤销/重做与 `Esc` 收折。
-2. **托盘静默主体（`main`）**：应用全程在系统托盘静默运行，**平时不显示主体窗口**；仅在按下第二个全局快捷键（默认 **`Win+Shift+/`**）或点击托盘时才显示主体，界面参考手机端卡片布局（见 [08-ui-design §3.3](08-ui-design.md)），承载“完成 / 全部 / 回收站 / 完整新建编辑 / 设置”。
+1. **顶部灵动岛（`island`）**：屏幕顶部始终显示一条**极透通润的毛玻璃微胶囊**，遵循“**未到点不占用注意力、此刻只聚焦该做的事**”原则（无激活事项时自动收窄为极简时钟）；按下全局快捷键 **`Alt+/`** 时，以灵动岛风格的弹性过渡动画平滑扩展为圆角弧度一致的矩形，光标直接进入顶部输入框，下方仅列出**「当前」激活定时项与「待办」无时间队列**（**无任何多余按钮**），全程键盘完成添加、完成、调序、撤销/重做与 `Esc` 收折。
+2. **托盘静默主体（`main`）**：应用全程在系统托盘静默运行，**平时不显示主体窗口**；仅在按下第二个全局快捷键（默认 **`Alt+Shift+/`**）或点击托盘时才显示主体，界面参考手机端卡片布局（见 [08-ui-design §3.3](08-ui-design.md)），承载“待办 / 今天 / 明天 / 完成 / 全部 / 回收站 / 完整新建编辑 / 设置”。
 
-它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `crates` 中的协议、客户端与 UI 组件。同时作为桌面通知通道接收服务端推送并弹出 Windows Toast。
+联机模式下它与网页端完全独立，只通过 `/api/v1` 与服务端通信；与网页端共享的只有 `crates` 中的协议、客户端核心与 UI 组件。同时作为桌面通知通道接收服务端推送并弹出系统原生通知（Windows WinRT Toast / Linux D-Bus）；单机模式下由本机 SQLite 存储与本地提醒调度器独立驱动。
 
 ## 1. 进程内架构
 
@@ -19,7 +19,7 @@ flowchart LR
     CACHE["core::cache<br/>本地快照 SQLite"]
     ISL["island::controller<br/>灵动岛状态机与窗口几何"]
     FS["island::watcher<br/>全屏检测（可选）"]
-    HK["hotkeys<br/>全局快捷键 Win+/ · Win+Shift+/"]
+    HK["hotkeys<br/>全局快捷键 Alt+/ · Alt+Shift+/"]
     TOAST["notify::toast<br/>WinRT Toast"]
     TRAY["tray<br/>静默托盘"]
   end
@@ -56,15 +56,13 @@ flowchart LR
 
 ## 3. 顶部灵动岛行为与形变动画
 
-效果图见 [`docs/assets/win-overlay-mockup.html`](assets/win-overlay-mockup.html)（浏览器直接打开，可交互体验弹性形变、通透毛玻璃、今明待办、撤销/重做与手机端主体）。
-
 ### 3.1 灵动岛状态机
 
 ```mermaid
 stateDiagram-v2
   [*] --> Collapsed
-  Collapsed --> Expanded: 全局快捷键 Win+/ 或点击胶囊（记录原前台窗口 → 扩宿主窗口 → 弹性展开 → 聚焦输入框）
-  Expanded --> Collapsed: Esc / 再按 Win+/（弹性收折 → 缩回胶囊 → 归还原前台窗口焦点）
+  Collapsed --> Expanded: 全局快捷键 Alt+/ 或点击胶囊（记录原前台窗口 → 扩宿主窗口 → 弹性展开 → 聚焦输入框）
+  Expanded --> Collapsed: Esc / 再按 Alt+/（弹性收折 → 缩回胶囊 → 归还原前台窗口焦点）
   Expanded --> Collapsed: 点击外部 / 窗口失焦（弹性收折 → 缩回胶囊，不抢回焦点）
   Collapsed --> FullscreenHidden: 前台进入全屏且开启 hide_on_fullscreen
   FullscreenHidden --> Collapsed: 退出全屏
@@ -72,17 +70,17 @@ stateDiagram-v2
 
 | 状态 | 可见 | 置顶 | 原生窗口区域 | 拥有焦点 | 内容 |
 | --- | :---: | :---: | --- | :---: | --- |
-| `Collapsed`（胶囊条） | ✓（始终） | ✓ | 贴合胶囊矩形（有内容 `268 × 30`；无内容收窄为极简时钟 `96 × 30`，其余区域绝不吞点击） | ✗（`WS_EX_NOACTIVATE`） | 状态点 + 时间 `HH:mm`（有内容时再显示分隔符 + 焦点标题 + 可行动计数；无内容时仅显示时钟，不展示“今明已清空”；后续计划将分隔符 `·` 演进为日出日落等状态指示） |
+| `Collapsed`（胶囊条） | ✓（始终） | ✓ | 贴合胶囊矩形（有内容 `268 × 30`；无内容收窄为极简时钟 `96 × 30`，其余区域绝不吞点击） | ✗（`WS_EX_NOACTIVATE`） | 状态点 + 时间 `HH:mm`（有内容时再显示分隔符 + 焦点标题 + 可行动计数；定时待办逾期不拼 `逾期：` 前缀，1 小时内绿色温和提示，满 1 小时升级红色警示；无内容时仅显示时钟，不展示“今明已清空”；后续计划将分隔符 `·` 演进为日出日落等状态指示） |
 | `Expanded`（展开矩形） | ✓ | ✓ | 展开包络矩形（`384 × h` + 阴影留白） | ✓（自动聚焦输入框） | **仅**顶部输入框 + 「当前」（仅激活的 Timed，未到点及稍后提醒中隐藏）+ 「待办」（无时间 Untimed 队列，不显示时间），**零多余按钮** |
 | `FullscreenHidden` | ✗ | — | — | ✗ | 仅在开启全屏避让且前台为全屏游戏/视频时生效 |
 
 - **严格极简与即时行动约束（硬性设计红线）**：
   - 浮窗遵循“只在意此刻可立即行动的事情”：有明确时间条件（Timed）的事项在未到达时间点或提醒时间前、以及用户触发稍后提醒（Snooze）期间**不显示在浮窗**；到达激活窗口后**优先覆盖** Untimed 显示；无激活 Timed 时按顺序显示第 1 条 Untimed（不显示时间）；两者均为空时收窄为极简时钟胶囊，不显示“今明已清空”。
   - 展开后的灵动岛内**只包含**：最上方 1 个输入框（无时间词默认创建 Untimed；仅日期待办自动归入 `09:00`/`15:00`/`20:00` 未到达最早时段）+ 下方「当前」激活定时项（无则隐藏区块）与「待办」无时间队列（按创建顺序，支持键盘 `Alt+↑/↓/Home/End` 与拖拽调整顺序）。
-  - **禁止在灵动岛内放置任何其他按钮**：不允许出现“全部”“完成”“收件箱”“设置”“图钉”“锁定”“打开网页”“关闭 ×”等按钮；位置锁定等配置收口在托盘菜单与主体设置页。
+  - **禁止在灵动岛内放置任何其他按钮**：不允许出现“全部”“完成”“设置”“图钉”“锁定”“打开网页”“关闭 ×”等按钮；位置锁定等配置收口在托盘菜单与主体设置页。
 - **失焦即收折与焦点归还（区分触发来源）**：
   - **点击外部 / 窗口失焦（`WM_ACTIVATE(WA_INACTIVE)`）**：灵动岛立即平滑收折回顶部胶囊，**不调用** `SetForegroundWindow(prev)`，避免抢走用户刚刚点击的目标窗口焦点（仅在灵动岛已获得焦点后启用失焦监听，且中文输入法 `isComposing` 期间不误触）。
-  - **按键退出（`Esc` 或再按 `Win+/`）**：收折回胶囊后，若前台仍是灵动岛，则调用 `SetForegroundWindow(prev)` 将焦点归还给展开前记录的原工作窗口，做到“按 `Win+/` → 记一笔或勾完 → `Esc`”无缝衔接。
+  - **按键退出（`Esc` 或再按 `Alt+/`）**：收折回胶囊后，若前台仍是灵动岛，则调用 `SetForegroundWindow(prev)` 将焦点归还给展开前记录的原工作窗口，做到“按 `Alt+/` → 记一笔或勾完 → `Esc`”无缝衔接。
 
 状态机实现为**纯逻辑**（`island/state_machine.rs`：`(Config, IslandState, Input) → (IslandState, Vec<Effect>)`），与 Win32 调用分离，便于单元测试。
 
@@ -96,7 +94,7 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
   2. 核心 `ShowWindow` + `set_focus()`，emit `island://expand`；
   3. 前端下一帧切换为 `.expanded` 类并写入测量高度，触发 CSS 弹性形变，同时光标立即进入顶部输入框。
 - **收折顺序**：
-  1. 触发源为 `Esc` / 再按 `Win+/` 或**点击外部失焦**（`WM_ACTIVATE(WA_INACTIVE)`），核心 emit `island://collapse`；
+  1. 触发源为 `Esc` / 再按 `Alt+/` 或**点击外部失焦**（`WM_ACTIVATE(WA_INACTIVE)`），核心 emit `island://collapse`；
   2. 前端切换为 `.collapsed` 类，胶囊平滑缩回 `268 × 30`、`radius: 15px`；
   3. `transitionend` 触发 `invoke("island_collapsed")` → 核心一次性将原生宿主窗口缩回胶囊矩形（若为按键退出则归还原前台焦点；若为点击外部失焦则保留新点击窗口的焦点）。
 
@@ -104,19 +102,19 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 
 - **默认位置**：主显示器工作区顶部居中（`offset_x = 0`，`top = 4px` 逻辑像素），胶囊高 `30px`，正好落在大多数最大化窗口标题栏的中间空白区，**不挡正文、不挡标签、不挡右上角关闭按钮**。
 - **位置锁定（`position_locked`）**：默认 `true`（在托盘菜单或主体设置页切换）。锁定后不可拖动，防止误碰；解锁后在胶囊态可沿顶部水平拖动，距屏幕居中 `< 24px` 时自动吸附居中，位置以相对居中偏移 `offset_x`（逻辑像素）+ `monitor` 持久化。
-- **多显示器与 DPI**：显示器选择支持 `primary`（默认）/ `cursor`（按 `Win+/` 时跟随光标所在屏展开）/ 指定显示器名；几何计算集中在 `island/geometry.rs`（纯函数，物理像素输出，单元测试覆盖 100%/125%/150%/200% DPI 与显示器变更回退）。
+- **多显示器与 DPI**：显示器选择支持 `primary`（默认）/ `cursor`（按 `Alt+/` 时跟随光标所在屏展开）/ 指定显示器名；几何计算集中在 `island/geometry.rs`（纯函数，物理像素输出，单元测试覆盖 100%/125%/150%/200% DPI 与显示器变更回退）。
 
 ## 4. 主体窗口（托盘静默运行，参考手机端）
 
 - **静默驻留**：应用开机自启或手动启动后，**不弹出主体窗口**、不在任务栏占位，只显示系统托盘图标与顶部灵动岛胶囊。
-- **按需唤出**：按下第二个全局快捷键（默认 **`Win+Shift+/`**）或左键单击托盘图标，才显示/隐藏主体窗口；点击窗口关闭按钮（`×`）仅隐藏回托盘，不退出应用。
+- **按需唤出**：按下第二个全局快捷键（默认 **`Alt+Shift+/`**）或左键单击托盘图标，才显示/隐藏主体窗口；点击窗口关闭按钮（`×`）仅隐藏回托盘，不退出应用。
 - **界面布局（参考手机端，见 [08-ui-design §3.3](08-ui-design.md)）**：
-  - 紧凑窄竖版桌面窗口（默认 `390 × 560`，最小 `320 × 400`，默认右下偏置、轻度微透明、隐藏滚动条、舒适紧凑字号与统一圆角，5 条以上事项免滚动），内部保持原有单栏卡片布局不变：
+  - 紧凑窄竖版桌面窗口（默认 `367 × 607`，最小 `320 × 400`，默认右下偏置、轻度微透明、隐藏滚动条、舒适紧凑字号与统一圆角，5 条以上事项免滚动），内部保持原有单栏卡片布局不变：
     - 顶栏（卡片外）：`oDoT` 标题 + `[⚙ 设置]` `[退出]`；
-    - 第一张卡片：`今天`（含逾期 + 同步状态点）+ 细分隔线 + `明天`（空区块显示“无”）；
+    - 第一张卡片：`待办`（无时间待办排序队列 + 同步状态点）+ 细分隔线 + `今天`（含逾期）+ 细分隔线 + `明天`（空区块显示“无”）；
     - 下方入口卡片：`完成`（带计数 `›`）、`全部`（带计数 `›`）、`回收站`；
     - 底部固定栏：`⊕ 新提醒事项`（打开与移动端一致的单页平铺新建/编辑表单，不嵌套二级“详细信息”页）与撤销/重做按钮。
-  - **设置页内置于主体窗口**：管理灵动岛位置锁定、通透度/毛玻璃、全屏自动避让、主题（跟随系统/浅色/深色）、两个全局快捷键录制、Toast 通知与账号信息。
+  - **设置页内置于主体窗口**：管理运行模式（单机/连接服务器、本地备份导入导出与迁移上云）、全局快捷键录制、灵动岛位置锁定/通透度/白蒙版/全屏自动避让、主题（跟随系统/浅色/深色）、通知与开机自启、版本与更新。
 
 ## 5. 快捷键（全键盘操作）
 
@@ -127,17 +125,17 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 | `Alt+/` | 展开 ⇄ 收起顶部灵动岛 | 纯原生 `RegisterHotKey`（不安装 `WH_KEYBOARD_LL` 钩子，避免与 PowerToys 键位映射冲突；Windows 中文输入法占用 `Win+/` 故默认 `Alt+/`，设置页可自由改绑） |
 | `Alt+Shift+/` | 显示 ⇄ 隐藏主体窗口 | 静默托盘运行期间唯一唤出主体窗口的快捷键（也可从托盘打开） |
 
-- 设置页提供“按下组合键”录制控件；若 `Win+/` 或 `Win+Shift+/` 在个别系统/软件下被占用，注册失败时弹出红色冲突提示并保留旧值，允许任意改绑（如 `Ctrl+Alt+/`）或单独禁用。
+- 设置页提供“按下组合键”录制控件；若 `Alt+/` 或 `Alt+Shift+/` 在个别系统/软件下被占用，注册失败时弹出红色冲突提示并保留旧值，允许任意改绑（如 `Ctrl+Alt+/`）或单独禁用。
 
 ### 5.2 灵动岛内快捷键（`Expanded` 状态）
 
-焦点分两区：**输入框**（展开即默认聚焦）与**今日/明日列表**。
+焦点分两区：**输入框**（展开即默认聚焦）与**当前 / 待办列表**。
 
 | 区域 | 按键 | 动作 |
 | --- | --- | --- |
-| 输入框 | `Enter` | 经 `quickadd` 解析日期/时间并保存（未指定日期默认归入“今天”），清空输入框并**保持聚焦**便于连续录入 |
+| 输入框 | `Enter` | 经 `quickadd` 解析日期/时间并保存（不含时间词默认创建无时间待办；仅日期待办归入默认时段），清空输入框并**保持聚焦**便于连续录入 |
 | 输入框 | `Ctrl+Z` / `Ctrl+Y` | 输入框有草稿时走原生文本撤销/重做；输入框为空时触发待办操作撤销/重做 |
-| 输入框 | `↓` / `Tab` | 光标进入今日/明日列表并选中第一项 |
+| 输入框 | `↓` / `Tab` | 光标进入当前/待办列表并选中第一项 |
 | 列表（光标选中态） | `↑` / `↓` / `Home` / `End` | 移动选中项；在第一项按 `↑`（或 `Shift+Tab`）回到输入框 |
 | 列表（无时间待办选中态） | `Alt+↑` / `Alt+↓` / `Alt+Home` / `Alt+End` | 上移 / 下移 / 置顶 / 沉底调整无时间待办顺序（亦支持拖拽，均可 `Ctrl+Z` 撤销） |
 | 列表（光标选中态） | `Space` | 完成 / 取消完成当前选中项（乐观更新 + 压入撤销栈） |
@@ -152,17 +150,17 @@ Win32 逐帧 `SetWindowPos` 改窗口大小在 WebView2 上极易撕裂掉帧，
 - **纯函数按键映射**：所有按键到意图的映射写在 `ui/src/keymap.rs`（`(FocusZone, KeyChord, HasDraft, Composing) → Option<IslandIntent>`），完整单元测试覆盖；视图层只分发 Intent。
 - **撤销/重做栈**：由核心 `core/store.rs`（或 `core/history.rs`）维护可逆操作栈（上限 50 步），灵动岛与主体窗口共享同一套撤销/重做历史。
 
-## 6. 很透很润的毛玻璃视觉规范
+## 6. 通透毛玻璃视觉规范
 
 | 项 | 方案 |
 | --- | --- |
-| 窗口透明 | `transparent: true`，`html, body { background: transparent }` |
-| 润毛玻璃材质 | 系统亚克力高模糊（`window-vibrancy`，Win11 启用深层模糊；Win10 兼容降级）+ 极通透纵向渐变底色（`linear-gradient(180deg, rgba(..., alpha+0.06), rgba(..., alpha-0.08))`），默认 `glass_alpha = 0.52`（范围 `0.32–0.76`），呈现“很透很润”的液态玻璃质感 |
-| 白色半透明隔色蒙版 | 在亚克力模糊与内容之间**额外叠加一层白色半透明蒙版**（`--glass-veil`：浅色默认 `rgba(255,255,255,0.16)`、深色默认 `rgba(255,255,255,0.07)`，通过伪元素覆盖整块灵动岛），用于轻微隔离背后窗口/壁纸的高饱和色块与杂色，在保持极透质感的同时让底面更干净柔和 |
+| 窗口透明 | `transparent: true`，`html, body { background: transparent }`（固定使用全透明大圆角画布，已移除原生 8px 亚克力/Mica 材质） |
+| 通透毛玻璃材质 | 全透明大圆角画布 + 极通透纵向渐变底色（`linear-gradient(180deg, rgba(..., alpha+0.06), rgba(..., alpha-0.08))`），默认 `glass_alpha = 0.64`（范围 `0.32–0.76`），呈现通润轻盈的液态玻璃质感 |
+| 白色半透明隔色蒙版 | 在底层通透渐变与内容之间**额外叠加一层白色半透明蒙版**（`--glass-veil`，默认 `glass_veil_alpha = 0.20`，通过伪元素覆盖整块灵动岛），用于轻微隔离背后窗口/壁纸的高饱和色块与杂色，在保持通透质感的同时让底面更干净柔和 |
 | 边缘折射高光 | 顶部 1px 亮折射边（浅色 `rgba(255,255,255,0.78)` / 深色 `rgba(255,255,255,0.26)`）+ 1px 柔雾环边 + 柔和多层外阴影（在 WebView 内绘制，关闭系统原生阴影防灰框） |
-| 通透下的文字清晰度 | 使用专用高对比度玻璃文字色（`--glass-text-*`）+ 极轻同色系保护光晕（浅色 `0 1px 6px rgba(255,255,255,0.65)` / 深色 `0 1px 6px rgba(0,0,0,0.55)`），在极透玻璃下跨明暗背景依然清晰；禁用 `--text-muted` |
+| 通透下的文字清晰度 | 使用专用高对比度玻璃文字色（`--glass-text-*`）+ 极轻同色系保护光晕（浅色 `0 1px 6px rgba(255,255,255,0.65)` / 深色 `0 1px 6px rgba(0,0,0,0.55)`），在通透玻璃下跨明暗背景依然清晰；禁用 `--text-muted` |
 | 圆角弧度一致性 | 胶囊态高 `30px`、`border-radius: 15px`；展开态宽 `384px`、`border-radius: 22px`，四角弧度与胶囊视觉连贯 |
-| 主体窗口视觉 | 与网页/移动端完全共享 `tokens.css` 与 `ui` 组件，支持跟随系统 / 浅色 / 深色三档，并与灵动岛同步切换明暗材质 |
+| 主体窗口视觉 | 与网页/移动端完全共享 `tokens.css` 与 `ui` 组件，支持跟随系统 / 浅色 / 深色三档，并与灵动岛同步切换明暗变量 |
 
 ## 7. 网络、令牌与同步
 
@@ -291,11 +289,10 @@ autostart = true
 ## 12. 文件树
 
 ```text
-apps/win/
+apps/desktop/
 ├── Cargo.toml                     # 独立工作区：members = ["ipc-types", "src-tauri", "ui"]
 ├── Cargo.lock
 ├── README.md
-├── Makefile.toml                  # dev / build / bundle
 │
 ├── ipc-types/                     # —— Native / WASM 共用纯 IPC 类型（零 Tauri/Win32/DOM 依赖）——
 │   ├── Cargo.toml
@@ -304,25 +301,28 @@ apps/win/
 ├── src-tauri/                     # —— Rust 核心（native）——
 │   ├── Cargo.toml
 │   ├── build.rs                   # tauri_build::build()
-│   ├── tauri.conf.json            # 应用标识 com.odot.win、island/main 窗口定义、CSP、引用 ../../../assets/icons/app/ 统一图标
+│   ├── tauri.conf.json            # 应用标识、island/main 窗口定义、CSP、引用 ../../../assets/icons/app/ 统一图标
 │   ├── capabilities/
 │   │   ├── island.json
 │   │   └── main.json
 │   └── src/
-│       ├── main.rs                # #![windows_subsystem = "windows"]；调用 lib::run()
+│       ├── main.rs                # 桌面入口；调用 lib::run()
 │       ├── lib.rs                 # Builder：插件、setup、命令注册
 │       ├── state.rs               # AppState：薄组合入口（编排 SettingsService/SessionService/ItemService/SyncService/IslandController）
 │       ├── settings.rs            # 本地设置 TOML 读写、URL 校验（复用 client::normalize_*）
 │       ├── settings_service.rs    # 串行设置服务：校验、热键重绑与写盘失败回滚、窗口尺寸防覆盖持久化
 │       ├── windows.rs             # 创建 island / main 窗口（关闭 main 拦截为 hide）
-│       ├── tray.rs                # 静默托盘图标、菜单、徽标
-│       ├── hotkeys.rs             # 全局快捷键注册（Win+/、Win+Shift+/）与冲突检测
+│       ├── tray.rs                # 静默托盘图标、菜单、更新提示与降级兼容
+│       ├── hotkeys.rs             # 全局快捷键注册（Alt+/、Alt+Shift+/）与冲突检测
+│       ├── autostart.rs           # 开机自启（Windows 注册表 / Linux XDG desktop）
+│       ├── single_instance.rs     # 单实例互斥与已有主窗口唤起
+│       ├── platform/              # 平台适配（Linux wlr-layer-shell 等）
 │       ├── commands/
 │       │   ├── mod.rs
 │       │   ├── auth.rs
 │       │   ├── items.rs           # CRUD + history_undo / history_redo
 │       │   ├── settings.rs
-│       │   └── island.rs          # 展开/收折、吸附、主体切换
+│       │   └── island.rs          # 展开/收折、吸附、主体切换、紧凑宽度联动
 │       ├── core/
 │       │   ├── mod.rs
 │       │   ├── api.rs             # client 封装、错误映射为前端可读信息
@@ -331,42 +331,46 @@ apps/win/
 │       │   ├── store.rs           # 内存条目 + rev + 共享 client-core 撤销/重做栈，增量携带 history flags
 │       │   ├── session.rs         # SessionService：统一启动、切服、登录、退出、401 失效与通道/去重重置
 │       │   ├── items.rs           # ItemService：事项 CRUD、quickadd、历史执行与按行持久化
-│       │   ├── cache.rs           # rusqlite 按行快照（snapshot_meta/snapshot_items，自动迁移旧快照）与分库通知去重
+│       │   ├── local_store.rs     # 单机本地 SQLite 库（事项、提醒、JSON 备份导入导出、迁移上云）
+│       │   ├── local_scheduler.rs # 单机模式本机提醒调度器
+│       │   ├── cache.rs           # rusqlite 按行快照与分库通知去重
 │       │   ├── sync.rs            # 全量/增量同步协调
-│       │   └── sse.rs             # 事件流、退避重连、睡眠唤醒检测
+│       │   ├── sse.rs             # 事件流、退避重连、睡眠唤醒检测
+│       │   └── updater.rs         # manifest.json 更新检查（含 GitHub Releases 回退）
 │       ├── island/
 │       │   ├── mod.rs             # IslandController：将状态机副作用落到窗口
 │       │   ├── state_machine.rs   # 纯逻辑状态机（单测覆盖）
 │       │   ├── geometry.rs        # 胶囊/展开包络矩形、居中吸附与 DPI 换算（纯函数，单测覆盖）
 │       │   ├── watcher.rs         # 低频全屏检测线程
-│       │   ├── win32.rs           # GetForegroundWindow/SetForegroundWindow、全屏检测、显示器信息
-│       │   └── effects.rs         # 亚克力/Mica 润玻璃材质
+│       │   ├── win32.rs           # Windows 前台焦点、全屏检测、显示器信息
+│       │   └── effects.rs         # 窗口透明与圆角呈现适配
 │       └── notify/
 │           ├── mod.rs
-│           └── toast.rs           # WinRT Toast、按钮回调、去重
+│           └── toast.rs           # Windows WinRT Toast / Linux D-Bus 交互通知与去重
 │
 ├── ui/                            # —— WebView 前端（wasm32）——
-│   ├── Cargo.toml                 # 依赖 win-ipc-types、ui、protocol、quickadd、client-core
+│   ├── Cargo.toml                 # 依赖 desktop-ipc-types、ui、protocol、quickadd、client-core
 │   ├── Trunk.toml
 │   ├── index.html                 # 单入口，按窗口标签渲染 Island / Main
 │   ├── styles/
-│   │   ├── island.css             # 润毛玻璃、灵动岛弹性形变过渡、极简今明列表
-│   │   └── main.css               # 紧凑横矩形主窗口与居中单栏卡片布局样式
+│   │   ├── island.css             # 通透毛玻璃、灵动岛弹性形变过渡、焦点列表与逾期分级样式
+│   │   └── main.css               # 紧凑窄竖版主窗口布局样式
 │   └── src/
 │       ├── main.rs
 │       ├── app.rs                 # 读取当前窗口 label → Island / Main
 │       ├── bridge/                # 拆分后的 Tauri 桥接层
-│       │   ├── mod.rs             # 统一导出 win-ipc-types 与桥接方法
-│       │   ├── invoke.rs          # 命令调用与错误传播（含 invoke_unit）
+│       │   ├── mod.rs             # 统一导出 desktop-ipc-types 与桥接方法
+│       │   ├── invoke.rs          # 命令调用与错误传播
 │       │   ├── events.rs          # 事件监听与双窗共用 WindowStoreSignals / subscribe_store_events
 │       │   ├── theme.rs           # 主题与毛玻璃 CSS 变量应用（复用 compute_island_glass_vars）
 │       │   └── window.rs          # 窗口标签、紧凑密度与页面表面属性 DOM 控制
 │       ├── backend.rs             # TauriBackend：实现 ui::Backend
-│       ├── keymap.rs              # 灵动岛按键 → Intent 纯函数（含 Ctrl+Z/Y、IME 保护，单测覆盖）
+│       ├── keymap.rs              # 灵动岛按键 → Intent 纯函数（含 Ctrl+Z/Y、Alt 调序、IME 保护，单测覆盖）
+│       ├── island_model.rs        # 即时焦点派生视图模型与无时间待办排序规划
 │       └── views/
-│           ├── island.rs          # 胶囊视图 + 展开态（仅输入框 + 今日/明日，零多余按钮）
+│           ├── island.rs          # 胶囊视图（含极简时钟）+ 展开态（输入框 + 当前/待办，零多余按钮）
 │           └── main/              # 主体窗口（参考手机端）
-│               ├── mod.rs         # 路由：今天明日主页 / 完成 / 全部 / 回收站 / 新建编辑 / 设置 / 登录
+│               ├── mod.rs         # 路由：首页 / 完成 / 全部 / 回收站 / 新建编辑 / 设置 / 登录
 │               ├── home.rs
 │               ├── collection.rs
 │               ├── item_form.rs
@@ -374,19 +378,12 @@ apps/win/
 │               └── settings.rs
 │
 └── tests/
-    └── README.md                  # 手动验收清单（Win+/ 冲突检测、形变动画、多屏 DPI、全屏避让、托盘静默、Toast）
+    └── README.md                  # 手动验收清单（Alt+/ 冲突检测、形变动画、多屏 DPI、全屏避让、托盘静默、通知）
 ```
 
 ## 13. 打包与系统要求
 
-- `cargo tauri build` 产出 NSIS 安装包（默认按用户安装，无需管理员）与 MSI。
-- 系统要求：Windows 10 1809+ / Windows 11；WebView2 运行时（Win11 自带；Win10 由安装包内置引导程序在线安装）。
+- `cargo tauri build` 产出 Windows NSIS / MSI 与 Linux AppImage / `.deb` / `.rpm`。
+- 系统要求：Windows 10 1809+ / Windows 11（含 WebView2 运行时）；主流 Linux 发行版（WebKitGTK 4.1）。
 - 安装包体积目标 < 10MB；空闲内存 < 120MB；空闲 CPU ≈ 0%。
 - 可选代码签名（减少 SmartScreen 警告）。
-
-## 14. 落地前置：视图分组与历史逻辑下沉到共享层
-
-灵动岛需要与网页/手机端完全一致的“今天（含逾期）/ 明天 / 日程是否已结束”筛选与排序规则。目前这些纯函数（`is_event_ended`、`today_active_items`、`tomorrow_active_items`、`all_open_items`、`done_items_desc`）位于 `apps/web/app/src/view_model.rs`，Win 端按 D1 不能依赖 `apps/web`。
-
-- M3 开工前先把上述纯函数下沉到 `crates/protocol/src/views.rs`（无 I/O，随单测一起迁移），网页端与 Windows 端共同调用；
-- **禁止**在 `apps/win/ui` 内复制平行的今明过滤/排序逻辑（“两张皮”）。
