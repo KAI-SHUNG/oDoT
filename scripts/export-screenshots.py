@@ -4,7 +4,7 @@
 Captures three real UI views via headless Chrome/Edge (Chrome DevTools Protocol, stdlib-only):
   1. `docs/assets/screenshots/mobile-ui.png`  — Real `apps/web/app` (iOS Safari / PWA 390×844 viewport)
   2. `docs/assets/screenshots/win-island.png` — Real `apps/desktop/ui` Dynamic Island (collapsed pill + expanded)
-  3. `docs/assets/screenshots/win-main.png`   — Real `apps/desktop/ui` Main Window (367×607 @ 0.82 zoom, no min/max)
+  3. `docs/assets/screenshots/win-main.png`   — Resized `apps/desktop/ui` Main Window (320×684 @ 0.82 zoom, no min/max)
 
 Prerequisites:
   - Build both frontends first:
@@ -15,6 +15,7 @@ Prerequisites:
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import io
@@ -45,6 +46,8 @@ OUT_DIR = REPO_ROOT / "docs" / "assets" / "screenshots"
 
 # Matches `MAIN_WINDOW_ZOOM` in `apps/desktop/src-tauri/src/windows.rs`.
 MAIN_WINDOW_ZOOM = 0.82
+# Showcase the resizable window at its minimum width, close to the mobile CSS viewport.
+MAIN_CAPTURE_SIZE = (320, 684)
 TZ_SHANGHAI = timezone(timedelta(hours=8))
 
 mimetypes.add_type("application/wasm", ".wasm")
@@ -393,7 +396,7 @@ def build_demo_data() -> dict[str, Any]:
             "backdrop": "none",
             "hide_on_fullscreen": True,
         },
-        "main_window": {"width": 367, "height": 607},
+        "main_window": {"width": MAIN_CAPTURE_SIZE[0], "height": MAIN_CAPTURE_SIZE[1]},
         "hotkeys": {"island_toggle": "Alt+/", "main_toggle": "Alt+Shift+/"},
         "notify": {"toast": True, "sound": True},
         "startup": {"autostart": True},
@@ -1076,9 +1079,7 @@ def export_win_island(cdp: SimpleCDPClient, win_port: int, demo: dict[str, Any])
 
 def export_win_main(cdp: SimpleCDPClient, win_port: int, demo: dict[str, Any]) -> Path:
     scale = 2
-    # WebView2 `inner_size(367, 607)` with `set_zoom(0.82)` gives CSS viewport (448 x 740).
-    # Render at that exact zoomed CSS viewport and downsample to 367*2 x 607*2 for 1:1 fidelity.
-    phys_w, phys_h = 367, 607
+    phys_w, phys_h = MAIN_CAPTURE_SIZE
     vp_w = round(phys_w / MAIN_WINDOW_ZOOM)
     vp_h = round(phys_h / MAIN_WINDOW_ZOOM)
     script_id = cdp.call(
@@ -1152,7 +1153,10 @@ def export_win_main(cdp: SimpleCDPClient, win_port: int, demo: dict[str, Any]) -
 
 
 def main() -> None:
-    if not (WEB_DIST / "index.html").is_file():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--main-only", action="store_true", help="Export only win-main.png using the desktop build.")
+    args = parser.parse_args()
+    if not args.main_only and not (WEB_DIST / "index.html").is_file():
         raise FileNotFoundError(f"Missing Web dist: {WEB_DIST}. Run `trunk build` in apps/web/app.")
     if not (WIN_DIST / "index.html").is_file():
         raise FileNotFoundError(f"Missing Desktop UI dist: {WIN_DIST}. Run `trunk build` in apps/desktop/ui.")
@@ -1162,7 +1166,9 @@ def main() -> None:
     browser_path = find_browser()
     cdp_port = find_free_port()
 
-    web_srv, web_port = start_static_and_api_server(WEB_DIST, demo=demo)
+    web_srv = None
+    if not args.main_only:
+        web_srv, web_port = start_static_and_api_server(WEB_DIST, demo=demo)
     win_srv, win_port = start_static_and_api_server(WIN_DIST, demo=None)
 
     profile_dir = Path(tempfile.mkdtemp(prefix="odot-shots-"))
@@ -1170,17 +1176,19 @@ def main() -> None:
     cdp = None
     try:
         cdp = open_page_cdp(cdp_port)
-        p1 = export_mobile_ui(cdp, web_port, demo)
-        print(f"Exported: {p1.relative_to(REPO_ROOT)} ({p1.stat().st_size} bytes)")
-        p2 = export_win_island(cdp, win_port, demo)
-        print(f"Exported: {p2.relative_to(REPO_ROOT)} ({p2.stat().st_size} bytes)")
+        if web_srv is not None:
+            p1 = export_mobile_ui(cdp, web_port, demo)
+            print(f"Exported: {p1.relative_to(REPO_ROOT)} ({p1.stat().st_size} bytes)")
+            p2 = export_win_island(cdp, win_port, demo)
+            print(f"Exported: {p2.relative_to(REPO_ROOT)} ({p2.stat().st_size} bytes)")
         p3 = export_win_main(cdp, win_port, demo)
         print(f"Exported: {p3.relative_to(REPO_ROOT)} ({p3.stat().st_size} bytes)")
     finally:
         if cdp is not None:
             cdp.close()
-        web_srv._stop_sse.set()  # type: ignore[attr-defined]
-        web_srv.shutdown()
+        if web_srv is not None:
+            web_srv._stop_sse.set()  # type: ignore[attr-defined]
+            web_srv.shutdown()
         win_srv.shutdown()
         proc.terminate()
         try:
