@@ -459,7 +459,11 @@ mod tests {
         async fn get_settings(&self) -> Result<Settings, CoreError> {
             Ok(self.settings.lock().unwrap().clone())
         }
-        async fn register_desktop_channel(&self, _: &str) -> Result<Channel, CoreError> {
+        async fn register_desktop_channel(
+            &self,
+            _: &str,
+            _: Option<&str>,
+        ) -> Result<Channel, CoreError> {
             unreachable!()
         }
         async fn sync(&self, _: u64, _: Option<u32>) -> Result<SyncResponse, CoreError> {

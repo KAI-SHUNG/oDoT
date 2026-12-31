@@ -17,7 +17,7 @@ use home::MainHomeView;
 use item_form::MainItemFormView;
 use leptos::prelude::*;
 use login::MainLoginView;
-use protocol::{Item, ItemId, NotificationTarget, Timestamp};
+use protocol::{Item, ItemId, NotificationTarget};
 use settings::MainSettingsView;
 use ui::{BottomDock, ToastPill};
 use wasm_bindgen_futures::spawn_local;
@@ -121,8 +121,8 @@ pub fn MainWindowView() -> impl IntoView {
     });
 
     let all_items = Memo::new(move |_| store.items_map.get().into_values().collect::<Vec<Item>>());
-    let now = Signal::derive(move || { let _ = store.now_tick.get(); Timestamp::now() });
-    let actions = build_main_actions(store.today, store.tz, store.set_can_undo, store.set_can_redo, show_toast);
+    let now = Signal::derive(move || { let _ = store.now_tick.get(); store.calibrated_now() });
+    let actions = build_main_actions(store.today, now, store.tz, store.set_can_undo, store.set_can_redo, show_toast);
     let on_logout = Callback::new(move |_| {
         spawn_local(async move {
             if let Err(err) = bridge::logout().await { show_toast.run(err.to_string()); return; }

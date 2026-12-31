@@ -27,7 +27,11 @@ pub trait ApiClient: Send + Sync {
     async fn session(&self) -> Result<SessionInfo, CoreError>;
     async fn logout(&self) -> Result<(), CoreError>;
     async fn get_settings(&self) -> Result<Settings, CoreError>;
-    async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError>;
+    async fn register_desktop_channel(
+        &self,
+        device_name: &str,
+        device_id: Option<&str>,
+    ) -> Result<Channel, CoreError>;
 
     async fn sync(&self, since: u64, limit: Option<u32>) -> Result<SyncResponse, CoreError>;
     async fn get_item(&self, id: ItemId) -> Result<Item, CoreError>;
@@ -145,13 +149,21 @@ impl ApiClient for HttpApiClient {
         Ok(self.client()?.get_settings().await?)
     }
 
-    async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError> {
+    async fn register_desktop_channel(
+        &self,
+        device_name: &str,
+        device_id: Option<&str>,
+    ) -> Result<Channel, CoreError> {
         let input = NewChannel {
             kind: ChannelType::Desktop,
             name: device_name.to_string(),
             enabled: true,
             config: ChannelConfig::Desktop(DesktopConfig {
                 platform: Some(std::env::consts::OS.to_string()),
+                device_id: device_id
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
             }),
         };
         Ok(self.client()?.create_channel(&input).await?)

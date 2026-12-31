@@ -77,6 +77,8 @@ pub struct WindowStoreSignals {
     pub set_can_redo: WriteSignal<bool>,
     pub now_tick: ReadSignal<u64>,
     pub set_now_tick: WriteSignal<u64>,
+    pub clock_offset_ms: ReadSignal<i64>,
+    pub set_clock_offset_ms: WriteSignal<i64>,
     pub bootstrapped: ReadSignal<bool>,
     pub set_bootstrapped: WriteSignal<bool>,
 }
@@ -91,6 +93,7 @@ impl WindowStoreSignals {
         let (can_undo, set_can_undo) = signal(false);
         let (can_redo, set_can_redo) = signal(false);
         let (now_tick, set_now_tick) = signal(0u64);
+        let (clock_offset_ms, set_clock_offset_ms) = signal(0i64);
         let (bootstrapped, set_bootstrapped) = signal(false);
         Self {
             items_map,
@@ -109,6 +112,8 @@ impl WindowStoreSignals {
             set_can_redo,
             now_tick,
             set_now_tick,
+            clock_offset_ms,
+            set_clock_offset_ms,
             bootstrapped,
             set_bootstrapped,
         }
@@ -139,10 +144,22 @@ impl WindowStoreSignals {
     }
 
     pub fn apply_calendar(&self, cal: CalendarSnapshot) {
+        let offset = cal
+            .now
+            .as_millisecond()
+            .saturating_sub(Timestamp::now().as_millisecond());
+        self.set_clock_offset_ms.set(offset);
         self.set_today.set(cal.today);
         self.set_tz.set(cal.tz);
         self.set_week_start.set(cal.week_start);
         self.set_now_tick.update(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Current wall-clock timestamp adjusted by the latest calibrated server clock offset.
+    pub fn calibrated_now(&self) -> Timestamp {
+        let offset = self.clock_offset_ms.get_untracked();
+        Timestamp::from_millisecond(Timestamp::now().as_millisecond().saturating_add(offset))
+            .unwrap_or_else(|_| Timestamp::now())
     }
 }
 

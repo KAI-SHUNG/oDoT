@@ -246,6 +246,7 @@ impl SessionService {
         origin: &str,
         password: &str,
         device_name: &str,
+        device_id: Option<&str>,
     ) -> Result<SessionInfo, CoreError> {
         if password.is_empty() {
             return Err(CoreError::Validation("密码不能为空".into()));
@@ -264,7 +265,7 @@ impl SessionService {
             store.set_conn(ConnStatus::Syncing);
         }
 
-        match self.api.register_desktop_channel(device_name).await {
+        match self.api.register_desktop_channel(device_name, device_id).await {
             Ok(ch) => *self.desktop_channel_id.lock().unwrap() = Some(ch.id),
             Err(err) => tracing::warn!("desktop channel registration failed after login: {err}"),
         }
@@ -285,6 +286,7 @@ impl SessionService {
         origin: &str,
         password: &str,
         device_name: &str,
+        device_id: Option<&str>,
         migration: LocalMigrationMode,
     ) -> Result<ConnectServerResult, CoreError> {
         if password.is_empty() {
@@ -354,7 +356,7 @@ impl SessionService {
             store.set_conn(ConnStatus::Syncing);
         }
 
-        match self.api.register_desktop_channel(device_name).await {
+        match self.api.register_desktop_channel(device_name, device_id).await {
             Ok(ch) => *self.desktop_channel_id.lock().unwrap() = Some(ch.id),
             Err(err) => tracing::warn!("desktop channel registration failed after migration: {err}"),
         }
@@ -465,7 +467,11 @@ impl SessionService {
     }
 
     /// Ensure this session has a registered desktop notification channel ID for ack calls.
-    pub async fn ensure_desktop_channel(&self, device_name: &str) -> Option<ChannelId> {
+    pub async fn ensure_desktop_channel(
+        &self,
+        device_name: &str,
+        device_id: Option<&str>,
+    ) -> Option<ChannelId> {
         if self.mode() != AppMode::Remote {
             return None;
         }
@@ -473,7 +479,7 @@ impl SessionService {
             return Some(id);
         }
         let captured_epoch = self.current_epoch();
-        match self.api.register_desktop_channel(device_name).await {
+        match self.api.register_desktop_channel(device_name, device_id).await {
             Ok(ch) => {
                 if self.is_epoch_current(captured_epoch) {
                     *self.desktop_channel_id.lock().unwrap() = Some(ch.id);
@@ -489,11 +495,17 @@ impl SessionService {
         }
     }
 
-    pub async fn ack_notification(&self, id: NotificationId, action: AckAction, device_name: &str) {
+    pub async fn ack_notification(
+        &self,
+        id: NotificationId,
+        action: AckAction,
+        device_name: &str,
+        device_id: Option<&str>,
+    ) {
         if self.mode() != AppMode::Remote {
             return;
         }
-        if let Some(channel_id) = self.ensure_desktop_channel(device_name).await {
+        if let Some(channel_id) = self.ensure_desktop_channel(device_name, device_id).await {
             let req = AckRequest { channel_id, action };
             if let Err(err) = self.api.ack_notification(id, &req).await {
                 tracing::debug!("ack_notification failed: {err}");
@@ -652,14 +664,21 @@ mod tests {
         async fn get_settings(&self) -> Result<Settings, CoreError> {
             unreachable!()
         }
-        async fn register_desktop_channel(&self, device_name: &str) -> Result<Channel, CoreError> {
+        async fn register_desktop_channel(
+            &self,
+            device_name: &str,
+            device_id: Option<&str>,
+        ) -> Result<Channel, CoreError> {
             let id = self.channel_ids.lock().unwrap().remove(0);
             Ok(Channel {
                 id,
                 kind: ChannelType::Desktop,
                 name: device_name.into(),
                 enabled: true,
-                config: ChannelConfig::Desktop(DesktopConfig { platform: None }),
+                config: ChannelConfig::Desktop(DesktopConfig {
+                    platform: None,
+                    device_id: device_id.map(str::to_string),
+                }),
                 session_id: None,
                 created_at: Timestamp::now(),
                 last_delivery: None,
@@ -817,7 +836,10 @@ mod tests {
             local_wake,
         );
 
-        session.login("http://a.local:8080", "secret", "PC").await.unwrap();
+        session
+            .login("http://a.local:8080", "secret", "PC", Some("dev-1"))
+            .await
+            .unwrap();
         assert_eq!(session.desktop_channel_id(), Some(ch_a));
         assert_eq!(store.lock().unwrap().all_items().len(), 1);
         assert_eq!(store.lock().unwrap().all_items()[0].title, "Server A task");
@@ -828,7 +850,7 @@ mod tests {
         assert_eq!(store.lock().unwrap().all_items()[0].title, "Server B task");
 
         session
-            .ack_notification(NotificationId::new(), AckAction::Shown, "PC")
+            .ack_notification(NotificationId::new(), AckAction::Shown, "PC", Some("dev-1"))
             .await;
         assert_eq!(session.desktop_channel_id(), Some(ch_b));
         assert_eq!(*api.acked_channels.lock().unwrap(), vec![ch_b]);
@@ -866,7 +888,7 @@ mod tests {
             local_wake,
         );
 
-        session.login(origin, "pw", "PC").await.unwrap();
+        session.login(origin, "pw", "PC", Some("dev-1")).await.unwrap();
         assert_eq!(session.desktop_channel_id(), Some(ch_1));
         assert_eq!(store.lock().unwrap().all_items().len(), 1);
 
@@ -883,7 +905,7 @@ mod tests {
         cache
             .save_snapshot(origin, &[sample_item("Second session task")], 4)
             .unwrap();
-        session.login(origin, "pw", "PC").await.unwrap();
+        session.login(origin, "pw", "PC", Some("dev-1")).await.unwrap();
         assert_eq!(session.desktop_channel_id(), Some(ch_2));
 
         session.handle_auth_expired();
@@ -950,6 +972,7 @@ mod tests {
                 "http://remote.local:8081",
                 "pw",
                 "PC",
+                Some("dev-1"),
                 LocalMigrationMode::ImportToServer,
             )
             .await

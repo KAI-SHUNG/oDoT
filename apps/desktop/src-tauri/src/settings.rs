@@ -175,6 +175,18 @@ pub fn default_local_db_path() -> PathBuf {
     default_data_dir().join("local.db")
 }
 
+/// Ensure `settings.device_id` holds a persistent UUID, generating one if missing/blank.
+/// Returns `true` when a new ID was assigned (caller should persist `settings.toml`).
+pub fn ensure_device_id(settings: &mut LocalSettings) -> bool {
+    if settings.device_id.trim().is_empty() {
+        settings.device_id = uuid::Uuid::now_v7().to_string();
+        true
+    } else {
+        settings.device_id = settings.device_id.trim().to_string();
+        false
+    }
+}
+
 pub fn load_settings_or_default(path: &Path) -> Result<LocalSettings, SettingsError> {
     match std::fs::read_to_string(path) {
         Ok(contents) => parse_settings_toml(&contents),
@@ -294,5 +306,13 @@ mod tests {
         let decoded = parse_settings_toml(&encoded).unwrap();
         assert_eq!(decoded, s);
         assert_eq!(decoded.effective_web_url(), Some("http://127.0.0.1:5173"));
+
+        assert!(ensure_device_id(&mut s));
+        let generated = s.device_id.clone();
+        assert!(!generated.is_empty());
+        assert!(!ensure_device_id(&mut s), "existing device_id must stay stable");
+        assert_eq!(s.device_id, generated);
+        let reencoded = serialize_settings_toml(&s).unwrap();
+        assert_eq!(parse_settings_toml(&reencoded).unwrap().device_id, generated);
     }
 }

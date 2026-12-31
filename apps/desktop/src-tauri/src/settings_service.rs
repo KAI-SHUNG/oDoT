@@ -104,6 +104,9 @@ impl SettingsService {
         let (saved, server_url_changed) = {
             let mut guard = self.inner.lock().unwrap();
             let old = guard.settings.clone();
+            if next.device_id.trim().is_empty() && !old.device_id.trim().is_empty() {
+                next.device_id = old.device_id.clone();
+            }
             let hotkeys_changed = next.hotkeys != old.hotkeys;
 
             if hotkeys_changed {

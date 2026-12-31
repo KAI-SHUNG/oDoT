@@ -9,7 +9,7 @@ use crate::core::store::{MemoryStore, StoreSnapshot};
 use crate::core::sync::SyncService;
 use crate::hotkeys::{HotkeyAction, HotkeyManager};
 use crate::island::IslandController;
-use crate::settings::{AppMode, LocalSettings, validate_server_url};
+use crate::settings::{AppMode, LocalSettings, ensure_device_id, validate_server_url};
 use crate::settings_service::{SettingsHook, SettingsService};
 use client_core::LocalMigrationMode;
 use protocol::{
@@ -204,6 +204,20 @@ impl AppState {
         Ok(snap)
     }
 
+    fn resolved_device_id(&self) -> Option<String> {
+        let existing = self.settings().device_id;
+        if !existing.trim().is_empty() {
+            return Some(existing);
+        }
+        self.settings
+            .update_in_place(|next| {
+                ensure_device_id(next);
+            })
+            .ok()
+            .map(|(saved, _)| saved.device_id)
+            .filter(|s| !s.is_empty())
+    }
+
     /// Connect to a deployed remote server from Local mode, optionally importing local items,
     /// and persist `mode = remote` + `server_url` + `device_name`.
     pub async fn connect_server_from_local(
@@ -219,10 +233,11 @@ impl AppState {
         } else {
             device_name.trim().to_string()
         };
+        let device_id = self.resolved_device_id();
 
         let result = self
             .session
-            .connect_server_from_local(&origin, &password, &dev, migration)
+            .connect_server_from_local(&origin, &password, &dev, device_id.as_deref(), migration)
             .await?;
         let origin_saved = origin.clone();
         let dev_saved = dev.clone();
@@ -257,8 +272,12 @@ impl AppState {
         } else {
             device_name.trim().to_string()
         };
+        let device_id = self.resolved_device_id();
 
-        let session_info = self.session.login(&origin, &password, &dev).await?;
+        let session_info = self
+            .session
+            .login(&origin, &password, &dev, device_id.as_deref())
+            .await?;
         let origin_saved = origin.clone();
         let dev_saved = dev.clone();
         self.settings.update_in_place(move |next| {
@@ -283,12 +302,18 @@ impl AppState {
 
     pub async fn ensure_desktop_channel(&self) -> Option<ChannelId> {
         let dev = self.settings().device_name;
-        self.session.ensure_desktop_channel(&dev).await
+        let device_id = self.resolved_device_id();
+        self.session
+            .ensure_desktop_channel(&dev, device_id.as_deref())
+            .await
     }
 
     pub async fn ack_notification(&self, id: NotificationId, action: AckAction) {
         let dev = self.settings().device_name;
-        self.session.ack_notification(id, action, &dev).await;
+        let device_id = self.resolved_device_id();
+        self.session
+            .ack_notification(id, action, &dev, device_id.as_deref())
+            .await;
     }
 
     pub async fn snooze_notification(&self, id: NotificationId, minutes: u32) {
@@ -465,7 +490,11 @@ mod tests {
         async fn get_settings(&self) -> Result<protocol::Settings, CoreError> {
             unreachable!()
         }
-        async fn register_desktop_channel(&self, _: &str) -> Result<Channel, CoreError> {
+        async fn register_desktop_channel(
+            &self,
+            _: &str,
+            _: Option<&str>,
+        ) -> Result<Channel, CoreError> {
             unreachable!()
         }
         async fn sync(&self, _: u64, _: Option<u32>) -> Result<SyncResponse, CoreError> {

@@ -26,6 +26,7 @@ pub struct MainActions {
 
 pub fn build_main_actions(
     today: ReadSignal<CivilDate>,
+    now: Signal<Timestamp>,
     tz: ReadSignal<TzName>,
     set_can_undo: WriteSignal<bool>,
     set_can_redo: WriteSignal<bool>,
@@ -45,7 +46,7 @@ pub fn build_main_actions(
             let input = match sub.into_new_item_at(
                 None,
                 today.get_untracked(),
-                Timestamp::now(),
+                now.get_untracked(),
                 &tz.get_untracked(),
             ) {
                 Ok(it) => it,

@@ -25,8 +25,8 @@ use crate::island::state_machine::IslandInput;
 use crate::notify::toast::WinToastNotifier;
 use crate::notify::{Notifier, ToastAction};
 use crate::settings::{
-    AppMode, default_cache_path, default_local_db_path, default_settings_path,
-    load_settings_or_default,
+    AppMode, default_cache_path, default_local_db_path, default_settings_path, ensure_device_id,
+    load_settings_or_default, save_settings_atomic,
 };
 use crate::single_instance::{SingleInstanceGuard, WakeCommand};
 use crate::state::AppState;
@@ -154,7 +154,12 @@ pub fn run() {
             // Keep the single-instance guard alive for the entire Tauri process lifetime.
             app.manage(std::sync::Mutex::new(Some(instance_guard)));
             let settings_path = default_settings_path();
-            let initial_settings = load_settings_or_default(&settings_path).unwrap_or_default();
+            let mut initial_settings = load_settings_or_default(&settings_path).unwrap_or_default();
+            if ensure_device_id(&mut initial_settings)
+                && let Err(err) = save_settings_atomic(&settings_path, &initial_settings)
+            {
+                tracing::debug!("failed to persist newly generated device_id: {err}");
+            }
 
             if let Err(err) = autostart::sync_autostart(initial_settings.startup.autostart) {
                 tracing::debug!("initial autostart sync skipped: {err}");

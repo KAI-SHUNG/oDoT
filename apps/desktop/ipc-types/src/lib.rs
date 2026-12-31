@@ -336,6 +336,10 @@ pub struct LocalSettings {
     /// Optional explicit web app URL (including port) for "Open Web App"; falls back to `server_url`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_base_url: Option<String>,
+    /// Persistent per-installation UUID so this machine cleanly rebinds its desktop channel
+    /// across logouts/renames without colliding with other machines sharing a hostname.
+    #[serde(default)]
+    pub device_id: String,
     pub device_name: String,
     pub theme: ThemePref,
     pub island: IslandSettings,
@@ -353,6 +357,7 @@ impl Default for LocalSettings {
             mode: AppMode::Unconfigured,
             server_url: String::new(),
             web_base_url: None,
+            device_id: String::new(),
             device_name: default_device_name(),
             theme: ThemePref::System,
             island: IslandSettings::default(),
@@ -368,6 +373,7 @@ impl Default for LocalSettings {
 impl LocalSettings {
     /// Clamp numeric fields and trim strings into valid UI/geometry ranges.
     pub fn clamp_bounds(&mut self) {
+        self.device_id = self.device_id.trim().to_string();
         self.device_name = self.device_name.trim().to_string();
         if self.device_name.is_empty() {
             self.device_name = default_device_name();
