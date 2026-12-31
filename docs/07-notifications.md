@@ -92,8 +92,9 @@ pub enum SendOutcome {
 }
 
 pub enum NotifyError {
-    Transient(String),   // 网络超时、5xx、429 → 允许重试
-    Permanent(String),   // 400、无效 device_key、通道已注销 → 立即标记 failed
+    Transient(String),           // 网络超时、5xx、429、桌面端离线测试 → 允许重试（不自动禁用）
+    Permanent(String),           // 配置参数错误等永久失败 → 立即标记 failed
+    SubscriptionExpired(String), // 上游确认订阅/Key 已失效（WebPush 404/410、Bark 无效 device_key、Webhook 410）→ 标记 failed 并自动禁用通道
 }
 ```
 
@@ -118,7 +119,7 @@ pub enum NotifyError {
 ```
 
 - 支持官方 `https://api.day.app` 与用户自建 Bark 服务器（必须是 `https://`；内网自建允许通过服务端配置开启 HTTP 白名单）。
-- 可添加多个 Bark 通道（例如“我的 iPhone”、“iPad”），分别独立启停。
+- 可添加多个 Bark 通道（例如“我的 iPhone”、“iPad”），分别独立启停；相同规范化 `(server, device_key)` 重复提交时按确定性哈希幂等更新原通道，不会产生重复记录。
 
 ### 4.2 请求格式
 
@@ -149,15 +150,18 @@ Content-Type: application/json; charset=utf-8
 | Bark 响应 | 归类 | 处理 |
 | --- | --- | --- |
 | HTTP 200 且 JSON `code == 200` | `Sent` | 标记 `sent` |
-| HTTP 400 / `code == 400`（如 device_key 无效） | `Permanent` | 标记 `failed`，不再重试；在设置页通道旁标红提示 |
+| HTTP 404 / 410，或 `400` / JSON `code == 400` 返回 `device token` 不存在 | `SubscriptionExpired` | 标记 `failed` 并自动禁用该通道（`enabled = 0`），设置页标示「已失效」 |
+| 其他 HTTP 400 参数错误 | `Permanent` | 标记 `failed`，不再重试 |
 | HTTP 429 / 5xx / 连接或读写超时（10s） | `Transient` | 按退避策略重试 |
+
+> Webhook 通道收到 HTTP `410 Gone` 时同样归类为 `SubscriptionExpired` 并自动禁用该通道。
 
 ## 4.5 iOS / 浏览器 PWA 原生通知通道（`WebPushNotifier`）
 
 适用于 **iOS 16.4+ 添加到主屏幕（PWA）** 以及桌面/Android 现代浏览器，直接走苹果 `web.push.apple.com` 等系统推送网关弹出原生通知，无需安装第三方 App，且与 Bark 通道并行共存。
 
 - **VAPID 密钥零配置管理**：服务端首次启动时自动生成 P-256 密钥对并持久化到 `<data_dir>/vapid.key`（Unix 权限 `0600`，也可通过 `ODOT_VAPID_PRIVATE_KEY` 覆盖）；前端通过 `GET /api/v1/channels/web-push/public-key` 获取 65 字节未压缩公钥用于 `pushManager.subscribe`。
-- **配置结构**：`{ "endpoint": "https://web.push.apple.com/...", "p256dh": "...", "auth": "..." }`；`p256dh` 与 `auth` 入库前使用 `SecretBox`（XChaCha20-Poly1305）加密，API 返回脱敏。同一 `endpoint` 重复订阅自动幂等更新原通道。
+- **唯一设备标识与去重**：前端为每个浏览器/PWA 安装实例生成持久化 `device_id`（非公共设备存于 `localStorage` `odot.device.v1`，退出登录不清除；公共设备存于 `sessionStorage`）。配置结构为 `{ "endpoint": "...", "p256dh": "...", "auth": "...", "device_id": "<uuid>" }`；`p256dh` 与 `auth` 入库前使用 `SecretBox`（XChaCha20-Poly1305）加密，API 返回脱敏。服务端优先按 `device_id` 唯一去重，兼容旧端按 `endpoint` 哈希平滑升级；当 iOS/浏览器静默轮换 `endpoint` 时，设置页检测到变化会自动静默同步更新原通道，避免产生重复条目。
 - **加密与投递**：严格遵循 RFC 8291 / RFC 8188（`Content-Encoding: aes128gcm`）与 RFC 8292（`Authorization: vapid t=<ES256 JWT>, k=<pub>`），附带 `TTL`（默认 86400s）与 `Urgency`（`passive → low`、`active → normal`、`time_sensitive/critical → high`）。
 - **过期自动清理**：上游推送服务返回 HTTP `404` 或 `410 Gone` 时视为订阅失效，标记本次投递失败并自动禁用该通道（`enabled = 0`），引导用户在设置页重新开启。
 - **点击深链**：`sw.js` 收到 `push` 后必须展示可见通知（满足 iOS Safari 规范），点击通知后聚焦已有窗口或打开 `/item/{id}`。
@@ -166,9 +170,14 @@ Content-Type: application/json; charset=utf-8
 
 ### 5.1 生命周期与绑定
 
-1. `apps/desktop` 登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`）。
-2. 服务端将其与当前 `session_id` 唯一绑定（`idx_channels_desktop_session`）；同一会话重复注册幂等返回原通道。
-3. 会话被吊销或过期清理时，绑定的 desktop 通道自动置 `enabled = 0`。
+1. `apps/desktop` 首次启动时在本地 `settings.toml` 自动生成持久化 `device_id`（UUID），登录后调用 `POST /api/v1/channels`（`type: "desktop"`, `name: "<计算机名>"`, `config: { "platform", "device_id" }`）。
+2. 服务端将其与当前 `session_id` 唯一绑定（`idx_channels_desktop_session`）并按 `device_id` 写入唯一去重键（`idx_channels_type_dedup_key`）：
+   - 同一会话重复注册幂等更新原通道；
+   - 同一台电脑退出/重登换发新会话（或修改设备名）时按 `device_id` 自动重新绑定原通道并恢复启用，避免累积失效重复条目；
+   - 两台碰巧同名（如默认主机名）但不同 `device_id` 的电脑（或两台未升级旧客户端的在线会话）彼此独立，绝不互相顶号抢占。
+3. **区分关机与失效**：
+   - 电脑正常关机/休眠但会话未过期时，通道**保持 `enabled = 1`**，提醒投递进入 `DeferredOffline` 队列等待开机补发；手动调用 `POST /channels/{id}/test` 会诚实返回 `502` 提示设备当前离线，但**不会**禁用通道。
+   - 当会话被主动登出/吊销、超过 90 天过期、因修改密码导致 `password_epoch` 失效或 `session_id` 缺失时，服务端在列表查询、调度认领和启动对账阶段自动将其置为 `enabled = 0`。
 
 ### 5.2 在线推送与离线补发
 

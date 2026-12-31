@@ -253,6 +253,7 @@ sequenceDiagram
 ```toml
 server_url = "https://api.todo.example.com"   # 可配置域名/IP 及自定义端口，如 http://127.0.0.1:8080
 web_base_url = "https://todo.example.com"     # 可选，留空则回退 server_url
+device_id = "0193f5c2-7a1e-7c4b-9d0e-1f2a3b4c5d6e" # 首次启动自动生成的设备唯一 UUID，用于桌面通知通道防重与重登绑定
 device_name = "WORK-PC"
 theme = "system"              # system | light | dark
 
