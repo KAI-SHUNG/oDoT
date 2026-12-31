@@ -159,6 +159,12 @@ impl SqliteStore {
             .await
             .map_err(|e| AppError::Internal(format!("migration 0004 index failed: {e}")))?;
 
+        const CHANNEL_DEDUP_SQL: &str = include_str!("../../migrations/0005_channel_dedup.sql");
+        sqlx::raw_sql(CHANNEL_DEDUP_SQL)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("migration 0005 index failed: {e}")))?;
+
         Ok(())
     }
 

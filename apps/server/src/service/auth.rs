@@ -253,20 +253,39 @@ mod tests {
             Ok(std::collections::HashMap::new())
         }
         async fn find_desktop_channel_by_session(&self, _sid: SessionId) -> Result<Option<StoredChannel>, AppError> { Ok(None) }
-        async fn find_web_push_channel_by_subscription_key(
+        async fn list_disabled_legacy_desktop_channels(&self) -> Result<Vec<StoredChannel>, AppError> { Ok(vec![]) }
+        async fn find_channel_by_subscription_key(
             &self,
+            _kind: protocol::ChannelType,
             _subscription_key: &str,
         ) -> Result<Option<StoredChannel>, AppError> {
             Ok(None)
         }
-        async fn insert_channel(&self, _rec: &NewStoredChannel) -> Result<StoredChannel, AppError> { unreachable!() }
         async fn insert_channel_if_absent(
             &self,
             _rec: &NewStoredChannel,
         ) -> Result<Option<StoredChannel>, AppError> {
             unreachable!()
         }
-        async fn update_channel(&self, _id: ChannelId, _n: &str, _e: bool, _c: &str, _now: Timestamp) -> Result<StoredChannel, AppError> { unreachable!() }
+        async fn update_channel(
+            &self,
+            _id: ChannelId,
+            _n: &str,
+            _e: bool,
+            _c: &str,
+            _sk: Option<&str>,
+            _rebind_session: Option<SessionId>,
+            _now: Timestamp,
+        ) -> Result<StoredChannel, AppError> {
+            unreachable!()
+        }
+        async fn set_channel_subscription_key(
+            &self,
+            _id: ChannelId,
+            _subscription_key: &str,
+        ) -> Result<(), AppError> {
+            Ok(())
+        }
         async fn delete_channel(&self, _id: ChannelId) -> Result<(), AppError> { Ok(()) }
         async fn disable_channel(&self, _id: ChannelId, _now: Timestamp) -> Result<(), AppError> { Ok(()) }
         async fn disable_channel_if_config_matches(
@@ -280,6 +299,13 @@ mod tests {
         async fn disable_desktop_channels_for_session(&self, session_id: SessionId, _now: Timestamp) -> Result<(), AppError> {
             self.disabled_for_sessions.lock().unwrap().push(session_id);
             Ok(())
+        }
+        async fn disable_desktop_channels_for_invalid_sessions(
+            &self,
+            _now: Timestamp,
+            _epoch: i64,
+        ) -> Result<u64, AppError> {
+            Ok(0)
         }
         async fn list_enabled_channel_ids(&self) -> Result<Vec<ChannelId>, AppError> { Ok(vec![]) }
     }

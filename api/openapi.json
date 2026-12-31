@@ -1235,6 +1235,13 @@
       "DesktopConfig": {
         "type": "object",
         "properties": {
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Persistent per-installation device UUID so the same desktop machine rebinds cleanly\nacross logouts/renames while distinct machines with the same hostname never collide."
+          },
           "platform": {
             "type": [
               "string",
@@ -2693,6 +2700,13 @@
         "properties": {
           "auth": {
             "type": "string"
+          },
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Persistent per-PWA-installation device UUID so silent endpoint rotations or re-subscribes\nupdate the same server channel in-place instead of creating duplicates."
           },
           "endpoint": {
             "type": "string"

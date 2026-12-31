@@ -18,12 +18,42 @@ impl BarkNotifier {
     }
 }
 
-fn bark_level(level: NotificationLevel) -> &'static str {
-    match level {
-        NotificationLevel::Passive => "passive",
-        NotificationLevel::Active => "active",
-        NotificationLevel::TimeSensitive => "timeSensitive",
-        NotificationLevel::Critical => "critical",
+fn is_bark_device_key_expired(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("failed to get device token")
+        || lower.contains("cannot find")
+        || lower.contains("device token")
+        || lower.contains("device_key")
+        || lower.contains("device key")
+}
+
+/// Pure classifier for Bark HTTP responses distinguishing dead/uninstalled device keys
+/// (`SubscriptionExpired`), permanent client errors, and transient upstream failures.
+pub fn classify_bark_response(status_code: u16, text: &str) -> Result<SendOutcome, NotifyError> {
+    if (200..300).contains(&status_code) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(text)
+            && let Some(code) = json.get("code").and_then(|v| v.as_i64())
+            && (code == 400 || code == 404)
+        {
+            if code == 404 || is_bark_device_key_expired(text) {
+                return Err(NotifyError::SubscriptionExpired(format!(
+                    "Bark Key 已失效（{code}），请重新配置"
+                )));
+            }
+            return Err(NotifyError::Permanent(format!("bark {code}: {text}")));
+        }
+        return Ok(SendOutcome::Sent);
+    }
+
+    if status_code == 404 || status_code == 410 || (status_code == 400 && is_bark_device_key_expired(text))
+    {
+        Err(NotifyError::SubscriptionExpired(format!(
+            "Bark Key 已失效（HTTP {status_code}），请重新配置"
+        )))
+    } else if status_code == 400 {
+        Err(NotifyError::Permanent(format!("HTTP {status_code}: {text}")))
+    } else {
+        Err(NotifyError::Transient(format!("HTTP {status_code}: {text}")))
     }
 }
 
@@ -78,21 +108,47 @@ impl Notifier for BarkNotifier {
 
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
+        classify_bark_response(status.as_u16(), &text)
+    }
+}
 
-        if status.is_success() {
-            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text)
-                && let Some(code) = json.get("code").and_then(|v| v.as_i64())
-                && code == 400
-            {
-                return Err(NotifyError::Permanent(format!("bark 400: {text}")));
-            }
-            return Ok(SendOutcome::Sent);
-        }
+fn bark_level(level: NotificationLevel) -> &'static str {
+    match level {
+        NotificationLevel::Passive => "passive",
+        NotificationLevel::Active => "active",
+        NotificationLevel::TimeSensitive => "timeSensitive",
+        NotificationLevel::Critical => "critical",
+    }
+}
 
-        if status.as_u16() == 400 || status.as_u16() == 404 {
-            Err(NotifyError::Permanent(format!("HTTP {status}: {text}")))
-        } else {
-            Err(NotifyError::Transient(format!("HTTP {status}: {text}")))
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_dead_bark_device_token_as_subscription_expired() {
+        assert_eq!(
+            classify_bark_response(200, r#"{"code":200,"message":"success"}"#).unwrap(),
+            SendOutcome::Sent
+        );
+        assert!(matches!(
+            classify_bark_response(
+                200,
+                r#"{"code":400,"message":"failed to get device token: key not found"}"#
+            ),
+            Err(NotifyError::SubscriptionExpired(_))
+        ));
+        assert!(matches!(
+            classify_bark_response(404, "not found"),
+            Err(NotifyError::SubscriptionExpired(_))
+        ));
+        assert!(matches!(
+            classify_bark_response(400, "bad payload format"),
+            Err(NotifyError::Permanent(_))
+        ));
+        assert!(matches!(
+            classify_bark_response(503, "busy"),
+            Err(NotifyError::Transient(_))
+        ));
     }
 }

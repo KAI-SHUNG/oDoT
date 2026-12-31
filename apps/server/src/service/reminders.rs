@@ -5,7 +5,7 @@ use crate::domain::{
 use crate::error::AppError;
 use crate::events::EventHub;
 use crate::store::traits::{
-    ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SettingsRepo,
+    ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SessionRepo, SettingsRepo,
 };
 use protocol::{
     AckRequest, ItemId, ItemKind, ItemStatus, Notification, NotificationId, ReminderState,
@@ -19,6 +19,7 @@ pub struct ReminderService {
     notifications: Arc<dyn NotificationRepo>,
     items: Arc<dyn ItemRepo>,
     channels: Arc<dyn ChannelRepo>,
+    sessions: Arc<dyn SessionRepo>,
     settings: Arc<dyn SettingsRepo>,
     clock: Arc<dyn Clock>,
     hub: Arc<EventHub>,
@@ -26,10 +27,12 @@ pub struct ReminderService {
 }
 
 impl ReminderService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         notifications: Arc<dyn NotificationRepo>,
         items: Arc<dyn ItemRepo>,
         channels: Arc<dyn ChannelRepo>,
+        sessions: Arc<dyn SessionRepo>,
         settings: Arc<dyn SettingsRepo>,
         clock: Arc<dyn Clock>,
         hub: Arc<EventHub>,
@@ -39,6 +42,7 @@ impl ReminderService {
             notifications,
             items,
             channels,
+            sessions,
             settings,
             clock,
             hub,
@@ -60,6 +64,12 @@ impl ReminderService {
         }
 
         let settings = self.settings.get_settings(now).await?;
+        if let Ok(epoch) = self.sessions.password_epoch().await {
+            let _ = self
+                .channels
+                .disable_desktop_channels_for_invalid_sessions(now, epoch)
+                .await;
+        }
         let enabled_channels = self.channels.list_enabled_channel_ids().await?;
         let grace_ms = missed_grace_minutes * 60_000;
 

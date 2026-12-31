@@ -1,4 +1,4 @@
-use crate::domain::reminder::{LifecycleReminderEffect, lifecycle_reminder_effect};
+use crate::domain::{LifecycleReminderEffect, lifecycle_reminder_effect};
 use crate::error::AppError;
 use crate::store::SqliteStore;
 use crate::store::mapping::{

@@ -240,7 +240,16 @@ impl Dispatcher {
             .get(&channel.kind)
             .ok_or_else(|| NotifyError::Permanent("unsupported channel type".into()))?;
         let start = std::time::Instant::now();
-        let _ = notifier.send(&ctx).await?;
+        match notifier.send(&ctx).await? {
+            SendOutcome::DeferredOffline => {
+                // Powered-off / offline desktop client is NOT an expired channel; report honestly
+                // without disabling the channel.
+                return Err(NotifyError::Transient(
+                    "该桌面设备当前离线（未开机或未连接）".into(),
+                ));
+            }
+            SendOutcome::Sent | SendOutcome::PushedPendingAck => {}
+        }
         Ok(start.elapsed().as_millis() as u64)
     }
 

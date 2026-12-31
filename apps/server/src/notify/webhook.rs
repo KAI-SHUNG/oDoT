@@ -51,6 +51,10 @@ impl Notifier for WebhookNotifier {
 
         if resp.status().is_success() {
             Ok(SendOutcome::Sent)
+        } else if resp.status().as_u16() == 410 {
+            Err(NotifyError::SubscriptionExpired(
+                "HTTP 410 Gone: Webhook 目标已失效".into(),
+            ))
         } else if resp.status().is_client_error() && resp.status().as_u16() != 429 {
             Err(NotifyError::Permanent(format!("HTTP {}", resp.status())))
         } else {

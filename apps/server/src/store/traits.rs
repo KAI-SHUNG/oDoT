@@ -194,8 +194,10 @@ pub struct StoredChannel {
     pub enabled: bool,
     pub encrypted_config_json: String,
     pub session_id: Option<SessionId>,
+    pub subscription_key: Option<String>,
     pub last_delivery: Option<LastDelivery>,
     pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 #[derive(Debug, Clone)]
@@ -224,25 +226,35 @@ pub trait ChannelRepo: Send + Sync {
         &self,
         session_id: SessionId,
     ) -> Result<Option<StoredChannel>, AppError>;
-    async fn find_web_push_channel_by_subscription_key(
+    async fn list_disabled_legacy_desktop_channels(&self) -> Result<Vec<StoredChannel>, AppError>;
+    async fn find_channel_by_subscription_key(
         &self,
+        kind: ChannelType,
         subscription_key: &str,
     ) -> Result<Option<StoredChannel>, AppError>;
-    async fn insert_channel(&self, rec: &NewStoredChannel) -> Result<StoredChannel, AppError>;
     /// Insert channel, returning `Ok(None)` when a unique subscription/session constraint
     /// is already satisfied by a concurrent writer.
     async fn insert_channel_if_absent(
         &self,
         rec: &NewStoredChannel,
     ) -> Result<Option<StoredChannel>, AppError>;
+    /// Update channel metadata/config/key, optionally rebinding `session_id` (for desktop reuse).
+    #[allow(clippy::too_many_arguments)]
     async fn update_channel(
         &self,
         id: ChannelId,
         name: &str,
         enabled: bool,
         encrypted_config_json: &str,
+        subscription_key: Option<&str>,
+        rebind_session: Option<SessionId>,
         now: Timestamp,
     ) -> Result<StoredChannel, AppError>;
+    async fn set_channel_subscription_key(
+        &self,
+        id: ChannelId,
+        subscription_key: &str,
+    ) -> Result<(), AppError>;
     async fn delete_channel(&self, id: ChannelId) -> Result<(), AppError>;
     async fn disable_channel(&self, id: ChannelId, now: Timestamp) -> Result<(), AppError>;
     async fn disable_channel_if_config_matches(
@@ -256,6 +268,13 @@ pub trait ChannelRepo: Send + Sync {
         session_id: SessionId,
         now: Timestamp,
     ) -> Result<(), AppError>;
+    /// Disable desktop channels whose bound session is missing, revoked, expired, or behind
+    /// `current_password_epoch`. Powered-off machines with valid sessions are never touched.
+    async fn disable_desktop_channels_for_invalid_sessions(
+        &self,
+        now: Timestamp,
+        current_password_epoch: i64,
+    ) -> Result<u64, AppError>;
     async fn list_enabled_channel_ids(&self) -> Result<Vec<ChannelId>, AppError>;
 }
 

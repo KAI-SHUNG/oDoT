@@ -89,6 +89,7 @@ impl AppState {
             notification_repo,
             item_repo.clone(),
             channel_repo.clone(),
+            session_repo.clone(),
             settings_repo.clone(),
             clock.clone(),
             hub.clone(),
@@ -113,7 +114,7 @@ impl AppState {
         ));
 
         let auth = Arc::new(AuthService::new(
-            session_repo,
+            session_repo.clone(),
             channel_repo.clone(),
             clock.clone(),
             hub.clone(),
@@ -124,6 +125,7 @@ impl AppState {
 
         let channels = Arc::new(ChannelService::new(
             channel_repo,
+            session_repo,
             clock.clone(),
             secret_box,
             dispatcher,

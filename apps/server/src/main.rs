@@ -111,6 +111,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let clock = Arc::new(SystemClock);
             let addr: SocketAddr = format!("{}:{}", cfg.server.bind, cfg.server.port).parse()?;
             let state = AppState::new(cfg, store, clock, secret_box, vapid);
+            match state.channels.reconcile_channel_identities().await {
+                Ok(0) => {}
+                Ok(removed) => tracing::info!(removed, "reconciled legacy duplicate notification channels"),
+                Err(err) => tracing::warn!(error = %err, "channel identity reconciliation skipped"),
+            }
 
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let sched = state.scheduler.clone();

@@ -1787,3 +1787,512 @@ async fn quick_create_assigns_default_slot_and_snooze_syncs_is_snooze_and_rev() 
         })
     );
 }
+
+#[tokio::test]
+async fn channel_dedup_covers_bark_webhook_desktop_relogin_patch_and_reconcile() {
+    let env = setup_test_env().await;
+    let token1 = login_token(&env).await;
+
+    // 1. Concurrent & normalized duplicate Bark creations collapse into one channel.
+    let bark_a = serde_json::json!({
+        "type": "bark",
+        "name": "我的 iPhone",
+        "enabled": true,
+        "config": {
+            "server": "HTTPS://API.DAY.APP/",
+            "device_key": "/BarkKeyXYZ/",
+            "level": "time_sensitive"
+        }
+    });
+    let bark_b = serde_json::json!({
+        "type": "bark",
+        "name": "主力 iPhone",
+        "enabled": true,
+        "config": {
+            "server": "https://api.day.app",
+            "device_key": "BarkKeyXYZ",
+            "level": "active"
+        }
+    });
+    let (r1, r2) = tokio::join!(
+        json_req(
+            &env.app,
+            Method::POST,
+            "/api/v1/channels",
+            Some(&token1),
+            &[],
+            Some(bark_a),
+        ),
+        json_req(
+            &env.app,
+            Method::POST,
+            "/api/v1/channels",
+            Some(&token1),
+            &[],
+            Some(bark_b),
+        ),
+    );
+    assert_eq!(r1.0, StatusCode::CREATED);
+    assert_eq!(r2.0, StatusCode::CREATED);
+    assert_eq!(r1.1["id"], r2.1["id"]);
+
+    // Adding a DIFFERENT Bark key creates a second distinct channel, and patching it to collide
+    // with the first Bark key returns 400 cleanly.
+    let (s_other, v_other) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token1),
+        &[],
+        Some(serde_json::json!({
+            "type": "bark",
+            "name": "备用 iPad",
+            "enabled": true,
+            "config": {
+                "server": "https://api.day.app",
+                "device_key": "SecondBarkKey",
+                "level": "active"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(s_other, StatusCode::CREATED);
+    let other_id = v_other["id"].as_str().unwrap();
+    assert_ne!(other_id, r1.1["id"].as_str().unwrap());
+
+    let (s_conflict, _) = json_req(
+        &env.app,
+        Method::PATCH,
+        &format!("/api/v1/channels/{other_id}"),
+        Some(&token1),
+        &[],
+        Some(serde_json::json!({
+            "config": {
+                "server": "https://api.day.app",
+                "device_key": "BarkKeyXYZ",
+                "level": "active"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(s_conflict, StatusCode::BAD_REQUEST);
+
+    // 2. Repeated Webhook URL collapses into one channel.
+    let (sw1, vw1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token1),
+        &[],
+        Some(serde_json::json!({
+            "type": "webhook",
+            "name": "Hook 1",
+            "enabled": true,
+            "config": { "url": "https://Hooks.Example.org/odot/" }
+        })),
+    )
+    .await;
+    let (sw2, vw2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token1),
+        &[],
+        Some(serde_json::json!({
+            "type": "webhook",
+            "name": "Hook 2",
+            "enabled": true,
+            "config": { "url": "https://hooks.example.org/odot" }
+        })),
+    )
+    .await;
+    assert_eq!(sw1, StatusCode::CREATED);
+    assert_eq!(sw2, StatusCode::CREATED);
+    assert_eq!(vw1["id"], vw2["id"]);
+    assert_eq!(vw2["name"], "Hook 2");
+
+    // 3. Desktop logout + re-login from the same PC rebinds the existing channel (no ghost row).
+    let (sd1, vd1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token1),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "OFFICE-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sd1, StatusCode::CREATED);
+
+    let (slg, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/auth/logout",
+        Some(&token1),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(slg, StatusCode::NO_CONTENT);
+
+    let token2 = login_token(&env).await;
+    let (sd2, vd2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token2),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "OFFICE-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sd2, StatusCode::CREATED);
+    assert_eq!(vd1["id"], vd2["id"], "same desktop device re-login must rebind channel");
+    assert_eq!(vd2["enabled"], true);
+
+    // 4. Verify total channel count: 2 distinct Bark + 1 Webhook + 1 Desktop = 4.
+    let (sl, vl) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/channels",
+        Some(&token2),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sl, StatusCode::OK);
+    let list: Vec<Channel> = serde_json::from_value(vl).unwrap();
+    assert_eq!(list.len(), 4);
+}
+
+#[tokio::test]
+async fn channel_device_id_offline_test_and_expiration_detection() {
+    let env = setup_test_env().await;
+    let token_a = login_token(&env).await;
+    let p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    let auth = "BTBZMqHH6r4Tts7J_aSIgg";
+
+    // 1. WebPush: legacy registration without device_id -> upgraded in place -> endpoint rotates
+    // under same device_id -> still 1 channel with updated endpoint.
+    let (swp1, vwp1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_a),
+        &[],
+        Some(serde_json::json!({
+            "type": "web_push",
+            "name": "我的 iPhone",
+            "enabled": true,
+            "config": {
+                "endpoint": "https://web.push.apple.com/legacy-ep-1",
+                "p256dh": p256dh,
+                "auth": auth
+            }
+        })),
+    )
+    .await;
+    assert_eq!(swp1, StatusCode::CREATED);
+    let wp_id = vwp1["id"].as_str().unwrap().to_string();
+
+    let (swp2, vwp2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_a),
+        &[],
+        Some(serde_json::json!({
+            "type": "web_push",
+            "name": "我的 iPhone",
+            "enabled": true,
+            "config": {
+                "endpoint": "https://web.push.apple.com/legacy-ep-1",
+                "p256dh": p256dh,
+                "auth": auth,
+                "device_id": "pwa-iphone-001"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(swp2, StatusCode::CREATED);
+    assert_eq!(vwp2["id"], wp_id, "adding device_id to legacy endpoint must upgrade in place");
+
+    let (swp3, vwp3) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_a),
+        &[],
+        Some(serde_json::json!({
+            "type": "web_push",
+            "name": "我的 iPhone",
+            "enabled": true,
+            "config": {
+                "endpoint": "https://web.push.apple.com/rotated-ep-2",
+                "p256dh": p256dh,
+                "auth": auth,
+                "device_id": "pwa-iphone-001"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(swp3, StatusCode::CREATED);
+    assert_eq!(vwp3["id"], wp_id, "endpoint rotation with same device_id must update in place");
+    assert_eq!(vwp3["config"]["endpoint"], "https://web.push.apple.com/rotated-ep-2");
+
+    // 2. Desktop: two PCs with the same hostname and different device_ids do NOT hijack each other;
+    // logging out and back in on PC-A rebinds PC-A by device_id.
+    let (sda1, vda1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_a),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORKSTATION",
+            "enabled": true,
+            "config": { "platform": "windows", "device_id": "pc-alpha" }
+        })),
+    )
+    .await;
+    assert_eq!(sda1, StatusCode::CREATED);
+    let pc_a_id = vda1["id"].as_str().unwrap().to_string();
+
+    let token_b = login_token(&env).await;
+    let (sdb1, vdb1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_b),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORKSTATION",
+            "enabled": true,
+            "config": { "platform": "windows", "device_id": "pc-beta" }
+        })),
+    )
+    .await;
+    assert_eq!(sdb1, StatusCode::CREATED);
+    let pc_b_id = vdb1["id"].as_str().unwrap().to_string();
+    assert_ne!(pc_a_id, pc_b_id, "distinct device_id desktops must not hijack each other");
+
+    // Two active legacy desktops without device_id and same hostname also must not hijack.
+    let token_leg1 = login_token(&env).await;
+    let (sl1, vl1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_leg1),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "LEGACY-BOX",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sl1, StatusCode::CREATED);
+    let token_leg2 = login_token(&env).await;
+    let (sl2, vl2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_leg2),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "LEGACY-BOX",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sl2, StatusCode::CREATED);
+    assert_ne!(
+        vl1["id"], vl2["id"],
+        "active legacy desktop must never be hijacked by another session"
+    );
+
+    // Logout PC-A -> re-login PC-A -> rebinds pc_a_id via device_id.
+    let (slg, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/auth/logout",
+        Some(&token_a),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(slg, StatusCode::NO_CONTENT);
+    let token_a2 = login_token(&env).await;
+    let (sda2, vda2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_a2),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORKSTATION",
+            "enabled": true,
+            "config": { "platform": "windows", "device_id": "pc-alpha" }
+        })),
+    )
+    .await;
+    assert_eq!(sda2, StatusCode::CREATED);
+    assert_eq!(vda2["id"], pc_a_id);
+    assert_eq!(vda2["enabled"], true);
+
+    // 3. Powered-off desktop (valid session, offline SSE): test returns 502 and MUST NOT disable.
+    let (stest, vtest) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/channels/{pc_b_id}/test"),
+        Some(&token_b),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(stest, StatusCode::BAD_GATEWAY, "offline desktop test must not fake 200 OK: {vtest}");
+
+    let (_, vlist_before) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/channels",
+        Some(&token_b),
+        &[],
+        None,
+    )
+    .await;
+    let channels_before: Vec<Channel> = serde_json::from_value(vlist_before).unwrap();
+    let pc_b_before = channels_before
+        .iter()
+        .find(|c| c.id.to_string() == pc_b_id)
+        .unwrap();
+    assert!(
+        pc_b_before.enabled,
+        "powered-off desktop with valid session must remain enabled after offline test"
+    );
+
+    // 4. Advance clock past 90-day session TTL -> expired sessions auto-disable their desktop
+    // channels, while a fresh offline desktop channel stays enabled.
+    env.clock.advance_secs(91 * 86_400);
+    let token_c = login_token(&env).await;
+    let (sdc, vdc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_c),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "NEW-PC",
+            "enabled": true,
+            "config": { "platform": "windows", "device_id": "pc-gamma" }
+        })),
+    )
+    .await;
+    assert_eq!(sdc, StatusCode::CREATED);
+    let pc_c_id = vdc["id"].as_str().unwrap().to_string();
+
+    let (sl_after, vl_after) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/channels",
+        Some(&token_c),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sl_after, StatusCode::OK);
+    let channels_after: Vec<Channel> = serde_json::from_value(vl_after).unwrap();
+    let pc_a_after = channels_after
+        .iter()
+        .find(|c| c.id.to_string() == pc_a_id)
+        .unwrap();
+    let pc_b_after = channels_after
+        .iter()
+        .find(|c| c.id.to_string() == pc_b_id)
+        .unwrap();
+    let pc_c_after = channels_after
+        .iter()
+        .find(|c| c.id.to_string() == pc_c_id)
+        .unwrap();
+    assert!(!pc_a_after.enabled, "expired desktop session must auto-disable pc-alpha");
+    assert!(!pc_b_after.enabled, "expired desktop session must auto-disable pc-beta");
+    assert!(pc_c_after.enabled, "valid offline desktop session must stay enabled");
+
+    // 5. Bark dead device key (400 failed to get device token) auto-disables channel.
+    let mock_bark = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path("/push"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(serde_json::json!({
+                    "code": 400,
+                    "message": "failed to get device token: failed to get [DeadBarkKey] device token from database"
+                })),
+        )
+        .expect(1)
+        .mount(&mock_bark)
+        .await;
+
+    let (sbk, vbk) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token_c),
+        &[],
+        Some(serde_json::json!({
+            "type": "bark",
+            "name": "旧手机 Bark",
+            "enabled": true,
+            "config": {
+                "server": mock_bark.uri(),
+                "device_key": "DeadBarkKey",
+                "level": "active"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(sbk, StatusCode::CREATED);
+    let bark_id = vbk["id"].as_str().unwrap().to_string();
+
+    let (sbk_test, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/channels/{bark_id}/test"),
+        Some(&token_c),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sbk_test, StatusCode::BAD_GATEWAY);
+
+    let (_, vl_bark) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/channels",
+        Some(&token_c),
+        &[],
+        None,
+    )
+    .await;
+    let channels_bark: Vec<Channel> = serde_json::from_value(vl_bark).unwrap();
+    let bark_after = channels_bark
+        .iter()
+        .find(|c| c.id.to_string() == bark_id)
+        .unwrap();
+    assert!(!bark_after.enabled, "dead Bark device key must auto-disable channel");
+}
