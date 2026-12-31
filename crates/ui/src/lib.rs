@@ -10,5 +10,6 @@ pub use components::*;
 pub use forms::{ItemFormDraft, parse_tags, reminder_option_from_item};
 pub use shortcuts::{
     FocusZone, Key, KeyChord, LocalShortcutAction, MoveDir, ShortcutCapabilities, ShortcutContext,
-    ShortcutOutcome, resolve_shortcut,
+    ShortcutOutcome, is_text_input_target, keyboard_event_to_chord, parse_dom_key,
+    resolve_shortcut,
 };

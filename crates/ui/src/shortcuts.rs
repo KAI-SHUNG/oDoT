@@ -1,4 +1,6 @@
 use client_core::{HistoryAction, NavigationAction};
+use leptos::wasm_bindgen::JsCast;
+use leptos::web_sys;
 
 /// Normalized key identifier decoupled from DOM `KeyboardEvent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,6 +15,62 @@ pub enum Key {
     Home,
     End,
     Char(char),
+}
+
+/// Pure DOM `KeyboardEvent.key` name mapping shared across Web and Desktop frontends.
+pub fn parse_dom_key(raw: &str) -> Option<Key> {
+    match raw {
+        "Enter" => Some(Key::Enter),
+        "Escape" => Some(Key::Escape),
+        " " | "Spacebar" => Some(Key::Space),
+        "Tab" => Some(Key::Tab),
+        "Delete" => Some(Key::Delete),
+        "ArrowUp" => Some(Key::ArrowUp),
+        "ArrowDown" => Some(Key::ArrowDown),
+        "Home" => Some(Key::Home),
+        "End" => Some(Key::End),
+        s => {
+            let mut chars = s.chars();
+            let ch = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Some(Key::Char(ch))
+        }
+    }
+}
+
+/// Convert a browser/WebView `KeyboardEvent` into a pure [`KeyChord`].
+pub fn keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> {
+    let key = parse_dom_key(&ev.key())?;
+    Some(KeyChord {
+        key,
+        ctrl: ev.ctrl_key(),
+        shift: ev.shift_key(),
+        alt: ev.alt_key(),
+        meta: ev.meta_key(),
+        repeat: ev.repeat(),
+    })
+}
+
+/// True when the event target is a text editing element (`INPUT`, `TEXTAREA`, `SELECT`, or
+/// `contenteditable`) so global shortcuts do not hijack native Ctrl+Z / arrow keys.
+pub fn is_text_input_target(ev: &web_sys::KeyboardEvent) -> bool {
+    let Some(target) = ev.target() else {
+        return false;
+    };
+    let Ok(el) = target.dyn_into::<web_sys::Element>() else {
+        return false;
+    };
+    let tag = el.tag_name();
+    if tag.eq_ignore_ascii_case("INPUT")
+        || tag.eq_ignore_ascii_case("TEXTAREA")
+        || tag.eq_ignore_ascii_case("SELECT")
+    {
+        return true;
+    }
+    el.get_attribute("contenteditable")
+        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
 }
 
 /// Platform-independent keyboard chord including key-repeat flag.

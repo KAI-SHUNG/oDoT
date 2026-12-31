@@ -7,6 +7,21 @@ pub const MAX_TITLE_CHARS: usize = 500;
 pub const MAX_NOTES_CHARS: usize = 20_000;
 pub const MAX_TAGS: usize = 20;
 pub const MAX_TAG_CHARS: usize = 32;
+pub const MAX_DEVICE_ID_CHARS: usize = 128;
+
+fn validate_optional_device_id(device_id: Option<&str>) -> Result<(), ValidationError> {
+    if let Some(raw) = device_id {
+        let len = raw.trim().chars().count();
+        if len == 0 || len > MAX_DEVICE_ID_CHARS {
+            return Err(ValidationError::new(
+                "config.device_id",
+                "invalid_device_id",
+                format!("设备标识长度必须在 1 到 {MAX_DEVICE_ID_CHARS} 个字符之间"),
+            ));
+        }
+    }
+    Ok(())
+}
 
 pub fn validate_title(title: &str) -> Result<(), ValidationError> {
     let trimmed = title.trim();
@@ -230,7 +245,9 @@ pub fn validate_channel(input: &NewChannel) -> Result<(), ValidationError> {
                 ));
             }
         }
-        (ChannelType::Desktop, ChannelConfig::Desktop(_)) => {}
+        (ChannelType::Desktop, ChannelConfig::Desktop(cfg)) => {
+            validate_optional_device_id(cfg.device_id.as_deref())?;
+        }
         (ChannelType::Webhook, ChannelConfig::Webhook(cfg)) => {
             if !(cfg.url.starts_with("https://") || cfg.url.starts_with("http://")) {
                 return Err(ValidationError::new(
@@ -262,6 +279,7 @@ pub fn validate_channel(input: &NewChannel) -> Result<(), ValidationError> {
                     "Web Push auth 密钥不能为空",
                 ));
             }
+            validate_optional_device_id(cfg.device_id.as_deref())?;
         }
         _ => {
             return Err(ValidationError::new(
@@ -387,6 +405,7 @@ mod tests {
                 endpoint: "https://web.push.apple.com/Q123456".into(),
                 p256dh: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFg".into(),
                 auth: "8eDyX_uCN0XRhSbY5GUzHg".into(),
+                device_id: Some("pwa-dev-001".into()),
             }),
         };
         assert!(validate_channel(&valid).is_ok());
@@ -394,6 +413,13 @@ mod tests {
         let json = serde_json::to_string(&valid).unwrap();
         let parsed: NewChannel = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, valid);
+
+        // Legacy payload omitting `device_id` must still deserialize cleanly.
+        let legacy: WebPushConfig = serde_json::from_str(
+            r#"{"endpoint":"https://web.push.apple.com/Q123456","p256dh":"k","auth":"a"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.device_id, None);
 
         let missing_auth = NewChannel {
             kind: ChannelType::WebPush,
@@ -403,11 +429,26 @@ mod tests {
                 endpoint: "https://web.push.apple.com/Q123456".into(),
                 p256dh: "key".into(),
                 auth: "   ".into(),
+                device_id: None,
             }),
         };
         assert_eq!(
             validate_channel(&missing_auth).unwrap_err().field,
             "config.auth"
+        );
+
+        let too_long_dev = NewChannel {
+            kind: ChannelType::Desktop,
+            name: "PC".into(),
+            enabled: true,
+            config: ChannelConfig::Desktop(crate::DesktopConfig {
+                platform: Some("windows".into()),
+                device_id: Some("x".repeat(MAX_DEVICE_ID_CHARS + 1)),
+            }),
+        };
+        assert_eq!(
+            validate_channel(&too_long_dev).unwrap_err().field,
+            "config.device_id"
         );
     }
 }

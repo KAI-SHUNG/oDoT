@@ -53,6 +53,10 @@ pub struct BarkConfig {
 pub struct DesktopConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    /// Persistent per-installation device UUID so the same desktop machine rebinds cleanly
+    /// across logouts/renames while distinct machines with the same hostname never collide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +73,10 @@ pub struct WebPushConfig {
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
+    /// Persistent per-PWA-installation device UUID so silent endpoint rotations or re-subscribes
+    /// update the same server channel in-place instead of creating duplicates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
