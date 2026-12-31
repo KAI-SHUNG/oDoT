@@ -125,8 +125,11 @@ pub async fn current_browser_subscription(
 
 /// Request Notification permission FIRST (preserving iOS Safari user-gesture activation),
 /// then reuse or create a Web Push subscription using the pre-fetched VAPID public key.
+/// When `force_resubscribe` is true (e.g. server reported HTTP 410 Gone), unsubscribes the
+/// stale browser subscription before requesting a fresh endpoint.
 pub async fn request_permission_and_subscribe(
     vapid_public_key: &str,
+    force_resubscribe: bool,
 ) -> Result<BrowserPushSubscription, String> {
     let win = web_sys::window().ok_or_else(|| "浏览器环境不可用".to_string())?;
     let notif_ctor = notification_ctor(&win)
@@ -161,7 +164,8 @@ pub async fn request_permission_and_subscribe(
     let pm = get_push_manager(&win).await?;
 
     if let Some(existing) = get_existing_subscription(&pm).await? {
-        if subscription_app_server_key_matches(&existing, &key_bytes)
+        if !force_resubscribe
+            && subscription_app_server_key_matches(&existing, &key_bytes)
             && let Ok(parsed) = extract_subscription(&existing)
         {
             return Ok(parsed);

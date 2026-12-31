@@ -85,6 +85,7 @@ impl ChannelService {
         endpoint: String,
         p256dh: String,
         auth: String,
+        device_id: Option<String>,
     ) -> Result<Channel, UiError> {
         let trimmed_name = name.trim();
         let name = if trimmed_name.is_empty() {
@@ -100,6 +101,7 @@ impl ChannelService {
                 endpoint,
                 p256dh,
                 auth,
+                device_id,
             }),
         };
         self.gateway.create_channel(&input).await
@@ -135,15 +137,6 @@ pub fn evaluate_disable_push(
             format!("关闭本机通知失败：本机（{loc_err}）；服务端（{srv_err}）"),
         ),
     }
-}
-
-#[cfg(test)]
-pub fn endpoint_host(endpoint: &str) -> &str {
-    let rest = endpoint
-        .strip_prefix("https://")
-        .or_else(|| endpoint.strip_prefix("http://"))
-        .unwrap_or(endpoint);
-    rest.split(['/', '?', '#']).next().unwrap_or(endpoint)
 }
 
 pub fn is_ios_user_agent(user_agent: &str, max_touch_points: i32) -> bool {
@@ -192,11 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_endpoint_host_and_device_names() {
-        assert_eq!(
-            endpoint_host("https://web.push.apple.com/Q123456/abc"),
-            "web.push.apple.com"
-        );
+    fn resolves_device_names_and_ios_detection() {
         assert_eq!(
             default_push_device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", 5),
             "我的 iPhone"

@@ -1,5 +1,5 @@
 // oDoT Service Worker: caches app shell only (never API responses) and handles Web Push notifications.
-const CACHE_NAME = "odot-shell-v4";
+const CACHE_NAME = "odot-shell-v5";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/icons/favicon.svg", "/icons/icon-192.png"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,28 +76,49 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function putInCache(request, resp, origin) {
+  if (resp.ok && origin === self.location.origin) {
+    const copy = resp.clone();
+    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+  }
+  return resp;
+}
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   if (url.pathname.startsWith("/api/") || url.pathname === "/config.json") return;
 
+  // Network-first for HTML navigations & manifest so newly deployed UI/WASM hashes take effect
+  // immediately without leaving iOS PWAs stuck on stale cached `index.html`.
+  const isShellDoc =
+    event.request.mode === "navigate" ||
+    url.pathname === "/" ||
+    url.pathname === "/index.html" ||
+    url.pathname === "/manifest.webmanifest";
+
+  if (isShellDoc) {
+    event.respondWith(
+      fetch(event.request)
+        .then((resp) => putInCache(event.request, resp, url.origin))
+        .catch(() =>
+          caches.match(event.request).then((cached) => {
+            if (cached) return cached;
+            if (event.request.mode === "navigate") {
+              return caches.match("/");
+            }
+            return undefined;
+          })
+        )
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
-        .then((resp) => {
-          if (resp.ok && url.origin === self.location.origin) {
-            const copy = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
-          return resp;
-        })
-        .catch(() => {
-          if (cached) return cached;
-          if (event.request.mode === "navigate") {
-            return caches.match("/");
-          }
-          return undefined;
-        });
+        .then((resp) => putInCache(event.request, resp, url.origin))
+        .catch(() => cached);
       return cached || network;
     })
   );

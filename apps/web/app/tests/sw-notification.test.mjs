@@ -210,3 +210,60 @@ test("message SKIP_WAITING triggers skipWaiting while unrelated messages are ign
   harness.dispatchMessage({ type: "SKIP_WAITING" });
   assert.equal(harness.getSkipWaitingCalls(), 1);
 });
+
+test("fetch uses network-first for HTML navigation and falls back to cache offline", async () => {
+  const listeners = new Map();
+  const cachedResp = { ok: true, body: "stale-shell", clone() { return this; } };
+  const freshResp = { ok: true, body: "fresh-shell", clone() { return this; } };
+  const puts = [];
+  let online = true;
+
+  const context = vm.createContext({
+    self: {
+      location: { origin: "https://todo.example.com" },
+      addEventListener(type, fn) {
+        listeners.set(type, fn);
+      },
+      skipWaiting: async () => {},
+      registration: { showNotification: async () => {} },
+      clients: { claim: async () => {}, matchAll: async () => [], openWindow: async () => {} },
+    },
+    URL,
+    caches: {
+      open: async () => ({
+        addAll: async () => {},
+        put: async (req, resp) => puts.push({ url: req.url, body: resp.body }),
+      }),
+      keys: async () => [],
+      delete: async () => true,
+      match: async () => cachedResp,
+    },
+    fetch: async () => {
+      if (!online) throw new Error("offline");
+      return freshResp;
+    },
+  });
+
+  vm.runInContext(fs.readFileSync(SW_PATH, "utf8"), context, { filename: SW_PATH });
+
+  let respPromise;
+  listeners.get("fetch")({
+    request: { url: "https://todo.example.com/", method: "GET", mode: "navigate" },
+    respondWith: (p) => {
+      respPromise = p;
+    },
+  });
+  const onlineResult = await respPromise;
+  assert.equal(onlineResult.body, "fresh-shell");
+  assert.equal(puts.length, 1);
+
+  online = false;
+  listeners.get("fetch")({
+    request: { url: "https://todo.example.com/settings", method: "GET", mode: "navigate" },
+    respondWith: (p) => {
+      respPromise = p;
+    },
+  });
+  const offlineResult = await respPromise;
+  assert.equal(offlineResult.body, "stale-shell");
+});

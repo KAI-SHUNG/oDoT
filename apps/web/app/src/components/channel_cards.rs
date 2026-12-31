@@ -6,6 +6,7 @@ use ui::{Button, ButtonVariant, Card};
 pub fn ChannelListCard(
     channels: Signal<Vec<Channel>>,
     loading: Signal<bool>,
+    busy: Signal<bool>,
     status_msg: Signal<Option<String>>,
     on_test: Callback<ChannelId>,
     on_delete: Callback<ChannelId>,
@@ -30,17 +31,28 @@ pub fn ChannelListCard(
                             .into_iter()
                             .map(|ch| {
                                 let cid = ch.id;
+                                let display_name = if ch.enabled {
+                                    ch.name
+                                } else if ch.last_delivery.as_ref().is_some_and(|d| !d.ok) {
+                                    format!("{} · 已失效", ch.name)
+                                } else {
+                                    format!("{} · 已停用", ch.name)
+                                };
                                 view! {
                                     <div class="channel-row">
                                         <div class="channel-info">
-                                            <div class="channel-name">{ch.name}</div>
+                                            <div class="channel-name">{display_name}</div>
                                         </div>
                                         <div class="channel-actions">
-                                            <Button on_click=Callback::new(move |_| on_test.run(cid))>
+                                            <Button
+                                                disabled=busy
+                                                on_click=Callback::new(move |_| on_test.run(cid))
+                                            >
                                                 "测试"
                                             </Button>
                                             <Button
                                                 variant=ButtonVariant::Danger
+                                                disabled=busy
                                                 on_click=Callback::new(move |_| on_delete.run(cid))
                                             >
                                                 "删除"
@@ -63,6 +75,7 @@ pub fn BarkChannelCard(
     name: Signal<String>,
     server: Signal<String>,
     key: Signal<String>,
+    busy: Signal<bool>,
     on_name: Callback<String>,
     on_server: Callback<String>,
     on_key: Callback<String>,
@@ -101,8 +114,8 @@ pub fn BarkChannelCard(
                     on:input=move |ev| on_key.run(event_target_value(&ev))
                 />
             </label>
-            <Button variant=ButtonVariant::Primary on_click=on_submit>
-                "保存"
+            <Button variant=ButtonVariant::Primary disabled=busy on_click=on_submit>
+                {move || if busy.get() { "保存中…" } else { "保存" }}
             </Button>
         </Card>
     }

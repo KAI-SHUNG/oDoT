@@ -1,6 +1,7 @@
 use serde::{Serialize, de::DeserializeOwned};
 
 pub const AUTH_KEY: &str = "odot.auth.v1";
+pub const DEVICE_ID_KEY: &str = "odot.device.v1";
 pub const SNAPSHOT_KEY: &str = "odot.snapshot.v1";
 pub const UI_KEY: &str = "odot.ui.v1";
 

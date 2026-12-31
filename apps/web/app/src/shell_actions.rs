@@ -8,10 +8,9 @@ use client_core::{
 use leptos::prelude::*;
 use protocol::{ItemId, MoveTarget, NotificationTarget, Timestamp};
 use ui::{
-    ConnState, FocusZone, Key, KeyChord, QuickAddSubmit, ShortcutCapabilities, ShortcutContext,
-    ShortcutOutcome, UiError, resolve_shortcut,
+    ConnState, FocusZone, QuickAddSubmit, ShortcutCapabilities, ShortcutContext, ShortcutOutcome,
+    UiError, is_text_input_target, keyboard_event_to_chord, resolve_shortcut,
 };
-use wasm_bindgen::JsCast;
 
 /// Cross-page action callbacks & busy states owned by `AuthenticatedShell` so route transitions
 /// never drop in-flight mutations and errors stay visible via the shared toast pill.
@@ -192,54 +191,6 @@ pub fn resolve_edit_deep_link(
     }
 }
 
-fn web_keyboard_event_to_chord(ev: &web_sys::KeyboardEvent) -> Option<KeyChord> {
-    let key = match ev.key().as_str() {
-        "Enter" => Key::Enter,
-        "Escape" => Key::Escape,
-        " " | "Spacebar" => Key::Space,
-        "Tab" => Key::Tab,
-        "Delete" => Key::Delete,
-        "ArrowUp" => Key::ArrowUp,
-        "ArrowDown" => Key::ArrowDown,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        s => {
-            let mut chars = s.chars();
-            let ch = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Char(ch)
-        }
-    };
-    Some(KeyChord {
-        key,
-        ctrl: ev.ctrl_key(),
-        shift: ev.shift_key(),
-        alt: ev.alt_key(),
-        meta: ev.meta_key(),
-        repeat: ev.repeat(),
-    })
-}
-
-fn is_web_text_input_target(ev: &web_sys::KeyboardEvent) -> bool {
-    let Some(target) = ev.target() else {
-        return false;
-    };
-    let Ok(el) = target.dyn_into::<web_sys::Element>() else {
-        return false;
-    };
-    let tag = el.tag_name();
-    if tag.eq_ignore_ascii_case("INPUT")
-        || tag.eq_ignore_ascii_case("TEXTAREA")
-        || tag.eq_ignore_ascii_case("SELECT")
-    {
-        return true;
-    }
-    el.get_attribute("contenteditable")
-        .is_some_and(|v| v.is_empty() || v.eq_ignore_ascii_case("true"))
-}
-
 pub fn handle_shell_keydown(
     ev: &web_sys::KeyboardEvent,
     cur_route: &WebRoute,
@@ -249,7 +200,7 @@ pub fn handle_shell_keydown(
     on_open_new: impl Fn(),
 ) {
     let is_composing = ev.is_composing() || ev.key_code() == 229;
-    let Some(chord) = web_keyboard_event_to_chord(ev) else {
+    let Some(chord) = keyboard_event_to_chord(ev) else {
         return;
     };
     let is_subpage = !matches!(cur_route, WebRoute::List);
@@ -257,7 +208,7 @@ pub fn handle_shell_keydown(
         cur_route,
         WebRoute::List | WebRoute::All | WebRoute::Done | WebRoute::Trash
     );
-    let zone = if is_web_text_input_target(ev) {
+    let zone = if is_text_input_target(ev) {
         FocusZone::TextInput
     } else {
         FocusZone::Page

@@ -17,7 +17,7 @@ pub use channels::ChannelService;
 pub use items::ItemService;
 pub use push_subscription::{
     LocalPushStatus, PushSubscriptionService, VapidKeyState, derive_local_push_status,
-    find_matching_web_push_channel,
+    find_matching_web_push_channel, needs_endpoint_sync, push_enable_plan,
 };
 pub use settings::SettingsService;
 

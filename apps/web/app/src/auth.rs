@@ -1,5 +1,5 @@
-use crate::storage::{AUTH_KEY, StorageScope, get_json, remove, set_json};
-use protocol::{SessionId, Timestamp};
+use crate::storage::{AUTH_KEY, DEVICE_ID_KEY, StorageScope, get_json, remove, set_json};
+use protocol::{ChannelId, SessionId, Timestamp};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,4 +37,26 @@ pub fn save_credential(cred: &StoredCredential) {
 pub fn clear_credential() {
     remove(StorageScope::Local, AUTH_KEY);
     remove(StorageScope::Session, AUTH_KEY);
+}
+
+/// Persistent per-browser/PWA installation device UUID used to deduplicate Web Push channels
+/// across silent push endpoint rotations and logout/re-login cycles.
+/// Public-device sessions keep it in `sessionStorage` so shared machines leave no trace.
+pub fn get_or_create_device_id() -> String {
+    let public_device = get_json::<StoredCredential>(StorageScope::Session, AUTH_KEY)
+        .is_some_and(|c| c.public_device);
+    let scope = if public_device {
+        StorageScope::Session
+    } else {
+        StorageScope::Local
+    };
+    if let Some(existing) = get_json::<String>(scope, DEVICE_ID_KEY) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let id = ChannelId::new().to_string();
+    set_json(scope, DEVICE_ID_KEY, &id);
+    id
 }
